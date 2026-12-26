@@ -56,12 +56,12 @@ index b55408d2..3905bcfd 100644
 +# Recreate desktop + Start-menu shortcuts with the explicit new icon file
 +# (deleting the old .lnk first) and tell Explorer to refresh its icon cache.
 +set (CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
-+  Delete '$DESKTOP\\MultiACE U1 Slicer.lnk'
++  Delete '$DESKTOP\\\\MultiACE U1 Slicer.lnk'
 +  StrCmp $INSTALL_DESKTOP '1' 0 multiace_skip_desktop
-+  CreateShortCut '$DESKTOP\\MultiACE U1 Slicer.lnk' '$INSTDIR\\orca-slicer.exe' '' '$INSTDIR\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  CreateShortCut '$DESKTOP\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
 +  multiace_skip_desktop:
-+  Delete '$SMPROGRAMS\\$STARTMENU_FOLDER\\MultiACE U1 Slicer.lnk'
-+  CreateShortCut '$SMPROGRAMS\\$STARTMENU_FOLDER\\MultiACE U1 Slicer.lnk' '$INSTDIR\\orca-slicer.exe' '' '$INSTDIR\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  Delete '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk'
++  CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
 +  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 +")
  set (CPACK_PACKAGE_CHECKSUM SHA256)
