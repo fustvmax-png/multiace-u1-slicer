@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index b55408d2..bd0bdd4e 100644
+index b55408d2..3905bcfd 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -75,6 +75,12 @@ set(CMAKE_USER_MAKE_RULES_OVERRIDE "${CMAKE_CURRENT_LIST_DIR}/cmake/modules/Clan
@@ -31,7 +31,7 @@ index b55408d2..bd0bdd4e 100644
  # Suffix the Windows installer with its target arch so the x64 and arm64 builds
  # produce distinct filenames (matches ARCH_SUFFIX in build_orca.yml). Same
  # CMAKE_SYSTEM_PROCESSOR mapping used by orcaslicer_copy_dlls() above.
-@@ -1362,7 +1368,7 @@ if (WIN32)
+@@ -1362,20 +1368,39 @@ if (WIN32)
          string (APPEND CPACK_PACKAGE_FILE_NAME "_x64")
      endif ()
  endif ()
@@ -40,9 +40,30 @@ index b55408d2..bd0bdd4e 100644
  set (CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/OrcaSlicer/OrcaSlicer")
  set (CPACK_PACKAGE_INSTALL_DIRECTORY ${CPACK_PACKAGE_NAME})
  set (CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/resources/images\\\\OrcaSlicer.ico")
-@@ -1371,11 +1377,11 @@ set (CPACK_NSIS_MUI_UNIICON "${CPACK_PACKAGE_ICON}")
+ set (CPACK_NSIS_MUI_ICON "${CPACK_PACKAGE_ICON}")
+ set (CPACK_NSIS_MUI_UNIICON "${CPACK_PACKAGE_ICON}")
++# MultiACE U1 Slicer: install our logo under a NEW icon filename and point
++# shortcuts/Add-Remove at it explicitly. Upgrading over an older install kept
++# the old Orca bird on the desktop shortcut (Windows icon cache / existing
++# .lnk), even though orca-slicer.exe itself already embeds the new logo.
++if (WIN32)
++    install(FILES "${CMAKE_SOURCE_DIR}/resources/images/OrcaSlicer.ico"
++            DESTINATION "." RENAME "MultiACEU1Slicer.ico")
++endif ()
  # Relative to the install dir: CPack's NSIS template prefixes $INSTDIR itself.
- set (CPACK_NSIS_INSTALLED_ICON_NAME "orca-slicer.exe")
+-set (CPACK_NSIS_INSTALLED_ICON_NAME "orca-slicer.exe")
++set (CPACK_NSIS_INSTALLED_ICON_NAME "MultiACEU1Slicer.ico")
++# Recreate desktop + Start-menu shortcuts with the explicit new icon file
++# (deleting the old .lnk first) and tell Explorer to refresh its icon cache.
++set (CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
++  Delete '$DESKTOP\\\\MultiACE U1 Slicer.lnk'
++  StrCmp $INSTALL_DESKTOP '1' 0 multiace_skip_desktop
++  CreateShortCut '$DESKTOP\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  multiace_skip_desktop:
++  Delete '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk'
++  CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
++")
  set (CPACK_PACKAGE_CHECKSUM SHA256)
 -set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "OrcaSlicer")
 +set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "MultiACEU1Slicer")
