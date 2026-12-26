@@ -56,12 +56,12 @@ index b55408d2..3905bcfd 100644
 +# Recreate desktop + Start-menu shortcuts with the explicit new icon file
 +# (deleting the old .lnk first) and tell Explorer to refresh its icon cache.
 +set (CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
-+  Delete '$DESKTOP\\\\MultiACE U1 Slicer.lnk'
++  Delete '$DESKTOP\\MultiACE U1 Slicer.lnk'
 +  StrCmp $INSTALL_DESKTOP '1' 0 multiace_skip_desktop
-+  CreateShortCut '$DESKTOP\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  CreateShortCut '$DESKTOP\\MultiACE U1 Slicer.lnk' '$INSTDIR\\orca-slicer.exe' '' '$INSTDIR\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
 +  multiace_skip_desktop:
-+  Delete '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk'
-+  CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  Delete '$SMPROGRAMS\\$STARTMENU_FOLDER\\MultiACE U1 Slicer.lnk'
++  CreateShortCut '$SMPROGRAMS\\$STARTMENU_FOLDER\\MultiACE U1 Slicer.lnk' '$INSTDIR\\orca-slicer.exe' '' '$INSTDIR\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
 +  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 +")
  set (CPACK_PACKAGE_CHECKSUM SHA256)
@@ -252,7 +252,7 @@ index 240fcde4..3b3cd82e 100644
      auto logo_line    = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(2)));
      logo_line->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#009687")));
 diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
-index ba0043ab..92c41e28 100644
+index ba0043ab..451ca241 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 +++ b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 @@ -8,6 +8,10 @@
@@ -266,7 +266,7 @@ index ba0043ab..92c41e28 100644
  #include <vector>
  #include <string>
  #include "libslic3r/Preset.hpp"
-@@ -71,8 +75,622 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
+@@ -71,8 +75,711 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
      return best_match_id;
  }
  
@@ -379,10 +379,25 @@ index ba0043ab..92c41e28 100644
 +            continue;
 +        const std::string text = lower_copy(trim_copy(value.get<std::string>()));
 +        if (text.find("head") != std::string::npos || text.find("tete") != std::string::npos ||
-+            text.find("t\xc3\xaate") != std::string::npos)
++            text.find("t\xc3\xaate") != std::string::npos ||
++            text.find("dedicated") != std::string::npos || text.find("per_tool") != std::string::npos)
 +            return "head";
-+        if (text.find("multi") != std::string::npos)
++        if (text.find("multi") != std::string::npos || text == "single")
 +            return "multi";
++    }
++    // Real Head installs may carry no mode string: a boolean flag or the
++    // wiring fields themselves (ace_heads / head_ace / head_feeder /
++    // wiring) only exist in Head mode. Without this, 1 ACE on one head
++    // synced only its 4 colours and dropped the 3 stock feeders.
++    std::vector<json> sources{state};
++    if (state.contains("head_ctx") && state["head_ctx"].is_object())
++        sources.push_back(state["head_ctx"]);
++    for (const json& src : sources) {
++        if (json_truthy(src.value("head_mode", json{})))
++            return "head";
++        for (const char* key : {"ace_heads", "ace_on_head", "head_ace", "head_feeder", "wiring"})
++            if (src.contains(key) && json_truthy(src[key]))
++                return "head";
 +    }
 +    return vals.empty() || !vals[0].is_string() ? std::string{} :
 +                                                  lower_copy(trim_copy(vals[0].get<std::string>()));
@@ -469,6 +484,48 @@ index ba0043ab..92c41e28 100644
 +                out[head] = ace;
 +        }
 +    }
++    for (const json& src : sources) {
++        // ace_heads / ace_on_head: ACE unit -> wired head (array or dict).
++        for (const char* key : {"ace_heads", "ace_on_head"}) {
++            if (!src.contains(key))
++                continue;
++            const json& raw = src[key];
++            std::vector<std::pair<json, json>> pairs;
++            if (raw.is_object()) {
++                for (auto it = raw.begin(); it != raw.end(); ++it)
++                    pairs.emplace_back(json(it.key()), it.value());
++            } else if (raw.is_array()) {
++                for (size_t i = 0; i < raw.size() && i < 4; ++i)
++                    pairs.emplace_back(json(static_cast<int>(i)), raw[i]);
++            }
++            for (auto& [ace_key, head_value] : pairs) {
++                if (head_value.is_object()) {
++                    for (const char* field : {"head", "toolhead", "idx"}) {
++                        if (head_value.contains(field)) {
++                            head_value = head_value[field];
++                            break;
++                        }
++                    }
++                }
++                int ace = -1, head = -1;
++                if (json_int_or_none(ace_key, ace) && json_int_or_none(head_value, head) &&
++                    0 <= ace && ace <= 3 && 0 <= head && head <= 3)
++                    out.emplace(head, ace);
++            }
++        }
++        // wiring: [{ace, head}, ...] objects.
++        for (const json& row : json_rows(src.value("wiring", json{}))) {
++            if (!row.is_object())
++                continue;
++            int ace = -1, head = -1;
++            const bool has_ace = (row.contains("ace") && json_int_or_none(row["ace"], ace)) ||
++                                 (row.contains("ace_index") && json_int_or_none(row["ace_index"], ace));
++            const bool has_head = (row.contains("head") && json_int_or_none(row["head"], head)) ||
++                                  (row.contains("toolhead") && json_int_or_none(row["toolhead"], head));
++            if (has_ace && has_head && 0 <= ace && ace <= 3 && 0 <= head && head <= 3)
++                out.emplace(head, ace);
++        }
++    }
 +    for (const json& ace : json_rows(state.value("aces", json{}))) {
 +        if (!ace.is_object())
 +            continue;
@@ -481,8 +538,10 @@ index ba0043ab..92c41e28 100644
 +    }
 +    if (multiace_mode_of(state) == "head") {
 +        for (const auto& [head, row] : toolhead_rows(state)) {
-+            if (out.count(head) || json_truthy(row.value("feeder", json{})) ||
-+                json_truthy(row.value("manual", json{})))
++            const json feeder_flag = row.value("feeder", json{});
++            const json manual_flag = row.value("manual", json{});
++            if (out.count(head) || (feeder_flag.is_boolean() && feeder_flag.get<bool>()) ||
++                (manual_flag.is_boolean() && manual_flag.get<bool>()))
 +                continue;
 +            int ace = -1;
 +            if ((row.contains("ace") && json_int_or_none(row["ace"], ace)) ||
@@ -740,7 +799,37 @@ index ba0043ab..92c41e28 100644
 +                if (lane.ace == wired->second)
 +                    out.push_back(lane);
 +        } else if (feeders.count(head)) {
-+            const json ident = identity_of(heads.count(head) ? heads.at(head) : json::object());
++            json ident = identity_of(heads.count(head) ? heads.at(head) : json::object());
++            // Stock-feeder identity may live only in manual_heads.
++            std::vector<json> id_sources{state};
++            if (state.contains("head_ctx") && state["head_ctx"].is_object())
++                id_sources.push_back(state["head_ctx"]);
++            for (const json& src : id_sources) {
++                json manual = src.value("manual_heads", json{});
++                if (manual.is_object())
++                    manual = json::array({manual.value(std::to_string(head), json{})});
++                const std::vector<json> manual_rows = json_rows(manual);
++                for (size_t mi = 0; mi < manual_rows.size(); ++mi) {
++                    const json& entry = manual_rows[mi];
++                    if (!entry.is_object())
++                        continue;
++                    int entry_head = static_cast<int>(mi);
++                    if (entry.contains("head"))
++                        json_int_or_none(entry["head"], entry_head);
++                    else if (entry.contains("idx"))
++                        json_int_or_none(entry["idx"], entry_head);
++                    if (entry_head == head) {
++                        json merged = identity_of(entry);
++                        merged.update(ident);
++                        // Keep manual colour/material when the toolhead
++                        // row itself carries none.
++                        for (const char* key : {"color", "colour", "material", "type", "brand", "vendor", "subtype"})
++                            if (!json_truthy(merged.value(key, json{})) && json_truthy(entry.value(key, json{})))
++                                merged[key] = entry[key];
++                        ident = merged;
++                    }
++                }
++            }
 +            MultiAceLane lane;
 +            lane.head   = head;
 +            lane.feeder = true;
@@ -889,7 +978,7 @@ index ba0043ab..92c41e28 100644
  SnapmakerPrinterAgent::SnapmakerPrinterAgent(std::string log_dir) : MoonrakerPrinterAgent(std::move(log_dir)) {}
  
  AgentInfo SnapmakerPrinterAgent::get_agent_info_static()
-@@ -112,6 +730,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
+@@ -112,6 +819,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
  
  bool SnapmakerPrinterAgent::fetch_filament_info(std::string dev_id, FilamentSyncMode /*sync_mode*/)
  {
