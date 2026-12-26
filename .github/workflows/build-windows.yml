@@ -130,7 +130,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-      - name: Attach assets to draft release v2.5.4
+      - name: Attach assets to draft release v2.5.5
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,14 +139,14 @@ jobs:
           git -C overlay-repo archive --format=zip -o "$env:RUNNER_TEMP/MultiACE-U1-Slicer-source.zip" HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $assets += Get-Item "$env:RUNNER_TEMP/MultiACE-U1-Slicer-source.zip"
-          gh release view v2.5.4 --repo $env:GITHUB_REPOSITORY *> $null
+          gh release view v2.5.5 --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create v2.5.4 --repo $env:GITHUB_REPOSITORY --draft --title "MultiACE U1 Slicer v2.5.4 (Windows x64)" --notes-file overlay-repo/RELEASE-NOTES.md
+            gh release create v2.5.5 --repo $env:GITHUB_REPOSITORY --draft --title "MultiACE U1 Slicer v2.5.5 — Windows x64 + Mac universel" --notes-file overlay-repo/RELEASE-NOTES.md
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          gh release upload v2.5.4 $assets.FullName --clobber --repo $env:GITHUB_REPOSITORY
+          gh release upload v2.5.5 $assets.FullName --clobber --repo $env:GITHUB_REPOSITORY
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Host "Assets attached to DRAFT release v2.5.4 (not published)."
+          Write-Host "Assets attached to DRAFT release v2.5.5 (not published)."
       - name: Upload failure logs
         if: failure()
         uses: actions/upload-artifact@v7
