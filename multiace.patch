@@ -75,6 +75,19 @@ index b55408d2..3905bcfd 100644
  set(CPACK_CREATE_DESKTOP_LINKS "orca-slicer")
  set (CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE.txt) # must also include in install command
  
+diff --git a/src/libslic3r/AppConfig.cpp b/src/libslic3r/AppConfig.cpp
+index 8fcddae1..ebc5c2f0 100644
+--- a/src/libslic3r/AppConfig.cpp
++++ b/src/libslic3r/AppConfig.cpp
+@@ -58,7 +58,7 @@ using namespace nlohmann;
+ 
+ namespace Slic3r {
+ 
+-static const std::string VERSION_CHECK_URL = "https://check-version.orcaslicer.com/latest";
++static const std::string VERSION_CHECK_URL = "https://api.github.com/repos/fustvmax-png/multiace-u1-slicer/releases/latest"; // MultiACE fork: our releases only, never stock OrcaSlicer
+ static const std::string PROFILE_UPDATE_URL = "https://check-version.orcaslicer.com/profile";
+ 
+ constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
 diff --git a/src/slic3r/CMakeLists.txt b/src/slic3r/CMakeLists.txt
 index 9194682b..3ccec636 100644
 --- a/src/slic3r/CMakeLists.txt
@@ -130,7 +143,7 @@ index 566749bf..5319f1cb 100644
      }, base, base + 499);   // 499: the mate section starts at base + 500 (see mate_base)
      menu.Bind(wxEVT_MENU, [this, &bound](wxCommandEvent& e) {
 diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
-index b2dad99a..d566a3a0 100644
+index b2dad99a..c4390e14 100644
 --- a/src/slic3r/GUI/GUI_App.cpp
 +++ b/src/slic3r/GUI/GUI_App.cpp
 @@ -191,6 +191,7 @@
@@ -168,7 +181,32 @@ index b2dad99a..d566a3a0 100644
  
          wxRect rc = wxRect(0, 0, c_sz.GetWidth(), 0);
          dc.SetTextForeground(m_fg_color);
-@@ -3652,6 +3660,10 @@ bool GUI_App::on_init_inner()
+@@ -3518,7 +3526,9 @@ bool GUI_App::on_init_inner()
+                 bool skip_this_version = false;
+                 if (!skip_version_str.empty()) {
+                     BOOST_LOG_TRIVIAL(info) << "new version = " << version_info.version_str << ", skip version = " << skip_version_str;
+-                    if (version_info.version_str <= skip_version_str) {
++                    auto new_ver = Semver::parse(version_info.version_str);
++                    auto skip_ver = Semver::parse(skip_version_str);
++                    if (new_ver && skip_ver ? (*new_ver <= *skip_ver) : (version_info.version_str <= skip_version_str)) {
+                         skip_this_version = true;
+                     } else {
+                         app_config->set("skip_version", "");
+@@ -3537,11 +3547,8 @@ bool GUI_App::on_init_inner()
+                     switch (dialog.ShowModal())
+                     {
+                     case wxID_YES:
+-                        // Store builds get updates from the Microsoft Store, not the GitHub release page.
+-                        if (is_running_in_msix())
+-                            open_ms_store_product_page();
+-                        else
+-                            wxLaunchDefaultBrowser(version_info.url);
++                        // MultiACE fork: always our GitHub release page.
++                        wxLaunchDefaultBrowser(version_info.url);
+                         break;
+                     case wxID_NO:
+                         break;
+@@ -3652,6 +3659,10 @@ bool GUI_App::on_init_inner()
          plugin_mgr.set_cloud_user(preset_folder);
      }
  
@@ -179,20 +217,447 @@ index b2dad99a..d566a3a0 100644
      plugin_mgr.discover_plugins(false, true);
  
      init_plugin_gui_wiring();
-@@ -6627,6 +6639,12 @@ void maybe_attach_updater_signature(Http& http, const std::string& canonical_que
+@@ -6381,392 +6392,72 @@ void GUI_App::check_new_version(bool show_tips, int by_user)
+     }).perform();
+ }
  
+-//parse the string, if it doesn't contain a valid version string, return invalid version.
+-Semver get_version(const std::string& str, const std::regex& regexp) {
+-    std::smatch match;
+-    if (std::regex_match(str, match, regexp)) {
+-        std::string version_cleaned = match[0];
+-        const boost::optional<Semver> version = Semver::parse(version_cleaned);
+-        if (version.has_value()) {
+-            return *version;
+-        }
+-    }
+-    return Semver::invalid();
+-}
+-
+-namespace
+-{
+-
+-struct UpdaterQuery
+-{
+-    std::string iid;
+-    std::string version;
+-    std::string os;
+-    std::string arch;
+-    std::string os_info;
+-};
+-
+-std::string detect_updater_os_info()
+-{
+-    wxString description = wxPlatformInfo::Get().GetOperatingSystemDescription();
+-#if defined(__LINUX__) || defined(__linux__)
+-    wxLinuxDistributionInfo distro = wxGetLinuxDistributionInfo();
+-    if (!distro.Id.empty()) {
+-        wxString normalized = distro.Id;
+-        if (!distro.Release.empty())
+-            normalized << " " << distro.Release;
+-        normalized.Trim(true);
+-        normalized.Trim(false);
+-        if (!normalized.empty())
+-            description = normalized;
+-    }
+-#endif
+-    if (description.empty())
+-        description = wxGetOsDescription();
+-
+-    //Orca: workaround: wxGetOsVersion can't recognize Windows 11
+-    // For Windows, use actual version numbers to properly detect Windows 11
+-    // Windows 11 starts at build 22000
+-#if defined(_WIN32)
+-    int major = 0, minor = 0, micro = 0;
+-    wxGetOsVersion(&major, &minor, &micro);
+-    if (micro >= 22000) {
+-        // replace Windows 10 with Windows 11
+-        description.Replace("Windows 10", "Windows 11");
+-    }
+-#endif
+-    std::string os_info = description.ToStdString();
+-    boost::replace_all(os_info, "\r", " ");
+-    boost::replace_all(os_info, "\n", " ");
+-    boost::algorithm::trim(os_info);
+-    if (os_info.size() > 120)
+-        os_info.resize(120);
+-    boost::algorithm::to_lower(os_info);
+-    return os_info;
+-}
+-
+-std::string detect_updater_version()
+-{
+-    return SoftFever_VERSION;
+-}
+-
+-std::string detect_updater_iid(AppConfig* config)
+-{
+-    if (config == nullptr)
+-        return {};
+-    return instance_id::ensure(*config);
+-}
+-
+-std::string encode_uri_component(const std::string& value)
+-{
+-    static constexpr const char* hex = "0123456789ABCDEF";
+-    std::string out;
+-    out.reserve(value.size());
+-    for (unsigned char ch : value) {
+-        if ((ch >= 'A' && ch <= 'Z') ||
+-            (ch >= 'a' && ch <= 'z') ||
+-            (ch >= '0' && ch <= '9') ||
+-            ch == '-' || ch == '_' || ch == '.' || ch == '~' ||
+-            ch == '!' || ch == '*' || ch == '(' || ch == ')' || ch == '\'') {
+-            out.push_back(static_cast<char>(ch));
+-        } else {
+-            out.push_back('%');
+-            out.push_back(hex[(ch >> 4) & 0xF]);
+-            out.push_back(hex[ch & 0xF]);
+-        }
+-    }
+-    return out;
+-}
+-
+-std::string build_updater_query(const UpdaterQuery& query)
+-{
+-    std::vector<std::pair<std::string, std::string>> params;
+-
+-    auto add_param = [&params](const char* key, const std::string& value) {
+-        if (!value.empty())
+-            params.emplace_back(key, encode_uri_component(value));
+-    };
+-
+-    add_param("iid", query.iid);
+-    add_param("v", query.version);
+-    add_param("os", query.os);
+-    add_param("arch", query.arch);
+-    add_param("os_info", query.os_info);
+-
+-    std::sort(params.begin(), params.end(), [](const auto& lhs, const auto& rhs) {
+-        return lhs.first < rhs.first;
+-    });
+-
+-    if (params.empty())
+-        return {};
+-
+-    std::string encoded;
+-    for (size_t idx = 0; idx < params.size(); ++idx) {
+-        if (idx > 0)
+-            encoded.push_back('&');
+-        encoded += params[idx].first;
+-        encoded.push_back('=');
+-        encoded += params[idx].second;
+-    }
+-    return encoded;
+-}
+-
+-std::string base64url_encode(const unsigned char* data, std::size_t length)
+-{
+-    std::string encoded;
+-    encoded.resize(boost::beast::detail::base64::encoded_size(length));
+-    encoded.resize(boost::beast::detail::base64::encode(encoded.data(), data, length));
+-    std::replace(encoded.begin(), encoded.end(), '+', '-');
+-    std::replace(encoded.begin(), encoded.end(), '/', '_');
+-    while (!encoded.empty() && encoded.back() == '=')
+-        encoded.pop_back();
+-    return encoded;
+-}
+-
+-std::optional<std::vector<unsigned char>> load_signature_key()
+-{
+-#if ORCA_UPDATER_SIG_KEY_AVAILABLE
+-    std::string key = ORCA_UPDATER_SIG_KEY_B64;
+-    boost::algorithm::trim(key);
+-    if (key.empty())
+-        return std::nullopt;
+-
+-    key.erase(std::remove_if(key.begin(), key.end(), [](unsigned char ch) { return std::isspace(ch); }), key.end());
+-    std::replace(key.begin(), key.end(), '-', '+');
+-    std::replace(key.begin(), key.end(), '_', '/');
+-    while (key.size() % 4 != 0)
+-        key.push_back('=');
+-
+-    std::string decoded;
+-    decoded.resize(boost::beast::detail::base64::decoded_size(key.size()));
+-    auto decode_result = boost::beast::detail::base64::decode(decoded.data(), key.data(), key.size());
+-    if (!decode_result.second)
+-        return std::nullopt;
+-    decoded.resize(decode_result.first);
+-
+-    return std::vector<unsigned char>(decoded.begin(), decoded.end());
+-#else
+-    return std::nullopt;
+-#endif
+-}
+-
+-const std::optional<std::vector<unsigned char>>& get_signature_key()
+-{
+-    static std::optional<std::vector<unsigned char>> cached;
+-    static bool loaded = false;
+-    if (!loaded) {
+-        cached = load_signature_key();
+-        loaded = true;
+-    }
+-    return cached;
+-}
+-
+-std::string extract_path_from_url(const std::string& url)
+-{
+-    if (url.empty())
+-        return "/latest";
+-
+-    std::string path;
+-    const auto scheme_pos = url.find("://");
+-    if (scheme_pos != std::string::npos) {
+-        const auto path_pos = url.find('/', scheme_pos + 3);
+-        if (path_pos != std::string::npos)
+-            path = url.substr(path_pos);
+-        else
+-            path = "/";
+-    } else {
+-        path = url;
+-    }
+-
+-    const auto fragment_pos = path.find('#');
+-    if (fragment_pos != std::string::npos)
+-        path = path.substr(0, fragment_pos);
+-
+-    const auto query_pos = path.find('?');
+-    if (query_pos != std::string::npos)
+-        path = path.substr(0, query_pos);
+-
+-    if (path.empty())
+-        path = "/";
+-    return path;
+-}
+-
+-void maybe_attach_updater_signature(Http& http, const std::string& canonical_query, const std::string& request_url)
+-{
+-    if (canonical_query.empty())
+-        return;
+-
+-    const auto& key = get_signature_key();
+-    if (!key || key->empty())
+-        return;
+-
+-    const auto now   = std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::system_clock::now());
+-    const std::string timestamp = std::to_string(now.time_since_epoch().count());
+-    const std::string path      = extract_path_from_url(request_url);
+-
+-    std::string string_to_sign = "GET\n";
+-    string_to_sign += path;
+-    string_to_sign += "\n";
+-    string_to_sign += canonical_query;
+-    string_to_sign += "\n";
+-    string_to_sign += timestamp;
+-
+-    unsigned int digest_length = 0;
+-    unsigned char digest[EVP_MAX_MD_SIZE] = {};
+-    if (HMAC(EVP_sha256(), key->data(), static_cast<int>(key->size()),
+-             reinterpret_cast<const unsigned char*>(string_to_sign.data()),
+-             string_to_sign.size(), digest, &digest_length) == nullptr || digest_length == 0)
+-        return;
+-
+-    const std::string signature = base64url_encode(digest, digest_length);
+-    http.header("X-Orca-Ts", timestamp);
+-    http.header("X-Orca-Sig", "v1:" + signature);
+-}
+-
+-} // namespace
+-
  void GUI_App::check_new_version_sf(bool show_tips, int by_user)
  {
-+    // MultiACE U1 Slicer fork: never offer a stock OrcaSlicer update, it
-+    // would replace this fork (and its MultiACE integration) with the
-+    // upstream build. Fork updates are installed manually.
+-    AppConfig* app_config = wxGetApp().app_config;
+-    bool       check_stable_only = app_config->get_bool("check_stable_update_only");
+-    auto version_check_url = app_config->version_check_url();
+-
+-    UpdaterQuery query{
+-        detect_updater_iid(app_config),
+-        detect_updater_version(),
+-        platform_os_type(),
+-        platform_architecture(),
+-        detect_updater_os_info()
+-    };
+-
+-    const std::string query_string = build_updater_query(query);
+-    if (!query_string.empty()) {
+-        const bool has_query = version_check_url.find('?') != std::string::npos;
+-        if (!has_query)
+-            version_check_url.push_back('?');
+-        else if (!version_check_url.empty() && version_check_url.back() != '&' && version_check_url.back() != '?')
+-            version_check_url.push_back('&');
+-        version_check_url += query_string;
+-    }
+-
+-    auto http = Http::get(version_check_url);
+-    maybe_attach_updater_signature(http, query_string, version_check_url);
+-
+-    http.header("accept", "application/vnd.github.v3+json")
++    // MultiACE U1 Slicer fork: automatic update check against OUR GitHub
++    // releases only. Never offer a stock OrcaSlicer update (it would
++    // replace this fork and its MultiACE integration), never touch any
++    // multiACE setting, and stay silent on any network failure.
++    // Called at startup (by_user == 0) and from Help > Check for Updates.
 +    (void)show_tips;
-+    (void)by_user;
-+    return;
-     AppConfig* app_config = wxGetApp().app_config;
-     bool       check_stable_only = app_config->get_bool("check_stable_update_only");
-     auto version_check_url = app_config->version_check_url();
-@@ -8606,7 +8624,8 @@ bool GUI_App::load_language(wxString language, bool initial)
++    static const char* kLatestReleaseUrl =
++        "https://api.github.com/repos/fustvmax-png/multiace-u1-slicer/releases/latest";
++    static const char* kReleasePagePrefix =
++        "https://github.com/fustvmax-png/multiace-u1-slicer/releases/";
++
++    auto http = Http::get(kLatestReleaseUrl);
++    http.header("accept", "application/vnd.github+json")
++        .header("User-Agent", "MultiACE-U1-Slicer")
+         .timeout_connect(5)
+         .timeout_max(10)
+-        .on_error([&](std::string body, std::string error, unsigned http_status) {
+-          (void)body;
+-          BOOST_LOG_TRIVIAL(error) << format("Error getting: `%1%`: HTTP %2%, %3%", "check_new_version_sf", http_status,
+-                                             error);
++        .on_error([](std::string, std::string, unsigned) {
++            // Silent: offline / GitHub unreachable must never bother the user.
+         })
+-        .on_complete([this, by_user, check_stable_only](std::string body, unsigned http_status) {
+-          if (http_status != 200)
+-            return;
+-          try {
+-            boost::trim(body);
+-            if (body.empty()) {
+-                if (by_user != 0)
+-                    this->no_new_version();
++        .on_complete([this, by_user](std::string body, unsigned http_status) {
++            if (http_status != 200)
+                 return;
+-            }
++            try {
++                boost::property_tree::ptree root;
++                std::stringstream           json_stream(body);
++                boost::property_tree::read_json(json_stream, root);
+ 
+-            boost::property_tree::ptree root;
+-            std::stringstream           json_stream(body);
+-            boost::property_tree::read_json(json_stream, root);
+-
+-            std::regex matcher("[0-9]+\\.[0-9]+(\\.[0-9]+)*(-[A-Za-z0-9]+)?(\\+[A-Za-z0-9]+)?");
+-            Semver    current_version = get_version(SoftFever_VERSION, matcher);
+-            Semver    best_pre(0, 0, 0);
+-            Semver    best_release(0, 0, 0);
+-            bool      best_pre_valid = false;
+-            bool      best_release_valid = false;
+-            std::string best_pre_url;
+-            std::string best_release_url;
+-            std::string best_release_content;
+-            std::string best_pre_content;
+-
+-            auto consider_release = [&](const boost::property_tree::ptree& node) {
+-                auto tag_opt = node.get_optional<std::string>("tag_name");
+-                if (!tag_opt)
++                if (root.get_optional<bool>("draft").get_value_or(false) ||
++                    root.get_optional<bool>("prerelease").get_value_or(false))
+                     return;
+ 
+-                std::string tag = *tag_opt;
+-                if (!tag.empty() && tag.front() == 'v')
++                std::string tag = root.get_optional<std::string>("tag_name").get_value_or(std::string());
++                if (!tag.empty() && (tag.front() == 'v' || tag.front() == 'V'))
+                     tag.erase(0, 1);
++                const std::string html_url = root.get_optional<std::string>("html_url").get_value_or(std::string());
++                const std::string notes    = root.get_optional<std::string>("body").get_value_or(std::string());
+ 
+-                Semver tag_version = get_version(tag, matcher);
+-                if (!tag_version.valid())
++                // Only ever open our own release page.
++                if (html_url.rfind(kReleasePagePrefix, 0) != 0)
+                     return;
+ 
+-                const bool is_prerelease = node.get_optional<bool>("prerelease").get_value_or(false);
+-                const std::string html_url = node.get_optional<std::string>("html_url").get_value_or(std::string());
+-                const std::string body_copy = node.get_optional<std::string>("body").get_value_or(std::string());
++                auto current_version = Semver::parse(SoftFever_VERSION);
++                auto latest_version  = Semver::parse(tag);
++                if (!current_version || !latest_version)
++                    return;
+ 
+-                if (is_prerelease) {
+-                    if (!best_pre_valid || best_pre < tag_version) {
+-                        best_pre        = tag_version;
+-                        best_pre_url    = html_url;
+-                        best_pre_content = body_copy;
+-                        best_pre_valid  = true;
+-                    }
+-                } else {
+-                    if (!best_release_valid || best_release < tag_version) {
+-                        best_release         = tag_version;
+-                        best_release_url     = html_url;
+-                        best_release_content = body_copy;
+-                        best_release_valid   = true;
+-                    }
++                if (*latest_version <= *current_version) {
++                    if (by_user != 0)
++                        this->no_new_version();
++                    return;
+                 }
+-            };
+-
+-            if (root.get_optional<std::string>("tag_name")) {
+-                consider_release(root);
+-            } else {
+-                for (const auto& child : root)
+-                    consider_release(child.second);
+-            }
+ 
+-            if (!best_release_valid && !best_pre_valid) {
+-                if (by_user != 0)
+-                    this->no_new_version();
+-                return;
+-            }
+-
+-            if (best_pre_valid && best_release_valid && best_pre < best_release) {
+-                best_pre        = best_release;
+-                best_pre_url    = best_release_url;
+-                best_pre_content = best_release_content;
+-                best_pre_valid  = true;
+-            }
+-
+-            const bool        prefer_release = check_stable_only || !best_pre_valid;
+-            const Semver&     chosen_version = prefer_release ? best_release : best_pre;
+-            const bool        chosen_valid   = prefer_release ? best_release_valid : best_pre_valid;
+-
+-            if (!chosen_valid) {
+-                if (by_user != 0)
+-                    this->no_new_version();
+-                return;
+-            }
++                version_info.url           = html_url;
++                version_info.version_str   = latest_version->to_string_sf();
++                version_info.description   = notes;
++                version_info.force_upgrade = false;
+ 
+-            if (current_version.valid() && chosen_version <= current_version) {
+-                if (by_user != 0)
+-                    this->no_new_version();
+-                return;
++                wxCommandEvent* evt = new wxCommandEvent(EVT_SLIC3R_VERSION_ONLINE);
++                evt->SetInt(by_user);
++                GUI::wxGetApp().QueueEvent(evt);
++            } catch (...) {
++                // Silent on malformed payload.
+             }
+-
+-            version_info.url           = prefer_release ? best_release_url : best_pre_url;
+-            version_info.version_str   = prefer_release ? best_release.to_string_sf() : best_pre.to_string_sf();
+-            version_info.description   = prefer_release ? best_release_content : best_pre_content;
+-            version_info.force_upgrade = false;
+-
+-            wxCommandEvent* evt = new wxCommandEvent(EVT_SLIC3R_VERSION_ONLINE);
+-            evt->SetString((prefer_release ? best_release : best_pre).to_string());
+-            GUI::wxGetApp().QueueEvent(evt);
+-          } catch (...) {}
+         });
+-
+     http.perform();
+ }
+ 
+@@ -8606,7 +8297,8 @@ bool GUI_App::load_language(wxString language, bool initial)
                      // There seems to be a support for that on Windows and OSX, while on Linuxes the code just returns wxLocale::GetSystemLanguage().
                      // The last parameter gets added to the list of detected dictionaries. This is a workaround
                      // for not having the English dictionary. Let's hope wxWidgets of various versions process this call the same way.
@@ -202,7 +667,7 @@ index b2dad99a..d566a3a0 100644
                      if (!best_language.IsEmpty()) {
                          m_language_info_best = wxLocale::FindLanguageInfo(best_language);
                          BOOST_LOG_TRIVIAL(info) << boost::format("Best translation language detected (may be different from user locales): %1%") %
-@@ -8789,7 +8808,7 @@ bool GUI_App::load_language(wxString language, bool initial)
+@@ -8789,7 +8481,7 @@ bool GUI_App::load_language(wxString language, bool initial)
      // to load possibly different dictionary, for example, load Czech dictionary for Slovak language.
      wxTranslations::Get()->SetLanguage(language_dict);
      wxTranslations::Get()->AddStdCatalog();
@@ -237,6 +702,52 @@ index 93ee4c6f..89ccba42 100644
      std::vector<const wxLanguageInfo *> language_infos;
      language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
      for (size_t i = 0; i < translations.GetCount(); ++i) {
+diff --git a/src/slic3r/GUI/ReleaseNote.cpp b/src/slic3r/GUI/ReleaseNote.cpp
+index 311bce65..664e4cbe 100644
+--- a/src/slic3r/GUI/ReleaseNote.cpp
++++ b/src/slic3r/GUI/ReleaseNote.cpp
+@@ -299,7 +299,7 @@ void UpdatePluginDialog::update_info(std::string json_path)
+ }
+ 
+ UpdateVersionDialog::UpdateVersionDialog(wxWindow *parent)
+-    : DPIDialog(parent, wxID_ANY, _L("New version of Orca Slicer"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX | wxRESIZE_BORDER)
++    : DPIDialog(parent, wxID_ANY, _L("New version of MultiACE U1 Slicer"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX | wxRESIZE_BORDER)
+ {
+     SetBackgroundColour(*wxWHITE);
+ 
+@@ -316,9 +316,8 @@ UpdateVersionDialog::UpdateVersionDialog(wxWindow *parent)
+     m_text_up_info = new Label(this, Label::Head_14, wxEmptyString, LB_AUTO_WRAP);
+     m_text_up_info->SetForegroundColour(wxColour(0x26, 0x2E, 0x30));
+ 
+-    // Store builds get updates from the Microsoft Store: wxID_YES opens the Store
+-    // product page there (see the EVT_SLIC3R_VERSION_ONLINE handler) instead of GitHub.
+-    auto github_link = new HyperLink(this, is_running_in_msix() ? _L("Check on Microsoft Store") : _L("Check on GitHub"), "", LB_AUTO_WRAP);
++    // MultiACE fork: wxID_YES opens our GitHub release page.
++    auto github_link = new HyperLink(this, _L("Check on GitHub"), "", LB_AUTO_WRAP);
+     github_link->Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent &e) {
+         EndModal(wxID_YES);
+     });
+@@ -368,7 +367,7 @@ UpdateVersionDialog::UpdateVersionDialog(wxWindow *parent)
+ 
+     auto sizer_button = new wxBoxSizer(wxHORIZONTAL);
+ 
+-    m_button_download = new Button(this, is_running_in_msix() ? _L("Open Microsoft Store") : _L("Download"));
++    m_button_download = new Button(this, _L("Download"));
+     m_button_download->SetStyle(ButtonStyle::Confirm, ButtonType::Choice);
+ 
+     m_button_download->Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent &e) {
+@@ -545,10 +544,7 @@ void UpdateVersionDialog::update_version_info(wxString release_note, wxString ve
+     // else {
+     //m_simplebook_release_note->SetMaxSize(wxSize(FromDIP(560), FromDIP(430)));
+     m_simplebook_release_note->SetSelection(1);
+-    if (is_running_in_msix())
+-        m_text_up_info->SetLabel(wxString::Format(_L("New version available: %s. Please update OrcaSlicer from the Microsoft Store."), version));
+-    else
+-        m_text_up_info->SetLabel(wxString::Format(_L("Click to download new version in default browser: %s"), version));
++    m_text_up_info->SetLabel(wxString::Format(_L("New MultiACE U1 Slicer version available: %s (you have %s). Click Download to open the release page."), version, wxString(SoftFever_VERSION)));
+     auto data_buf_in = release_note.utf8_str();
+     auto bg_color = StateColor::darkModeColorFor(wxColour("#FFFFFF")).GetAsString();
+     auto fg_color = StateColor::darkModeColorFor(wxColour("#262E30")).GetAsString();
 diff --git a/src/slic3r/GUI/TroubleshootDialog.cpp b/src/slic3r/GUI/TroubleshootDialog.cpp
 index 240fcde4..3b3cd82e 100644
 --- a/src/slic3r/GUI/TroubleshootDialog.cpp
@@ -1023,10 +1534,10 @@ index 39b64208..13435e7d 100644
  
  } // namespace Slic3r
 diff --git a/version.inc b/version.inc
-index 99630ca8..78a2244d 100644
+index 99630ca8..66fff5ee 100644
 --- a/version.inc
 +++ b/version.inc
-@@ -1,8 +1,14 @@
+@@ -1,13 +1,19 @@
  # Included by CMakeLists, edited by the build script
  # (the version numbers are generated by the build script from the git current label)
  
@@ -1043,3 +1554,9 @@ index 99630ca8..78a2244d 100644
  
  if(NOT DEFINED BBL_INTERNAL_TESTING)
  set(BBL_INTERNAL_TESTING "0")
+ endif()
+-set(SoftFever_VERSION "2.5.4")
++set(SoftFever_VERSION "2.5.5")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.4)
+ string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)"
+        SoftFever_VERSION_MATCH ${SoftFever_VERSION})
+ set(ORCA_VERSION_MAJOR ${CMAKE_MATCH_1})
