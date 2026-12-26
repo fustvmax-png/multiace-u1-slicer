@@ -1,0 +1,85 @@
+name: Publish Mac DMG to release
+
+# One-off, manually triggered: attaches the already-built and audited
+# universal Mac DMG (run 51977565948) to the existing v2.5.4 release.
+# No recompilation, no slicer logic change. The Mac build is untested
+# on a real Mac and the release notes say so.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    name: Attach Mac DMG to v2.5.4 release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download audited Mac artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: MultiACE-U1-Slicer-Mac-universal
+          run-id: 51977565948
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: mac-artifact
+
+      - name: Verify DMG checksum and build combined SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd mac-artifact
+          ls -lh
+          sha256sum -c SHA256SUMS.txt
+          test -f MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg
+          {
+            echo '740840C4FC1E6F525044231121CC804135755D7D71B63F0FA53E23E2EDBC6AD3  MultiACE-U1-Slicer_Windows_Installer_V2.5.4_x64.exe'
+            echo '7A6AEEF8021083F5ED5E8BF35FD28BB838DB61476277095CF364603C6F987B7A  MultiACE-U1-Slicer-Windows-x64-portable.zip'
+            echo 'D9FB4F30F67D48100AA61E9F7A591085AEDC219D30FB71DC31D816585B73248D  MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg'
+          } > SHA256SUMS-combined.txt
+          cat SHA256SUMS-combined.txt
+
+      - name: Attach DMG and combined SHA256SUMS to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload v2.5.4 \
+            mac-artifact/MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          mv mac-artifact/SHA256SUMS-combined.txt SHA256SUMS.txt
+          gh release upload v2.5.4 SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Update release title and notes (Mac, untested on real Mac)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release view v2.5.4 --repo "$GITHUB_REPOSITORY" \
+            --json body --jq .body > notes.md
+          if grep -q 'Mac — nouveau' notes.md; then
+            echo 'Mac block already present, keeping notes as-is'
+          else
+            cat >> notes.md <<'EOF'
+
+          ## 🍏 Mac — nouveau / new
+
+          **Français** — DMG universel Apple Silicon + Intel ajouté : `MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg`.
+          ⚠️ **Non testé sur un vrai Mac** (je n'en ai pas) : retours bienvenus !
+          Glissez l'application dans Applications. Premier lancement : **clic droit → Ouvrir** (pas de signature Apple payante, macOS avertit, c'est normal).
+          Même logiciel que Windows : synchronisation couleurs réelle dans Préparer, 1 à 4 ACE Multi/Head/sans ACE, aucun compte Bambu, non officiel.
+
+          **English** — Universal Apple Silicon + Intel DMG added: `MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg`.
+          ⚠️ **Not tested on a real Mac** (I don't have one): feedback welcome!
+          Drag the app into Applications. First launch: **right-click → Open** (no paid Apple signature, macOS warns, this is expected).
+          Same app as Windows: real colour sync in Prepare, 1 to 4 ACE Multi/Head/no ACE, no Bambu account, unofficial.
+          EOF
+          fi
+          gh release edit v2.5.4 --repo "$GITHUB_REPOSITORY" \
+            --title 'MultiACE U1 Slicer v2.5.4 — Windows x64 + Mac universel' \
+            --notes-file notes.md --latest
+          gh release view v2.5.4 --repo "$GITHUB_REPOSITORY"
