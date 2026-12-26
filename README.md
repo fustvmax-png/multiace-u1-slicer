@@ -38,9 +38,18 @@ Le slicer de ta **Snapmaker U1** avec **toutes tes bobines ACE**, dans le même 
 3. Ouvre **MultiACE U1 Slicer**, choisis le profil **Snapmaker U1**.
 4. Saisis l'adresse de ta U1 (locale ou Tailscale), puis dans **Préparer**, clique la synchronisation couleurs : tes bobines ACE arrivent aux vraies couleurs.
 
+### 🍏 Télécharger et installer (Mac)
+
+> ⚠️ Version Mac **non testée sur un vrai Mac** pour le moment (je n'en ai pas) : retours bienvenus, dites-moi si ça marche chez vous !
+
+1. Va dans **[Releases](../../releases)** et télécharge `MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg` (Apple Silicon + Intel).
+2. Ouvre le DMG, glisse **MultiACE U1 Slicer** dans **Applications**.
+3. Premier lancement : **clic droit sur l'application → Ouvrir**. Pas de signature Apple payante, macOS avertit, c'est normal.
+4. Choisis le profil **Snapmaker U1**, saisis l'adresse de ta U1, puis synchronisation couleurs dans **Préparer**.
+
 ### 📦 Code source
 
-Le zip source de la Release contient nos modifications : `multiace.patch` (à appliquer sur OrcaSlicer officiel v2.5.4) + `overlay/` (plugins, logo, images) + le workflow GitHub Actions qui reconstruit le Windows x64.
+Le zip source de la Release contient nos modifications : `multiace.patch` (à appliquer sur OrcaSlicer officiel v2.5.4) + `overlay/` (plugins, logo, images). Les workflows GitHub Actions du dépôt reconstruisent le Windows x64 et le Mac universel.
 
 ### 📜 Licences et crédits
 
@@ -77,9 +86,18 @@ The slicer for your **Snapmaker U1** with **all your ACE spools**, in one app.
 3. Open **MultiACE U1 Slicer**, select the **Snapmaker U1** profile.
 4. Enter your U1 address (local or Tailscale), then in **Prepare** click colour sync: your ACE spools appear in their true colours.
 
+### 🍏 Download and install (Mac)
+
+> ⚠️ Mac build **not tested on a real Mac** yet (I don't have one): feedback welcome, please tell me if it works for you!
+
+1. Go to **[Releases](../../releases)** and download `MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg` (Apple Silicon + Intel).
+2. Open the DMG, drag **MultiACE U1 Slicer** into **Applications**.
+3. First launch: **right-click the app → Open**. No paid Apple signature, macOS warns, this is expected.
+4. Select the **Snapmaker U1** profile, enter your U1 address, then colour sync in **Prepare**.
+
 ### 📦 Source code
 
-The Release source zip contains our changes: `multiace.patch` (apply to official OrcaSlicer v2.5.4) + `overlay/` (plugins, logo, images) + the GitHub Actions workflow that rebuilds Windows x64.
+The Release source zip contains our changes: `multiace.patch` (apply to official OrcaSlicer v2.5.4) + `overlay/` (plugins, logo, images). The repository GitHub Actions workflows rebuild Windows x64 and the universal Mac build.
 
 ### 📜 Licences and credits
 
