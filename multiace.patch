@@ -1,0 +1,935 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b55408d2..bd0bdd4e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -75,6 +75,12 @@ set(CMAKE_USER_MAKE_RULES_OVERRIDE "${CMAKE_CURRENT_LIST_DIR}/cmake/modules/Clan
+ 
+ project(OrcaSlicer)
+ 
++# MultiACE U1 Slicer fork: decode bundled logo icons (stored as .b64 text)
++find_program(MULTIACE_PYTHON NAMES python3 python)
++if(MULTIACE_PYTHON AND EXISTS "${CMAKE_SOURCE_DIR}/resources/images/decode_icons.py")
++    execute_process(COMMAND ${MULTIACE_PYTHON} "${CMAKE_SOURCE_DIR}/resources/images/decode_icons.py")
++endif()
++
+ # Backward compatibility for old CMake versions
+ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_LESS "3.25")
+     set(LINUX ON CACHE BOOL "" FORCE)
+@@ -1346,12 +1352,12 @@ endif ()
+ install(FILES ${CMAKE_SOURCE_DIR}/LICENSE.txt DESTINATION ".")
+ configure_file(${LIBDIR}/dev-utils/platform/unix/fhs.hpp.in ${LIBDIR_BIN}/dev-utils/platform/unix/fhs.hpp)
+ 
+-set (CPACK_PACKAGE_NAME "OrcaSlicer")
+-set (CPACK_PACKAGE_VENDOR "SoftFever")
++set (CPACK_PACKAGE_NAME "MultiACE U1 Slicer")
++set (CPACK_PACKAGE_VENDOR "fustvmax-png (unofficial fork)")
+ set (CPACK_PACKAGE_VERSION_MAJOR "${ORCA_VERSION_MAJOR}")
+ set (CPACK_PACKAGE_VERSION_MINOR "${ORCA_VERSION_MINOR}")
+ set (CPACK_PACKAGE_VERSION_PATCH "${ORCA_VERSION_PATCH}")
+-set (CPACK_PACKAGE_FILE_NAME "OrcaSlicer_Windows_Installer_V${SoftFever_VERSION}")
++set (CPACK_PACKAGE_FILE_NAME "MultiACE-U1-Slicer_Windows_Installer_V${SoftFever_VERSION}")
+ # Suffix the Windows installer with its target arch so the x64 and arm64 builds
+ # produce distinct filenames (matches ARCH_SUFFIX in build_orca.yml). Same
+ # CMAKE_SYSTEM_PROCESSOR mapping used by orcaslicer_copy_dlls() above.
+@@ -1362,7 +1368,7 @@ if (WIN32)
+         string (APPEND CPACK_PACKAGE_FILE_NAME "_x64")
+     endif ()
+ endif ()
+-set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "Orca Slicer is an open source slicer for FDM printers")
++set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "MultiACE U1 Slicer is an unofficial OrcaSlicer fork for Snapmaker U1 MultiACE")
+ set (CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/OrcaSlicer/OrcaSlicer")
+ set (CPACK_PACKAGE_INSTALL_DIRECTORY ${CPACK_PACKAGE_NAME})
+ set (CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/resources/images\\\\OrcaSlicer.ico")
+@@ -1371,11 +1377,11 @@ set (CPACK_NSIS_MUI_UNIICON "${CPACK_PACKAGE_ICON}")
+ # Relative to the install dir: CPack's NSIS template prefixes $INSTDIR itself.
+ set (CPACK_NSIS_INSTALLED_ICON_NAME "orca-slicer.exe")
+ set (CPACK_PACKAGE_CHECKSUM SHA256)
+-set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "OrcaSlicer")
++set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "MultiACEU1Slicer")
+ set (CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+ set (CPACK_NSIS_EXECUTABLES_DIRECTORY ".")
+ # set (CPACK_NSIS_MODIFY_PATH "ON")
+-set(CPACK_PACKAGE_EXECUTABLES "orca-slicer;OrcaSlicer")
++set(CPACK_PACKAGE_EXECUTABLES "orca-slicer;MultiACE U1 Slicer")
+ set(CPACK_CREATE_DESKTOP_LINKS "orca-slicer")
+ set (CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE.txt) # must also include in install command
+ 
+diff --git a/src/slic3r/CMakeLists.txt b/src/slic3r/CMakeLists.txt
+index 9194682b..3ccec636 100644
+--- a/src/slic3r/CMakeLists.txt
++++ b/src/slic3r/CMakeLists.txt
+@@ -701,6 +701,8 @@ set(SLIC3R_GUI_SOURCES
+     plugin/host/PluginResourceTextures.hpp
+     plugin/CloudPluginService.cpp
+     plugin/CloudPluginService.hpp
++    plugin/BundledMultiAcePlugins.cpp
++    plugin/BundledMultiAcePlugins.hpp
+     plugin/PluginFsUtils.cpp
+     plugin/PluginFsUtils.hpp
+     plugin/PluginJsonPy.hpp
+diff --git a/src/slic3r/GUI/AboutDialog.cpp b/src/slic3r/GUI/AboutDialog.cpp
+index c40b5936..79993c67 100644
+--- a/src/slic3r/GUI/AboutDialog.cpp
++++ b/src/slic3r/GUI/AboutDialog.cpp
+@@ -250,7 +250,8 @@ AboutDialog::AboutDialog()
+ 	bool is_dark = wxGetApp().app_config->get("dark_color_mode") == "1";
+ 
+     // logo
+-    m_logo_bitmap = ScalableBitmap(this, is_dark ? "OrcaSlicer_about_dark" : "OrcaSlicer_about", 125);
++    m_logo_bitmap = ScalableBitmap(this, "OrcaSlicer_192px.png", 110); // MultiACE fork logo
++    (void)is_dark;
+     m_logo = new wxStaticBitmap(this, wxID_ANY, m_logo_bitmap.bmp(), wxDefaultPosition,wxDefaultSize, 0);
+     m_logo->SetSizer(vesizer);
+ 
+diff --git a/src/slic3r/GUI/CAD/DesignPanel.cpp b/src/slic3r/GUI/CAD/DesignPanel.cpp
+index 566749bf..5319f1cb 100644
+--- a/src/slic3r/GUI/CAD/DesignPanel.cpp
++++ b/src/slic3r/GUI/CAD/DesignPanel.cpp
+@@ -6759,11 +6759,11 @@ void DesignPanel::show_offer_menu(const wxPoint& screen_pos)
+     // means these strings are translated by OUR catalogue or not at all, which is consistent
+     // either way.
+     auto tr = [](const char* s) {
+-        return wxGetTranslation(wxString::FromUTF8(s), SLIC3R_APP_KEY);
++        return wxGetTranslation(wxString::FromUTF8(s), "OrcaSlicer"); // fork: upstream catalog domain
+     };
+     // Row and family names share words with other menus ("Modify", "Line"), hence the context.
+     auto tr_design = [](const char* s) {
+-        return wxGetTranslation(wxString::FromUTF8(s), SLIC3R_APP_KEY, "Design");
++        return wxGetTranslation(wxString::FromUTF8(s), "OrcaSlicer", "Design"); // fork: upstream catalog domain
+     };
+     auto label = [&](const OfferVerb& v) {
+         wxString s = I18N::translate(v.name, "Design");
+@@ -7029,7 +7029,7 @@ void DesignPanel::show_offer_menu(const wxPoint& screen_pos)
+         const int i = e.GetMenuId() - base;
+         if (i < 0 || i >= int(bound.size()) || bound[i] == nullptr || bound[i]->hint == nullptr)
+             return;
+-        set_status(StatusKind::Info, wxGetTranslation(wxString::FromUTF8(bound[i]->hint), SLIC3R_APP_KEY));
++        set_status(StatusKind::Info, wxGetTranslation(wxString::FromUTF8(bound[i]->hint), "OrcaSlicer")); // fork: upstream catalog domain
+         m_status->Update();   // the popup owns the loop; without this the line repaints late
+     }, base, base + 499);   // 499: the mate section starts at base + 500 (see mate_base)
+     menu.Bind(wxEVT_MENU, [this, &bound](wxCommandEvent& e) {
+diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
+index b2dad99a..d566a3a0 100644
+--- a/src/slic3r/GUI/GUI_App.cpp
++++ b/src/slic3r/GUI/GUI_App.cpp
+@@ -191,6 +191,7 @@
+ #include "libslic3r/Thread.hpp"
+ #include "libslic3r/miniz_extension.hpp"
+ #include "slic3r/plugin/PluginManager.hpp"
++#include "slic3r/plugin/BundledMultiAcePlugins.hpp"
+ #include "slic3r/plugin/host/PluginHostUi.hpp"
+ #include "slic3r/plugin/PythonInterpreter.hpp"
+ 
+@@ -496,8 +497,14 @@ public:
+         m_progress_h = FromDIP(6);
+         bool dark_mode = m_fg_color != wxColour("#6B6A6A");
+         wxSize sz  = m_window->GetClientSize();
+-        BitmapCache bmp_cache;
+-        m_logo_bmp = *bmp_cache.load_svg(dark_mode ? "splash_logo_dark" : "splash_logo", sz.GetWidth(), sz.GetHeight());
++        // MultiACE U1 Slicer fork: our own logo (PNG), not the upstream SVG.
++        wxImage logo_img;
++        if (logo_img.LoadFile(Slic3r::var("OrcaSlicer_192px.png"), wxBITMAP_TYPE_PNG) && logo_img.IsOk()) {
++            int side = std::min(sz.GetWidth(), sz.GetHeight()) * 45 / 100;
++            if (side > 0)
++                m_logo_bmp = wxBitmap(logo_img.Scale(side, side, wxIMAGE_QUALITY_HIGH));
++        }
++        (void)dark_mode;
+ 
+         m_window->Bind(wxEVT_PAINT, &SplashScreen::OnPaint, this);
+         m_window->Refresh();
+@@ -512,7 +519,8 @@ public:
+         dc.SetBackground(wxBrush(m_bg_color));
+         dc.Clear();
+         if (m_logo_bmp.IsOk())
+-            dc.DrawBitmap(m_logo_bmp, 0, 0, true);
++            dc.DrawBitmap(m_logo_bmp, (c_sz.GetWidth() - m_logo_bmp.GetWidth()) / 2,
++                          c_sz.GetHeight() * 18 / 100, true);
+ 
+         wxRect rc = wxRect(0, 0, c_sz.GetWidth(), 0);
+         dc.SetTextForeground(m_fg_color);
+@@ -3652,6 +3660,10 @@ bool GUI_App::on_init_inner()
+         plugin_mgr.set_cloud_user(preset_folder);
+     }
+ 
++    // MultiACE fork: seed the bundled MultiACE plugins (enabled by
++    // default, one copy only) before discovery scans orca_plugins.
++    seed_bundled_multiace_plugins();
++
+     plugin_mgr.discover_plugins(false, true);
+ 
+     init_plugin_gui_wiring();
+@@ -6627,6 +6639,12 @@ void maybe_attach_updater_signature(Http& http, const std::string& canonical_que
+ 
+ void GUI_App::check_new_version_sf(bool show_tips, int by_user)
+ {
++    // MultiACE U1 Slicer fork: never offer a stock OrcaSlicer update, it
++    // would replace this fork (and its MultiACE integration) with the
++    // upstream build. Fork updates are installed manually.
++    (void)show_tips;
++    (void)by_user;
++    return;
+     AppConfig* app_config = wxGetApp().app_config;
+     bool       check_stable_only = app_config->get_bool("check_stable_update_only");
+     auto version_check_url = app_config->version_check_url();
+@@ -8606,7 +8624,8 @@ bool GUI_App::load_language(wxString language, bool initial)
+                     // There seems to be a support for that on Windows and OSX, while on Linuxes the code just returns wxLocale::GetSystemLanguage().
+                     // The last parameter gets added to the list of detected dictionaries. This is a workaround
+                     // for not having the English dictionary. Let's hope wxWidgets of various versions process this call the same way.
+-                    wxString best_language = wxTranslations::Get()->GetBestTranslation(SLIC3R_APP_KEY, wxLANGUAGE_ENGLISH);
++                    // Fork: catalog domain stays the upstream name (APP_KEY is our own config key).
++                    wxString best_language = wxTranslations::Get()->GetBestTranslation("OrcaSlicer", wxLANGUAGE_ENGLISH);
+                     if (!best_language.IsEmpty()) {
+                         m_language_info_best = wxLocale::FindLanguageInfo(best_language);
+                         BOOST_LOG_TRIVIAL(info) << boost::format("Best translation language detected (may be different from user locales): %1%") %
+@@ -8789,7 +8808,7 @@ bool GUI_App::load_language(wxString language, bool initial)
+     // to load possibly different dictionary, for example, load Czech dictionary for Slovak language.
+     wxTranslations::Get()->SetLanguage(language_dict);
+     wxTranslations::Get()->AddStdCatalog();
+-    m_wxLocale->AddCatalog(SLIC3R_APP_KEY);
++    m_wxLocale->AddCatalog("OrcaSlicer"); // fork: upstream catalog domain, see version.inc
+     m_active_language_code = requested_language_code;
+     m_imgui->set_language(into_u8(requested_language_code));
+ 
+diff --git a/src/slic3r/GUI/NativeCommands.cpp b/src/slic3r/GUI/NativeCommands.cpp
+index d396bda3..34eb1117 100644
+--- a/src/slic3r/GUI/NativeCommands.cpp
++++ b/src/slic3r/GUI/NativeCommands.cpp
+@@ -619,7 +619,7 @@ std::vector<NativeCommand> build_command_catalog()
+         wxGetApp().check_new_version_sf(true, 1);
+         return AppActionRunResult{AppActionRunResult::Level::Success};
+     });
+-    add_with_icon("help_about", L("About OrcaSlicer"), L("Help"), "OrcaSlicer_gradient_circle", [](const std::string&) {
++    add_with_icon("help_about", L("About OrcaSlicer"), L("Help"), "OrcaSlicer_192px.png", [](const std::string&) {
+         Slic3r::GUI::about();
+         return AppActionRunResult{AppActionRunResult::Level::Success};
+     });
+diff --git a/src/slic3r/GUI/Preferences.cpp b/src/slic3r/GUI/Preferences.cpp
+index 93ee4c6f..89ccba42 100644
+--- a/src/slic3r/GUI/Preferences.cpp
++++ b/src/slic3r/GUI/Preferences.cpp
+@@ -424,7 +424,7 @@ wxBoxSizer *PreferencesDialog::create_item_language_combobox(wxString title, wxS
+         wxLANGUAGE_ROMANIAN
+     };
+ 
+-    auto translations = wxTranslations::Get()->GetAvailableTranslations(SLIC3R_APP_KEY);
++    auto translations = wxTranslations::Get()->GetAvailableTranslations("OrcaSlicer"); // fork: upstream catalog domain
+     std::vector<const wxLanguageInfo *> language_infos;
+     language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
+     for (size_t i = 0; i < translations.GetCount(); ++i) {
+diff --git a/src/slic3r/GUI/TroubleshootDialog.cpp b/src/slic3r/GUI/TroubleshootDialog.cpp
+index 240fcde4..3b3cd82e 100644
+--- a/src/slic3r/GUI/TroubleshootDialog.cpp
++++ b/src/slic3r/GUI/TroubleshootDialog.cpp
+@@ -181,7 +181,8 @@ TroubleshootDialog::TroubleshootDialog()
+     // LEFT SIZER //////////////////////
+ 
+     // HEADER
+-    m_logo            = ScalableBitmap(this, is_dark ? "OrcaSlicer_horizontal_dark" : "OrcaSlicer_horizontal_light", 64);
++    m_logo            = ScalableBitmap(this, "OrcaSlicer_192px.png", 64); // MultiACE fork logo
++    (void)is_dark;
+     m_header_logo     = new wxStaticBitmap(this, wxID_ANY, m_logo.bmp());
+     auto logo_line    = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(2)));
+     logo_line->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#009687")));
+diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
+index ba0043ab..92c41e28 100644
+--- a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
++++ b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
+@@ -8,6 +8,10 @@
+ 
+ #include "nlohmann/json.hpp"
+ #include <boost/log/trivial.hpp>
++#include <algorithm>
++#include <cctype>
++#include <map>
++#include <set>
+ #include <vector>
+ #include <string>
+ #include "libslic3r/Preset.hpp"
+@@ -71,8 +75,622 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
+     return best_match_id;
+ }
+ 
++
++// ---------------------------------------------------------------------------
++// MultiACE filament sync (fork addition, read-only).
++//
++// Written from our own MultiACE U1 Sync plugin
++// (multiace_u1_sync_orca.py: fetch_state / mode_of / ace_lanes / sync_lanes),
++// which documents the real GET /multiace/api/state payload of the multiACE
++// service (decay71). No Snorca code is reused. The printer is only read:
++// this code never writes a multiACE setting.
++// ---------------------------------------------------------------------------
++
++using json = nlohmann::json;
++
++std::string json_string(const json& obj, const char* key)
++{
++    if (obj.is_object() && obj.contains(key) && obj[key].is_string())
++        return obj[key].get<std::string>();
++    return {};
++}
++
++bool json_int_or_none(const json& value, int& out)
++{
++    if (value.is_number()) {
++        out = static_cast<int>(value.get<double>());
++        return true;
++    }
++    if (value.is_string()) {
++        const std::string text = value.get<std::string>();
++        try {
++            size_t pos = 0;
++            const int parsed = std::stoi(text, &pos);
++            if (pos == text.size()) {
++                out = parsed;
++                return true;
++            }
++        } catch (...) {
++        }
++    }
++    return false;
++}
++
++// Python-like truthiness, matching the Sync plugin's field checks.
++bool json_truthy(const json& value)
++{
++    if (value.is_null())
++        return false;
++    if (value.is_boolean())
++        return value.get<bool>();
++    if (value.is_number())
++        return value.get<double>() != 0.0;
++    if (value.is_string())
++        return !value.get<std::string>().empty();
++    if (value.is_array() || value.is_object())
++        return !value.empty();
++    return false;
++}
++
++std::string trim_copy(const std::string& input)
++{
++    size_t begin = 0;
++    size_t end   = input.size();
++    while (begin < end && std::isspace(static_cast<unsigned char>(input[begin])))
++        ++begin;
++    while (end > begin && std::isspace(static_cast<unsigned char>(input[end - 1])))
++        --end;
++    return input.substr(begin, end - begin);
++}
++
++std::string lower_copy(std::string input)
++{
++    std::transform(input.begin(), input.end(), input.begin(),
++                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
++    return input;
++}
++
++// "#RRGGBB" (uppercase) from "#RRGGBB", "RRGGBB" or "RRGGBBAA", else "".
++std::string norm_colour(const json& value)
++{
++    if (!value.is_string())
++        return {};
++    std::string text = trim_copy(value.get<std::string>());
++    if (!text.empty() && text[0] == '#')
++        text = text.substr(1);
++    if (text.size() != 6 && text.size() != 8)
++        return {};
++    for (char c : text)
++        if (!std::isxdigit(static_cast<unsigned char>(c)))
++            return {};
++    std::string out = "#" + text.substr(0, 6);
++    std::transform(out.begin(), out.end(), out.begin(),
++                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
++    return out;
++}
++
++// "head", "multi", or the raw lowercased mode ("" when unknown).
++std::string multiace_mode_of(const json& state)
++{
++    if (!state.is_object())
++        return {};
++    std::vector<json> vals;
++    for (const char* key : {"mode", "routing_mode", "topology"})
++        vals.push_back(state.value(key, json{}));
++    if (state.contains("head_ctx") && state["head_ctx"].is_object())
++        vals.push_back(state["head_ctx"].value("mode", json{}));
++    for (const json& value : vals) {
++        if (!value.is_string())
++            continue;
++        const std::string text = lower_copy(trim_copy(value.get<std::string>()));
++        if (text.find("head") != std::string::npos || text.find("tete") != std::string::npos ||
++            text.find("t\xc3\xaate") != std::string::npos)
++            return "head";
++        if (text.find("multi") != std::string::npos)
++            return "multi";
++    }
++    return vals.empty() || !vals[0].is_string() ? std::string{} :
++                                                  lower_copy(trim_copy(vals[0].get<std::string>()));
++}
++
++// aces / slots / toolheads may be arrays or objects keyed by index.
++std::vector<json> json_rows(const json& value)
++{
++    std::vector<json> rows;
++    if (value.is_array()) {
++        for (const json& item : value)
++            rows.push_back(item);
++    } else if (value.is_object()) {
++        for (auto it = value.begin(); it != value.end(); ++it) {
++            json row = it.value();
++            if (row.is_object() && !row.contains("idx"))
++                row["idx"] = it.key();
++            rows.push_back(row);
++        }
++    }
++    return rows;
++}
++
++std::map<int, json> toolhead_rows(const json& state)
++{
++    std::map<int, json> out;
++    if (!state.is_object())
++        return out;
++    json raw;
++    for (const char* key : {"toolheads", "tool_heads", "heads"}) {
++        if (state.contains(key) && json_truthy(state[key])) {
++            raw = state[key];
++            break;
++        }
++    }
++    const std::vector<json> rows = json_rows(raw);
++    for (size_t i = 0; i < rows.size(); ++i) {
++        if (!rows[i].is_object())
++            continue;
++        int idx = static_cast<int>(i);
++        for (const char* key : {"idx", "index", "head"}) {
++            if (rows[i].contains(key) && json_int_or_none(rows[i][key], idx))
++                break;
++        }
++        if (0 <= idx && idx <= 3)
++            out[idx] = rows[i];
++    }
++    return out;
++}
++
++// head (0-3) -> ACE unit (0-3), from every documented source.
++std::map<int, int> head_ace_map(const json& state)
++{
++    std::map<int, int> out;
++    if (!state.is_object())
++        return out;
++    std::vector<json> sources{state};
++    if (state.contains("head_ctx") && state["head_ctx"].is_object())
++        sources.push_back(state["head_ctx"]);
++    for (const json& src : sources) {
++        if (!src.contains("head_ace"))
++            continue;
++        const json& raw = src["head_ace"];
++        std::vector<std::pair<json, json>> pairs;
++        if (raw.is_object()) {
++            for (auto it = raw.begin(); it != raw.end(); ++it)
++                pairs.emplace_back(json(it.key()), it.value());
++        } else if (raw.is_array()) {
++            for (size_t i = 0; i < raw.size() && i < 4; ++i)
++                pairs.emplace_back(json(static_cast<int>(i)), raw[i]);
++        }
++        for (auto& [key, value] : pairs) {
++            if (value.is_object()) {
++                for (const char* field : {"ace", "ace_index", "idx"}) {
++                    if (value.contains(field)) {
++                        value = value[field];
++                        break;
++                    }
++                }
++            }
++            int head = -1, ace = -1;
++            if (json_int_or_none(key, head) && json_int_or_none(value, ace) &&
++                0 <= head && head <= 3 && 0 <= ace && ace <= 3)
++                out[head] = ace;
++        }
++    }
++    for (const json& ace : json_rows(state.value("aces", json{}))) {
++        if (!ace.is_object())
++            continue;
++        int idx = -1, head = -1;
++        const bool has_idx  = ace.contains("idx") && json_int_or_none(ace["idx"], idx);
++        const bool has_head = (ace.contains("head") && json_int_or_none(ace["head"], head)) ||
++                              (ace.contains("toolhead") && json_int_or_none(ace["toolhead"], head));
++        if (has_idx && has_head && 0 <= idx && idx <= 3 && 0 <= head && head <= 3)
++            out.emplace(head, idx);
++    }
++    if (multiace_mode_of(state) == "head") {
++        for (const auto& [head, row] : toolhead_rows(state)) {
++            if (out.count(head) || json_truthy(row.value("feeder", json{})) ||
++                json_truthy(row.value("manual", json{})))
++                continue;
++            int ace = -1;
++            if ((row.contains("ace") && json_int_or_none(row["ace"], ace)) ||
++                (row.contains("ace_index") && json_int_or_none(row["ace_index"], ace))) {
++                if (0 <= ace && ace <= 3)
++                    out[head] = ace;
++            }
++        }
++    }
++    return out;
++}
++
++// Heads fed by the stock feeder (Head mode only).
++std::set<int> feeder_heads(const json& state, const std::map<int, int>& head_ace)
++{
++    std::set<int> out;
++    if (!state.is_object() || multiace_mode_of(state) != "head")
++        return out;
++    for (const auto& [head, row] : toolhead_rows(state)) {
++        if (json_truthy(row.value("feeder", json{})) || json_truthy(row.value("manual", json{})))
++            out.insert(head);
++    }
++    std::vector<json> sources{state};
++    if (state.contains("head_ctx") && state["head_ctx"].is_object())
++        sources.push_back(state["head_ctx"]);
++    for (const json& src : sources) {
++        for (const char* key : {"head_feeder", "feeders", "feeder_heads"}) {
++            if (!src.contains(key))
++                continue;
++            const json& value = src[key];
++            if (value.is_object()) {
++                for (auto it = value.begin(); it != value.end(); ++it) {
++                    int head = -1;
++                    if (json_int_or_none(json(it.key()), head) && 0 <= head && head <= 3 &&
++                        json_truthy(it.value()))
++                        out.insert(head);
++                }
++            } else if (value.is_array()) {
++                const bool flags = value.size() == 4 &&
++                    std::all_of(value.begin(), value.end(), [](const json& x) {
++                        return x.is_boolean() || (x.is_number() && (x.get<double>() == 0.0 || x.get<double>() == 1.0));
++                    });
++                if (flags) {
++                    for (size_t i = 0; i < value.size(); ++i)
++                        if (json_truthy(value[i]))
++                            out.insert(static_cast<int>(i));
++                } else {
++                    for (const json& item : value) {
++                        int head = -1;
++                        const json probe = item.is_object() ?
++                            item.value("head", item.value("idx", json{})) : item;
++                        if (json_int_or_none(probe, head) && 0 <= head && head <= 3)
++                            out.insert(head);
++                    }
++                }
++            }
++        }
++        if (src.contains("manual_heads")) {
++            json manual = src["manual_heads"];
++            if (manual.is_object()) {
++                json as_array = json::array();
++                for (int i = 0; i < 4; ++i)
++                    as_array.push_back(manual.value(std::to_string(i), json{}));
++                manual = as_array;
++            }
++            if (manual.is_array()) {
++                for (size_t i = 0; i < manual.size() && i < 4; ++i) {
++                    if (!manual[i].is_object())
++                        continue;
++                    int head = static_cast<int>(i);
++                    if (manual[i].contains("head"))
++                        json_int_or_none(manual[i]["head"], head);
++                    else if (manual[i].contains("idx"))
++                        json_int_or_none(manual[i]["idx"], head);
++                    if (0 <= head && head <= 3)
++                        out.insert(head);
++                }
++            }
++        }
++    }
++    if (!head_ace.empty()) {
++        for (int head = 0; head < 4; ++head)
++            if (!head_ace.count(head))
++                out.insert(head);
++    }
++    for (const auto& [head, ace] : head_ace)
++        out.erase(head);
++    return out;
++}
++
++// Spool identity merged from the nested identity objects, row wins.
++json identity_of(const json& row)
++{
++    json ident = json::object();
++    if (!row.is_object())
++        return ident;
++    for (const char* key : {"filament", "identity", "spool", "bound_spool", "manual", "override"}) {
++        if (row.contains(key) && row[key].is_object())
++            ident.update(row[key]);
++    }
++    ident.update(row);
++    return ident;
++}
++
++struct MultiAceLane {
++    int         ace = -1;   // ACE unit, -1 for a stock-feeder lane
++    int         slot = -1;  // slot inside the ACE unit
++    int         head = -1;  // toolhead this lane feeds, -1 when unknown
++    bool        empty = true;
++    bool        feeder = false;
++    std::string color;      // "#RRGGBB" or empty, never invented
++    std::string material;
++    std::string brand;
++    std::string subtype;
++};
++
++// Every ACE lane of the real installation (2 ACE = 8 lanes), gaps kept.
++std::vector<MultiAceLane> ace_lanes(const json& state)
++{
++    std::vector<MultiAceLane> out;
++    if (!state.is_object())
++        return out;
++    const std::map<int, int> head_ace = head_ace_map(state);
++    const std::string        mode     = multiace_mode_of(state);
++    const json spools  = (state.contains("spools") && state["spools"].is_object()) ?
++                             state["spools"] : json::object();
++    const json binding = (state.contains("spool_binding") && state["spool_binding"].is_object()) ?
++                             state["spool_binding"] : json::object();
++
++    const std::vector<json> raw_aces = json_rows(state.value("aces", json{}));
++    // Units may be numbered from 1 instead of 0.
++    bool any_idx = false, has_zero = false, all_one_based = true;
++    for (const json& ace : raw_aces) {
++        int idx = -1;
++        if (ace.is_object() && ace.contains("idx") && json_int_or_none(ace["idx"], idx)) {
++            any_idx = true;
++            has_zero = has_zero || idx == 0;
++            all_one_based = all_one_based && 1 <= idx && idx <= 4;
++        }
++    }
++    const int ace_shift = (any_idx && !has_zero && all_one_based) ? 1 : 0;
++
++    std::map<int, json> aces;
++    for (const json& ace : raw_aces) {
++        if (!ace.is_object())
++            continue;
++        int idx = -1;
++        if (ace.contains("idx") && json_int_or_none(ace["idx"], idx)) {
++            idx -= ace_shift;
++            if (0 <= idx && idx <= 3)
++                aces[idx] = ace;
++        }
++    }
++    if (aces.empty())
++        return out;
++    const int top = aces.rbegin()->first;
++    for (int i = 0; i <= top; ++i)
++        aces.emplace(i, json{{"idx", i}, {"slots", json::array()}});
++
++    for (const auto& [idx, ace] : aces) {
++        const std::vector<json> raw_slots = json_rows(ace.value("slots", json{}));
++        bool slot_any = false, slot_zero = false, slot_one_based = true;
++        for (const json& slot : raw_slots) {
++            int si = -1;
++            if (slot.is_object() && slot.contains("idx") && json_int_or_none(slot["idx"], si)) {
++                slot_any = true;
++                slot_zero = slot_zero || si == 0;
++                slot_one_based = slot_one_based && 1 <= si && si <= 4;
++            }
++        }
++        const int slot_shift = (slot_any && !slot_zero && slot_one_based) ? 1 : 0;
++        std::map<int, json> slots;
++        for (const json& slot : raw_slots) {
++            if (!slot.is_object())
++                continue;
++            int si = -1;
++            if (slot.contains("idx") && json_int_or_none(slot["idx"], si)) {
++                si -= slot_shift;
++                if (0 <= si && si <= 3)
++                    slots[si] = slot;
++            }
++        }
++        for (int si = 0; si < 4; ++si) {
++            const json slot = slots.count(si) ? slots[si] : json::object();
++            json spool = json::object();
++            const std::string bind_key = std::to_string(idx) + "_" + std::to_string(si);
++            if (binding.contains(bind_key)) {
++                const json& sid = binding[bind_key];
++                const std::string spool_key = sid.is_string() ? sid.get<std::string>() :
++                                              sid.is_number() ? std::to_string(static_cast<long long>(sid.get<double>())) :
++                                                                std::string{};
++                if (!spool_key.empty() && spools.contains(spool_key) && spools[spool_key].is_object())
++                    spool = spools[spool_key];
++            }
++            MultiAceLane lane;
++            lane.ace   = idx;
++            lane.slot  = si;
++            lane.empty = !(json_truthy(slot.value("color", json{})) ||
++                           json_truthy(slot.value("material", json{})) ||
++                           json_truthy(spool.value("color", json{})) ||
++                           json_truthy(spool.value("material", json{})));
++            if (mode == "head") {
++                for (const auto& [head, wired] : head_ace) {
++                    if (wired == idx) {
++                        lane.head = head;
++                        break;
++                    }
++                }
++            } else {
++                lane.head = si;
++            }
++            if (!lane.empty) {
++                lane.color    = norm_colour(json_truthy(slot.value("color", json{})) ?
++                                                slot["color"] : spool.value("color", json{}));
++                lane.material = trim_copy(!json_string(slot, "material").empty() ?
++                                              json_string(slot, "material") : json_string(spool, "material"));
++                lane.brand    = trim_copy(!json_string(slot, "brand").empty() ?
++                                              json_string(slot, "brand") : json_string(spool, "brand"));
++                lane.subtype  = trim_copy(!json_string(slot, "subtype").empty() ?
++                                              json_string(slot, "subtype") : json_string(spool, "subtype"));
++            }
++            out.push_back(std::move(lane));
++        }
++    }
++    if (mode == "head") {
++        std::stable_sort(out.begin(), out.end(), [](const MultiAceLane& a, const MultiAceLane& b) {
++            const int ha = a.head >= 0 ? a.head : 9;
++            const int hb = b.head >= 0 ? b.head : 9;
++            if (ha != hb) return ha < hb;
++            if (a.ace != b.ace) return a.ace < b.ace;
++            return a.slot < b.slot;
++        });
++    }
++    return out;
++}
++
++// Lanes in Prepare order. Multi: ACE 1 then ACE 2 (2 ACE = 8). Head: per
++// toolhead T1-T4, the wired ACE's 4 lanes or one stock-feeder lane, then
++// any unwired ACE lanes.
++std::vector<MultiAceLane> sync_lanes(const json& state)
++{
++    std::vector<MultiAceLane> lanes = ace_lanes(state);
++    if (multiace_mode_of(state) != "head")
++        return lanes;
++    const std::map<int, int> head_ace = head_ace_map(state);
++    const std::set<int>      feeders  = feeder_heads(state, head_ace);
++    if (feeders.empty())
++        return lanes;
++    const std::map<int, json> heads = toolhead_rows(state);
++    std::vector<MultiAceLane> out;
++    for (int head = 0; head < 4; ++head) {
++        const auto wired = head_ace.find(head);
++        if (wired != head_ace.end()) {
++            for (const MultiAceLane& lane : lanes)
++                if (lane.ace == wired->second)
++                    out.push_back(lane);
++        } else if (feeders.count(head)) {
++            const json ident = identity_of(heads.count(head) ? heads.at(head) : json::object());
++            MultiAceLane lane;
++            lane.head   = head;
++            lane.feeder = true;
++            lane.color  = norm_colour(json_truthy(ident.value("color", json{})) ?
++                                          ident["color"] : ident.value("colour", json{}));
++            lane.material = trim_copy(!json_string(ident, "material").empty() ?
++                                          json_string(ident, "material") : json_string(ident, "type"));
++            lane.brand    = trim_copy(!json_string(ident, "brand").empty() ?
++                                          json_string(ident, "brand") : json_string(ident, "vendor"));
++            lane.subtype  = trim_copy(json_string(ident, "subtype"));
++            lane.empty    = lane.color.empty() && lane.material.empty();
++            if (lane.empty) {
++                lane.color.clear();
++                lane.material.clear();
++                lane.brand.clear();
++                lane.subtype.clear();
++            }
++            out.push_back(std::move(lane));
++        }
++    }
++    std::set<int> wired_aces;
++    for (const auto& [head, ace] : head_ace)
++        wired_aces.insert(ace);
++    for (const MultiAceLane& lane : lanes)
++        if (!wired_aces.count(lane.ace))
++            out.push_back(lane);
++    return out;
++}
++
+ } // anonymous namespace
+ 
++bool SnapmakerPrinterAgent::fetch_multiace_filament_info()
++{
++    // Read-only: one GET on the printer host, same base_url and HTTP stack
++    // as the Moonraker agent. Short timeouts; any failure returns false and
++    // the caller falls back to the stock print_task_config path.
++    // The configured printer address may be local or Tailscale and may
++    // carry Moonraker's 7125 port, while multiACE is served on the same
++    // host's web origin. Try the configured origin first, then the same
++    // host on the default web ports. Read-only GET only.
++    std::vector<std::string> candidates;
++    auto add_candidate = [&](const std::string& base) {
++        const std::string url = join_url(base, "/multiace/api/state");
++        if (!url.empty() && std::find(candidates.begin(), candidates.end(), url) == candidates.end())
++            candidates.push_back(url);
++    };
++    add_candidate(device_info.base_url);
++    {
++        std::string host = device_info.dev_ip;
++        const size_t scheme = host.find("://");
++        if (scheme != std::string::npos)
++            host = host.substr(scheme + 3);
++        const size_t slash = host.find('/');
++        if (slash != std::string::npos)
++            host = host.substr(0, slash);
++        // Strip a trailing :port (but keep an IPv6 literal intact enough:
++        // only strip when there is exactly one colon).
++        if (std::count(host.begin(), host.end(), ':') == 1)
++            host = host.substr(0, host.find(':'));
++        if (!host.empty()) {
++            add_candidate("http://" + host);
++            add_candidate("https://" + host);
++        }
++    }
++    if (candidates.empty())
++        return false;
++
++    std::string response_body;
++    bool        success = false;
++    for (const std::string& url : candidates) {
++        auto http = Http::get(url);
++        if (!device_info.api_key.empty())
++            http.header("X-Api-Key", device_info.api_key);
++        http.timeout_connect(3)
++            .timeout_max(6)
++            .on_complete([&](std::string body, unsigned status) {
++                if (status == 200) {
++                    response_body = std::move(body);
++                    success       = true;
++                }
++            })
++            .on_error([](std::string, std::string, unsigned) {})
++            .perform_sync();
++        if (success && !response_body.empty())
++            break;
++        success = false;
++        response_body.clear();
++    }
++    if (!success || response_body.empty())
++        return false;
++
++    const json state = json::parse(response_body, nullptr, false, true);
++    if (state.is_discarded() || !state.is_object() || !state.contains("aces"))
++        return false;
++
++    const std::vector<MultiAceLane> lanes = sync_lanes(state);
++    const bool any_filament = std::any_of(lanes.begin(), lanes.end(),
++                                          [](const MultiAceLane& lane) { return !lane.empty; });
++    if (lanes.empty() || !any_filament) {
++        BOOST_LOG_TRIVIAL(info) << "SnapmakerPrinterAgent: multiACE state has no loaded lane, "
++                                   "falling back to print_task_config";
++        return false;
++    }
++
++    const int ams_count = static_cast<int>((lanes.size() + 3) / 4);
++    const int max_slot  = ams_count * 4 - 1;
++
++    std::vector<AmsTrayData> trays;
++    trays.reserve(static_cast<size_t>(max_slot) + 1);
++    for (int i = 0; i <= max_slot; ++i) {
++        AmsTrayData tray;
++        tray.slot_index = i;
++        if (i < static_cast<int>(lanes.size()) && !lanes[i].empty) {
++            const MultiAceLane& lane = lanes[i];
++            tray.has_filament = true;
++            // Material is needed to resolve a preset; colour is never
++            // invented (empty colour stays 00000000 via the payload builder).
++            tray.tray_type  = lane.material.empty() ? "PLA" : lane.material;
++            tray.tray_color = lane.color.empty() ? "00000000" : lane.color.substr(1) + "FF";
++
++            auto* bundle = GUI::wxGetApp().preset_bundle;
++            if (bundle) {
++                if (!lane.brand.empty() && tray.tray_color.size() == 8)
++                    tray.tray_info_idx = find_closest_color_preset_by_vendor_and_type(
++                        bundle->filaments, lane.brand, tray.tray_type, tray.tray_color);
++                if (tray.tray_info_idx.empty())
++                    tray.tray_info_idx = bundle->filaments.filament_id_by_type(tray.tray_type);
++                if (tray.tray_info_idx.empty())
++                    tray.tray_info_idx = map_filament_type_to_generic_id(tray.tray_type);
++            } else {
++                tray.tray_info_idx = map_filament_type_to_generic_id(tray.tray_type);
++            }
++        }
++        trays.emplace_back(std::move(tray));
++    }
++
++    BOOST_LOG_TRIVIAL(info) << "SnapmakerPrinterAgent: multiACE sync, " << lanes.size()
++                            << " lanes in " << ams_count << " unit(s), mode "
++                            << multiace_mode_of(state);
++    m_multiace_payload = true;
++    build_ams_payload(ams_count, max_slot, trays);
++    m_multiace_payload = false;
++    return true;
++}
++
+ SnapmakerPrinterAgent::SnapmakerPrinterAgent(std::string log_dir) : MoonrakerPrinterAgent(std::move(log_dir)) {}
+ 
+ AgentInfo SnapmakerPrinterAgent::get_agent_info_static()
+@@ -112,6 +730,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
+ 
+ bool SnapmakerPrinterAgent::fetch_filament_info(std::string dev_id, FilamentSyncMode /*sync_mode*/)
+ {
++    // MultiACE first (read-only GET /multiace/api/state): with ACE units
++    // installed this reports every lane (2 ACE = 8) with its real colour,
++    // so the native Prepare sync creates the slots and recolours the
++    // project. Without multiACE, or on any failure, the stock
++    // print_task_config path below runs unchanged.
++    if (fetch_multiace_filament_info())
++        return true;
++
+     std::string url = join_url(device_info.base_url, "/printer/objects/query?print_task_config&filament_detect");
+ 
+     std::string response_body;
+diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp b/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
+index 39b64208..13435e7d 100644
+--- a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
++++ b/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
+@@ -18,9 +18,24 @@ public:
+ 
+     bool fetch_filament_info(std::string dev_id, FilamentSyncMode sync_mode = FilamentSyncMode::pull) override;
+ 
++protected:
++    // "ACE 1", "ACE 2", ... while a multiACE payload is being built; empty
++    // (stock AMS Lite naming) for the print_task_config fallback.
++    std::string ams_unit_name(int ams_id) const override
++    {
++        return m_multiace_payload ? "ACE " + std::to_string(ams_id + 1) : std::string{};
++    }
++
+ private:
+     // Combine filament_type + filament_sub_type into a unified type string
+     static std::string combine_filament_type(const std::string& type, const std::string& sub_type);
++
++    // Read-only multiACE lane sync (GET /multiace/api/state on the printer
++    // host). Returns false when multiACE is absent or reports no loaded
++    // lane; the caller then runs the stock print_task_config path.
++    bool fetch_multiace_filament_info();
++
++    bool m_multiace_payload = false;
+ };
+ 
+ } // namespace Slic3r
+diff --git a/version.inc b/version.inc
+index 99630ca8..78a2244d 100644
+--- a/version.inc
++++ b/version.inc
+@@ -1,8 +1,14 @@
+ # Included by CMakeLists, edited by the build script
+ # (the version numbers are generated by the build script from the git current label)
+ 
+-set(SLIC3R_APP_NAME "OrcaSlicer")
+-set(SLIC3R_APP_KEY "OrcaSlicer")
++# MultiACE U1 Slicer fork (unofficial, based on OrcaSlicer 2.5.4):
++# APP_NAME is the displayed name; APP_KEY is the technical key, so the
++# config folder (%APPDATA%\MultiACEU1Slicer on Windows) and the .conf file
++# stay separate from a stock OrcaSlicer install and never overwrite it.
++# Translation catalogs keep the upstream "OrcaSlicer" domain name; the few
++# call sites that used APP_KEY as catalog domain are pinned to it.
++set(SLIC3R_APP_NAME "MultiACE U1 Slicer")
++set(SLIC3R_APP_KEY "MultiACEU1Slicer")
+ 
+ if(NOT DEFINED BBL_INTERNAL_TESTING)
+ set(BBL_INTERNAL_TESTING "0")
