@@ -21,12 +21,13 @@ Le slicer de ta **Snapmaker U1** avec **toutes tes bobines ACE**, dans le même 
 - 🖨️ **G-code Snapmaker U1** si le profil Snapmaker U1 est choisi. Vérifie toujours le profil affiché avant d'imprimer.
 - 🌍 Multilingue. S'installe à côté de ton Orca actuel, réglages séparés, rien écrasé.
 - 🔒 Le logiciel lit l'état multiACE, il ne touche ni au firmware ni aux réglages multiACE.
+- 🔔 **Mises à jour automatiques** : au démarrage, le logiciel vérifie les Releases GitHub MultiACE U1 Slicer et propose le téléchargement si une nouvelle version existe. Jamais de remplacement par Orca officiel, échec réseau silencieux.
 
 <p align="center"><img src="docs/images/sync-couleurs.svg" alt="Synchronisation couleurs" width="900"></p>
 
 ### 🧰 Selon ton installation
 
-**1 ACE** = 4 bobines · **2 ACE** = 8 · **3 ACE** = 12 · **4 ACE** = 16 · **Mode Head** par tête T1–T4 · **Sans ACE** = 4 têtes d'origine.
+**Multi** : 1 ACE = 4 bobines · 2 ACE = 8 · 3 ACE = 12 · 4 ACE = 16. **Head** : 1 ACE = 7 filaments (4 ACE + 3 moteurs d'origine) · 2 ACE = 10 · 3 ACE = 13 · 4 ACE = 16. **Sans ACE** = 4 têtes d'origine.
 
 <p align="center"><img src="docs/images/installations.svg" alt="Installations ACE" width="900"></p>
 <p align="center"><img src="docs/images/preflight.svg" alt="MultiACE U1 Pro intégré" width="900"></p>
@@ -42,7 +43,7 @@ Le slicer de ta **Snapmaker U1** avec **toutes tes bobines ACE**, dans le même 
 
 > ⚠️ Version Mac **non testée sur un vrai Mac** pour le moment (je n'en ai pas) : retours bienvenus, dites-moi si ça marche chez vous !
 
-1. Va dans **[Releases](../../releases)** et télécharge `MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg` (Apple Silicon + Intel).
+1. Va dans **[Releases](../../releases)** et télécharge `MultiACE-U1-Slicer_Mac_universal_V2.5.5.dmg` (Apple Silicon + Intel).
 2. Ouvre le DMG, glisse **MultiACE U1 Slicer** dans **Applications**.
 3. Premier lancement : **clic droit sur l'application → Ouvrir**. Pas de signature Apple payante, macOS avertit, c'est normal.
 4. Choisis le profil **Snapmaker U1**, saisis l'adresse de ta U1, puis synchronisation couleurs dans **Préparer**.
@@ -74,10 +75,11 @@ The slicer for your **Snapmaker U1** with **all your ACE spools**, in one app.
 - 🖨️ **Snapmaker U1 G-code** when the Snapmaker U1 profile is selected. Always check the displayed profile before printing.
 - 🌍 Multilingual. Installs next to your current Orca, separate settings, nothing overwritten.
 - 🔒 Reads multiACE state only; never touches firmware or multiACE settings.
+- 🔔 **Automatic update check**: on startup, checks MultiACE U1 Slicer GitHub Releases and offers the download when a new version is available. Never replaced by stock Orca, silent on network failure.
 
 ### 🧰 Your setup
 
-**1 ACE** = 4 spools · **2 ACE** = 8 · **3 ACE** = 12 · **4 ACE** = 16 · **Head mode** per toolhead T1–T4 · **No ACE** = original 4 toolheads.
+**Multi**: 1 ACE = 4 spools · 2 ACE = 8 · 3 ACE = 12 · 4 ACE = 16. **Head**: 1 ACE = 7 filaments (4 ACE + 3 original feeders) · 2 ACE = 10 · 3 ACE = 13 · 4 ACE = 16. **No ACE** = original 4 toolheads.
 
 ### ⬇️ Download and install (Windows)
 
@@ -90,7 +92,7 @@ The slicer for your **Snapmaker U1** with **all your ACE spools**, in one app.
 
 > ⚠️ Mac build **not tested on a real Mac** yet (I don't have one): feedback welcome, please tell me if it works for you!
 
-1. Go to **[Releases](../../releases)** and download `MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg` (Apple Silicon + Intel).
+1. Go to **[Releases](../../releases)** and download `MultiACE-U1-Slicer_Mac_universal_V2.5.5.dmg` (Apple Silicon + Intel).
 2. Open the DMG, drag **MultiACE U1 Slicer** into **Applications**.
 3. First launch: **right-click the app → Open**. No paid Apple signature, macOS warns, this is expected.
 4. Select the **Snapmaker U1** profile, enter your U1 address, then colour sync in **Prepare**.
