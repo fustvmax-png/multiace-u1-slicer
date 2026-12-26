@@ -1,11 +1,18 @@
-name: Publish Mac DMG to release
+name: Publish Mac DMG to release v2.5.5
 
-# One-off, manually triggered: attaches the already-built and audited
-# universal Mac DMG (run 51977565948) to the existing v2.5.4 release.
-# No recompilation, no slicer logic change. The Mac build is untested
-# on a real Mac and the release notes say so.
+# Manually triggered after Windows + Mac builds succeed and artifacts
+# are audited: attaches the universal Mac DMG to the draft v2.5.5
+# release (created by the Windows build), combines SHA256SUMS,
+# then publishes v2.5.5 as Latest. Mac untested on a real Mac,
+# release notes say so. Never touches v2.5.4.
+
 on:
   workflow_dispatch:
+    inputs:
+      mac_run_id:
+        description: 'Mac build run ID with MultiACE-U1-Slicer-Mac-universal artifact'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -13,73 +20,54 @@ permissions:
 
 jobs:
   publish:
-    name: Attach Mac DMG to v2.5.4 release
+    name: Attach Mac DMG to v2.5.5 and publish
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Checkout overlay (release notes)
+        uses: actions/checkout@v7
+        with:
+          path: overlay-repo
+          lfs: 'false'
+
       - name: Download audited Mac artifact
         uses: actions/download-artifact@v8
         with:
           name: MultiACE-U1-Slicer-Mac-universal
-          run-id: 51977565948
+          run-id: ${{ inputs.mac_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: mac-artifact
 
-      - name: Verify DMG checksum and build combined SHA256SUMS
+      - name: Verify DMG checksum
         shell: bash
         run: |
           set -euo pipefail
           cd mac-artifact
           ls -lh
           sha256sum -c SHA256SUMS.txt
-          test -f MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg
-          {
-            echo '740840C4FC1E6F525044231121CC804135755D7D71B63F0FA53E23E2EDBC6AD3  MultiACE-U1-Slicer_Windows_Installer_V2.5.4_x64.exe'
-            echo '7A6AEEF8021083F5ED5E8BF35FD28BB838DB61476277095CF364603C6F987B7A  MultiACE-U1-Slicer-Windows-x64-portable.zip'
-            echo 'D9FB4F30F67D48100AA61E9F7A591085AEDC219D30FB71DC31D816585B73248D  MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg'
-          } > SHA256SUMS-combined.txt
-          cat SHA256SUMS-combined.txt
+          test -f MultiACE-U1-Slicer_Mac_universal_V2.5.5.dmg
 
-      - name: Attach DMG and combined SHA256SUMS to release
+      - name: Attach DMG, combine SHA256SUMS, publish v2.5.5 Latest
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release upload v2.5.4 \
-            mac-artifact/MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg \
+          # Draft v2.5.5 must already exist (Windows build created it)
+          gh release view v2.5.5 --repo "$GITHUB_REPOSITORY" --json isDraft,assets
+          gh release upload v2.5.5 \
+            mac-artifact/MultiACE-U1-Slicer_Mac_universal_V2.5.5.dmg \
             --repo "$GITHUB_REPOSITORY" --clobber
-          mv mac-artifact/SHA256SUMS-combined.txt SHA256SUMS.txt
-          gh release upload v2.5.4 SHA256SUMS.txt \
+          # Windows SHA256SUMS from the draft + Mac line = combined
+          mkdir -p win-sums
+          gh release download v2.5.5 --repo "$GITHUB_REPOSITORY" \
+            --pattern 'SHA256SUMS.txt' --dir win-sums --clobber
+          cat win-sums/SHA256SUMS.txt mac-artifact/SHA256SUMS.txt > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload v2.5.5 SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --clobber
-
-      - name: Update release title and notes (Mac, untested on real Mac)
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          gh release view v2.5.4 --repo "$GITHUB_REPOSITORY" \
-            --json body --jq .body > notes.md
-          if grep -q 'Mac — nouveau' notes.md; then
-            echo 'Mac block already present, keeping notes as-is'
-          else
-            cat >> notes.md <<'EOF'
-
-          ## 🍏 Mac — nouveau / new
-
-          **Français** — DMG universel Apple Silicon + Intel ajouté : `MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg`.
-          ⚠️ **Non testé sur un vrai Mac** (je n'en ai pas) : retours bienvenus !
-          Glissez l'application dans Applications. Premier lancement : **clic droit → Ouvrir** (pas de signature Apple payante, macOS avertit, c'est normal).
-          Même logiciel que Windows : synchronisation couleurs réelle dans Préparer, 1 à 4 ACE Multi/Head/sans ACE, aucun compte Bambu, non officiel.
-
-          **English** — Universal Apple Silicon + Intel DMG added: `MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg`.
-          ⚠️ **Not tested on a real Mac** (I don't have one): feedback welcome!
-          Drag the app into Applications. First launch: **right-click → Open** (no paid Apple signature, macOS warns, this is expected).
-          Same app as Windows: real colour sync in Prepare, 1 to 4 ACE Multi/Head/no ACE, no Bambu account, unofficial.
-          EOF
-          fi
-          gh release edit v2.5.4 --repo "$GITHUB_REPOSITORY" \
-            --title 'MultiACE U1 Slicer v2.5.4 — Windows x64 + Mac universel' \
-            --notes-file notes.md --latest
-          gh release view v2.5.4 --repo "$GITHUB_REPOSITORY"
+          gh release edit v2.5.5 --repo "$GITHUB_REPOSITORY" \
+            --title 'MultiACE U1 Slicer v2.5.5 — Windows x64 + Mac universel' \
+            --notes-file overlay-repo/RELEASE-NOTES.md \
+            --draft=false --latest
+          gh release view v2.5.5 --repo "$GITHUB_REPOSITORY"

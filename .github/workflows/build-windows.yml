@@ -146,7 +146,8 @@ jobs:
           }
           gh release upload v2.5.5 $assets.FullName --clobber --repo $env:GITHUB_REPOSITORY
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Host "Assets attached to DRAFT release v2.5.5 (not published)."
+          Write-Host "Assets attached to DRAFT release v2.5.5 (not published yet)."
+
       - name: Upload failure logs
         if: failure()
         uses: actions/upload-artifact@v7
