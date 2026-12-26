@@ -259,15 +259,15 @@ jobs:
           Configure your own Snapmaker U1 printer on first launch.
           EOF
           hdiutil create -volname "MultiACE U1 Slicer" -srcfolder dmg-root \
-            -ov -format UDZO MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg
-          shasum -a 256 MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg > SHA256SUMS.txt
+            -ov -format UDZO MultiACE-U1-Slicer_Mac_universal_V2.5.5.dmg
+          shasum -a 256 MultiACE-U1-Slicer_Mac_universal_V2.5.5.dmg > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v7
         with:
           name: MultiACE-U1-Slicer-Mac-universal
           path: |
-            MultiACE-U1-Slicer_Mac_universal_V2.5.4.dmg
+            MultiACE-U1-Slicer_Mac_universal_V2.5.5.dmg
             SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
