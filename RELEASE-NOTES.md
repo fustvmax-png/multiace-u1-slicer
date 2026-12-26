@@ -1,29 +1,21 @@
-# MultiACE U1 Slicer v2.5.4 (Windows x64)
+# MultiACE U1 Slicer v2.5.5 — Windows x64 + Mac universel
 
-Fork **non officiel** d'OrcaSlicer 2.5.4 pour Snapmaker U1 avec multiACE.
-Non affilié à Snapmaker, Anycubic, OrcaSlicer ni Bambu Lab.
+Logiciel non officiel pour Snapmaker U1, base OrcaSlicer 2.5.4, MultiACE U1 Pro intégré.
 
-## Télécharger
+## Français
 
-- `MultiACE-U1-Slicer_Windows_Installer_V2.5.4_x64.exe` : installateur Windows x64 (non signé, SmartScreen peut avertir).
-- `MultiACE-U1-Slicer-Windows-x64-portable.zip` : version portable.
-- `SHA256SUMS.txt` : empreintes de contrôle.
-- `MultiACE-U1-Slicer-source.zip` : nos modifications (patch + overlay + workflow), à appliquer sur OrcaSlicer officiel v2.5.4.
+- **Correctif mode Head** : la synchronisation dans Préparer affiche maintenant toutes les couleurs disponibles selon l'installation. Head 1 ACE = 7 filaments (4 ACE + 3 moteurs d'origine), 2 ACE = 10, 3 ACE = 13, 4 ACE = 16. Multi inchangé : 1 à 4 ACE = 4 à 16 bobines.
+- **Mises à jour automatiques** : au démarrage, le logiciel vérifie les Releases GitHub MultiACE U1 Slicer et propose le téléchargement si une nouvelle version existe (aussi dans Aide → Rechercher des mises à jour). Jamais de remplacement par Orca officiel, aucun réglage MultiACE touché, échec réseau silencieux.
+- Windows : installateur non signé, SmartScreen peut avertir (Informations complémentaires → Exécuter quand même).
+- Mac universel Apple Silicon + Intel, **non testé sur un vrai Mac** : premier lancement clic droit → Ouvrir. Retours bienvenus.
 
-S'installe à côté de ton Orca actuel, dossier de réglages séparé.
-
-## Ce que ça ajoute
-
-- Synchronisation couleurs réelle dans **Préparer** : toutes les bobines ACE selon ton installation (1 à 4 ACE, mode Multi ou Head, sans ACE = repli 4 têtes d'origine). Badges et objet recolorés aux vraies couleurs.
-- MultiACE U1 Pro intégré (Preflight, panneau ACE, séchage, Live) et MultiACE U1 Sync, activés par défaut.
-- Local seulement : adresse de ta U1 à saisir toi-même (aucune pré-remplie), aucun compte Bambu, rien envoyé à Bambu. Le slicer lit l'état multiACE, il ne touche ni au firmware ni aux réglages multiACE.
-- G-code Snapmaker U1 si le profil Snapmaker U1 est choisi. Vérifie le profil affiché avant d'imprimer.
-- Multilingue (base OrcaSlicer).
+Téléchargement : https://github.com/fustvmax-png/multiace-u1-slicer/releases/tag/v2.5.5
 
 ## English
 
-Unofficial OrcaSlicer 2.5.4 fork for the Snapmaker U1 with multiACE. Real colour sync in **Prepare** for every ACE spool in your setup (1–4 ACE, Multi or Head mode, no ACE = original 4 toolheads). Bundled MultiACE U1 Pro + Sync plugins. Local only: enter your own U1 address, no Bambu account, nothing sent to Bambu. Snapmaker U1 G-code when the Snapmaker U1 profile is selected. Windows installer is unsigned (SmartScreen may warn).
+- **Head mode fix**: Prepare sync now shows every available colour for your setup. Head 1 ACE = 7 filaments (4 ACE + 3 original feeders), 2 ACE = 10, 3 ACE = 13, 4 ACE = 16. Multi unchanged: 1 to 4 ACE = 4 to 16 spools.
+- **Automatic update check**: on startup, checks MultiACE U1 Slicer GitHub Releases and offers the download when a new version is available (also Help → Check for Updates). Never replaced by stock Orca, no multiACE setting touched, silent on network failure.
+- Windows: unsigned installer, SmartScreen may warn (More info → Run anyway).
+- Universal Mac Apple Silicon + Intel, **not tested on a real Mac**: first launch right-click → Open. Feedback welcome.
 
-## Licences et crédits
-
-OrcaSlicer (SoftFever et contributeurs) : AGPL-3.0, voir `LICENSE.txt` dans le zip source. Plugins MultiACE U1 Pro / Sync par fustvmax-png : GPL-3.0 (Pro dérivé de multiACE Bridge de Dragg30000). Merci à decay71 (multiACE) et paxx12 (firmware U1 étendu). Détail : `NOTICE-MULTIACE.md` dans le zip source.
+Download: https://github.com/fustvmax-png/multiace-u1-slicer/releases/tag/v2.5.5
