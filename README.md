@@ -2,6 +2,14 @@
 
 # MultiACE U1 Slicer
 
+> [!IMPORTANT]
+> # 🚀 Mise à jour mode Head arrive — v2.5.5
+> # 🚀 Head mode update coming — v2.5.5
+>
+> 🇫🇷 **Toutes les couleurs disponibles seront actualisées dans Préparer, aussi en mode Head** : bobines ACE + couleurs moteurs d'origine. **1 ACE = 7 filaments · 2 ACE = 10 · 3 ACE = 13 · 4 ACE = 16.** Mise à jour automatique incluse à partir de la v2.5.5. Compilation Windows + Mac en cours, publication directe dès qu'elle est prête.
+>
+> 🇬🇧 **All available colours will update in Prepare, including Head mode**: ACE spools + original feeder colours. **1 ACE = 7 filaments · 2 ACE = 10 · 3 ACE = 13 · 4 ACE = 16.** Automatic update check included from v2.5.5. Windows + Mac build in progress, published directly as soon as ready.
+
 **[Français](#français) · [English](#english)**
 
 ---
