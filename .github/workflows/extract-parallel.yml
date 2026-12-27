@@ -1,0 +1,49 @@
+name: Extract parallel test
+on:
+  push:
+    branches: [test-parallele-20261227]
+    paths: [.github/workflows/extract-parallel.yml]
+permissions:
+  contents: write
+concurrency:
+  group: extract-parallel-20261227
+  cancel-in-progress: false
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-parallele-20261227
+          fetch-depth: 0
+      - name: Replace branch contents from provided zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -l parallel-build-repo.zip | head -n 120 || true
+          rm -rf /tmp/src && mkdir -p /tmp/src
+          unzip -q -o parallel-build-repo.zip -d /tmp/src
+          SRC=/tmp/src
+          count=$(find /tmp/src -mindepth 1 -maxdepth 1 | wc -l)
+          if [ "$count" -eq 1 ]; then
+            only=$(find /tmp/src -mindepth 1 -maxdepth 1 -print -quit)
+            if [ -d "$only" ]; then SRC="$only"; fi
+          fi
+          echo "SRC=$SRC"
+          find "$SRC" -mindepth 1 -maxdepth 2 -print | sort | head -n 200
+          test -f "$SRC/README.md"
+          echo '--- workflow diff (zip vs branch, informational) ---'
+          diff -ru .github/workflows "$SRC/.github/workflows" || true
+          echo '--- end workflow diff ---'
+          rsync -a --delete --exclude '.git/' --exclude 'parallel-build-repo.zip' --exclude '.github/workflows/' --exclude '__MACOSX/' "$SRC"/ ./
+          rm -f parallel-build-repo.zip
+          find . -name .DS_Store -delete
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          git diff --cached --stat
+          if git diff --cached --quiet; then echo 'No changes'; exit 0; fi
+          git commit -m 'test parallele corrige: remplacer par archive fournie'
+          git push origin HEAD:test-parallele-20261227
