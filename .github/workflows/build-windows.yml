@@ -36,9 +36,21 @@ jobs:
             if ($parts) {
               $b64 = ($parts | ForEach-Object { Get-Content $_.FullName -Raw }) -join ''
               $target = Join-Path $dir (($parts[0].Name -replace '\.b64part\d+$',''))
-              [IO.File]::WriteAllBytes((Join-Path (Get-Location) $target), [Convert]::FromBase64String($b64))
+              $decoded = [Convert]::FromBase64String($b64)
+              if (Test-Path $target) {
+                # The committed .py is authoritative: stale b64 parts must
+                # never silently overwrite it (2026-12-27: Pro 2.0.30
+                # committed alone, old parts restored 2.0.29 in the build
+                # and the windows stayed unreadable).
+                $current = [IO.File]::ReadAllBytes((Join-Path (Get-Location) $target))
+                if ([Convert]::ToBase64String($current) -ne [Convert]::ToBase64String($decoded)) {
+                  Write-Host "::warning::$target differs from its b64 parts; keeping the committed .py"
+                }
+              } else {
+                [IO.File]::WriteAllBytes((Join-Path (Get-Location) $target), $decoded)
+                Write-Host "Reassembled $target"
+              }
               $parts | Remove-Item
-              Write-Host "Reassembled $target"
             }
           }
           Copy-Item -Recurse -Force overlay-repo/overlay/* orca-src/
@@ -130,8 +142,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-      - name: Attach assets to draft release v2.5.7
-        if: false
+      - name: Attach assets to draft release v2.5.8
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -140,14 +151,14 @@ jobs:
           git -C overlay-repo archive --format=zip -o "$env:RUNNER_TEMP/MultiACE-U1-Slicer-source.zip" HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $assets += Get-Item "$env:RUNNER_TEMP/MultiACE-U1-Slicer-source.zip"
-          gh release view v2.5.7 --repo $env:GITHUB_REPOSITORY *> $null
+          gh release view v2.5.8 --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create v2.5.7 --repo $env:GITHUB_REPOSITORY --draft --title "MultiACE U1 Slicer v2.5.7 — Windows x64 + Mac universel" --notes-file overlay-repo/RELEASE-NOTES.md
+            gh release create v2.5.8 --repo $env:GITHUB_REPOSITORY --draft --title "MultiACE U1 Slicer v2.5.8 — Windows x64 + Mac universel" --notes-file overlay-repo/RELEASE-NOTES.md
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          gh release upload v2.5.7 $assets.FullName --clobber --repo $env:GITHUB_REPOSITORY
+          gh release upload v2.5.8 $assets.FullName --clobber --repo $env:GITHUB_REPOSITORY
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Host "Assets attached to DRAFT release v2.5.7 (not published yet)."
+          Write-Host "Assets attached to DRAFT release v2.5.8 (not published yet)."
 
       - name: Upload failure logs
         if: failure()
