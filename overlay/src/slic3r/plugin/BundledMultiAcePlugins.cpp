@@ -28,7 +28,7 @@ constexpr BundledPlugin BUNDLED_PLUGINS[] = {
     {"multiace_u1_pro", "multiace_u1_pro_orca.py",
      "MultiACE U1 Pro pour OrcaSlicer (Snapmaker U1) - test", "2.0.28"},
     {"multiace_u1_sync", "multiace_u1_sync_orca.py",
-     "MultiACE U1 Sync pour OrcaSlicer (Snapmaker U1) - test", "0.3.9"},
+     "MultiACE U1 Sync pour OrcaSlicer (Snapmaker U1) - test", "0.3.13"},
 };
 
 const char* const SEED_MARKER_FILE = "multiace_plugins_seeded.json";
