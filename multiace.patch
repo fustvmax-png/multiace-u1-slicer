@@ -2925,7 +2925,7 @@ index 7f59dc75..6e5a1c27 100644
                                              // CrealityPrintAgent extends Moonraker behaviour
                                              // for K-series boards with CFS support.
 diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
-index ba0043ab..95d0af4b 100644
+index ba0043ab..89a8eb88 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 +++ b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 @@ -8,6 +8,10 @@
@@ -2939,7 +2939,7 @@ index ba0043ab..95d0af4b 100644
  #include <vector>
  #include <string>
  #include "libslic3r/Preset.hpp"
-@@ -71,8 +75,909 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
+@@ -71,8 +75,993 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
      return best_match_id;
  }
  
@@ -3037,6 +3037,8 @@ index ba0043ab..95d0af4b 100644
 +    return out;
 +}
 +
++bool pro_wiring(const json& state, std::map<int, int>& head_ace, std::set<int>& feeders);
++
 +// "head", "multi", or the raw lowercased mode ("" when unknown).
 +std::string multiace_mode_of(const json& state)
 +{
@@ -3072,6 +3074,12 @@ index ba0043ab..95d0af4b 100644
 +            if (src.contains(key) && json_truthy(src[key]))
 +                return "head";
 +    }
++    // Pro fallback: mixed ACE + stock-feeder toolheads means Head,
++    // even with no readable mode/wiring field.
++    std::map<int, int> pro_ace;
++    std::set<int>      pro_feeders;
++    if (pro_wiring(state, pro_ace, pro_feeders) && !pro_feeders.empty())
++        return "head";
 +    return vals.empty() || !vals[0].is_string() ? std::string{} :
 +                                                  lower_copy(trim_copy(vals[0].get<std::string>()));
 +}
@@ -3107,18 +3115,80 @@ index ba0043ab..95d0af4b 100644
 +        }
 +    }
 +    const std::vector<json> rows = json_rows(raw);
++    // Pro-style robustness: idx sometimes 1..4 with no 0.
++    int shift = 0;
++    {
++        bool any = false, has_zero = false, all_1_4 = true;
++        for (const json& row : rows) {
++            if (!row.is_object())
++                continue;
++            int idx = -1;
++            for (const char* key : {"idx", "index", "head"})
++                if (row.contains(key) && json_int_or_none(row[key], idx))
++                    break;
++            if (idx < 0) { all_1_4 = false; continue; }
++            any = true;
++            has_zero = has_zero || idx == 0;
++            all_1_4 = all_1_4 && idx >= 1 && idx <= 4;
++        }
++        shift = (any && !has_zero && all_1_4) ? 1 : 0;
++    }
 +    for (size_t i = 0; i < rows.size(); ++i) {
 +        if (!rows[i].is_object())
 +            continue;
-+        int idx = static_cast<int>(i);
++        int idx = static_cast<int>(i) + shift;
 +        for (const char* key : {"idx", "index", "head"}) {
 +            if (rows[i].contains(key) && json_int_or_none(rows[i][key], idx))
 +                break;
 +        }
++        idx -= shift;
 +        if (0 <= idx && idx <= 3)
 +            out[idx] = rows[i];
 +    }
 +    return out;
++}
++
++// Pro-plugin fallback detection (Fabrice 2026-12-27): the Pro plugin
++// detects the stock feeders from state.toolheads (head with ace/slot
++// = ACE, feeder/manual or no ace = stock feeder); the sync button
++// recovers the same way when livedata/ace_heads is missing. Only
++// when all 4 heads are present and at least one is ACE-driven, so
++// no installation is ever invented.
++bool pro_wiring(const json& state, std::map<int, int>& head_ace, std::set<int>& feeders)
++{
++    head_ace.clear();
++    feeders.clear();
++    const std::map<int, json> rows = toolhead_rows(state);
++    if (rows.size() < 4)
++        return false;
++    int ace_shift = 0;
++    {
++        bool any = false, has_zero = false, all_1_4 = true;
++        for (const json& ace : json_rows(state.value("aces", json{}))) {
++            int idx = -1;
++            if (!ace.is_object() || !ace.contains("idx") || !json_int_or_none(ace["idx"], idx)) {
++                all_1_4 = false;
++                continue;
++            }
++            any = true;
++            has_zero = has_zero || idx == 0;
++            all_1_4 = all_1_4 && idx >= 1 && idx <= 4;
++        }
++        ace_shift = (any && !has_zero && all_1_4) ? 1 : 0;
++    }
++    for (const auto& [head, row] : rows) {
++        int ace = -1;
++        const bool has_ace = (row.contains("ace") && json_int_or_none(row["ace"], ace)) ||
++                             (row.contains("ace_index") && json_int_or_none(row["ace_index"], ace));
++        if (has_ace)
++            ace -= ace_shift;
++        if (has_ace && 0 <= ace && ace <= 3 && !json_truthy(row.value("feeder", json{})) &&
++            !json_truthy(row.value("manual", json{})))
++            head_ace[head] = ace;
++        else
++            feeders.insert(head);
++    }
++    return !head_ace.empty();
 +}
 +
 +// Authoritative ACE heads from livedata head_ctx. Real multiACE shape
@@ -3337,6 +3407,13 @@ index ba0043ab..95d0af4b 100644
 +                }
 +            }
 +            out = restricted;
++        } else {
++            // Pro fallback: without ace_heads, toolheads wins over
++            // an identity head_ace that gave 4 ACE + 0 feeder.
++            std::map<int, int> pro_ace;
++            std::set<int>      pro_feeders;
++            if (pro_wiring(state, pro_ace, pro_feeders))
++                out = pro_ace;
 +        }
 +    }
 +    return out;
@@ -3419,10 +3496,17 @@ index ba0043ab..95d0af4b 100644
 +            out.erase(head);
 +        for (int head : dead)
 +            out.erase(head);
-+    } else if (!head_ace.empty()) {
-+        for (int head = 0; head < 4; ++head)
-+            if (!head_ace.count(head))
-+                out.insert(head);
++    } else {
++        // Stock feeders as detected by the Pro plugin (toolheads);
++        // colour/material identity is read from the toolhead row.
++        std::map<int, int> pro_ace;
++        std::set<int>      pro_feeders;
++        if (pro_wiring(state, pro_ace, pro_feeders))
++            out = pro_feeders;
++        else if (!head_ace.empty())
++            for (int head = 0; head < 4; ++head)
++                if (!head_ace.count(head))
++                    out.insert(head);
 +    }
 +    for (const auto& [head, ace] : head_ace)
 +        out.erase(head);
@@ -3849,7 +3933,7 @@ index ba0043ab..95d0af4b 100644
  SnapmakerPrinterAgent::SnapmakerPrinterAgent(std::string log_dir) : MoonrakerPrinterAgent(std::move(log_dir)) {}
  
  AgentInfo SnapmakerPrinterAgent::get_agent_info_static()
-@@ -112,6 +1017,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
+@@ -112,6 +1101,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
  
  bool SnapmakerPrinterAgent::fetch_filament_info(std::string dev_id, FilamentSyncMode /*sync_mode*/)
  {
