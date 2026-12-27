@@ -2147,10 +2147,10 @@ index 8fcddae1..ebc5c2f0 100644
  
  constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
 diff --git a/src/libslic3r/PresetBundle.cpp b/src/libslic3r/PresetBundle.cpp
-index 3c06ad11..bf58df4d 100644
+index 3c06ad11..6bdd7e62 100644
 --- a/src/libslic3r/PresetBundle.cpp
 +++ b/src/libslic3r/PresetBundle.cpp
-@@ -4247,7 +4247,44 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
+@@ -4247,7 +4247,60 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
      const Preset *initial_printer = printers.find_preset(initial_printer_profile_name);
      // If executed due to a Config Wizard update, preferred_printer contains the first newly installed printer, otherwise nullptr.
      const Preset *preferred_printer = printers.find_system_preset_by_model_and_variant(preferred_selection.printer_model_id, preferred_selection.printer_variant);
@@ -2163,13 +2163,21 @@ index 3c06ad11..bf58df4d 100644
 +    // printer address is never lost. Other printers are left untouched.
 +    std::string selected_printer_name = preferred_printer ? preferred_printer->name : initial_printer_profile_name;
 +    const Preset *source_printer = preferred_printer ? preferred_printer : initial_printer;
++    // Preset configs are sparse and typed: opt_string() dereferences
++    // nullptr for a missing key AND for a key holding another option
++    // type (e.g. host_type is a ConfigOptionEnum, not a string), so
++    // every string read below must go through this safe accessor.
++    auto safe_opt_string = [](const DynamicConfig &cfg, const char *key) -> std::string {
++        const ConfigOptionString *opt = cfg.opt<ConfigOptionString>(key);
++        return opt ? opt->value : std::string();
++    };
 +    {
-+        const std::string model = source_printer ? source_printer->config.opt_string("printer_model") : std::string();
++        const std::string model = source_printer ? safe_opt_string(source_printer->config, "printer_model") : std::string();
 +        const bool is_u1 = model == "Snapmaker U1" ||
 +                           selected_printer_name.find("Snapmaker U1") != std::string::npos;
 +        const bool already_multiace = selected_printer_name.find("MultiACE") != std::string::npos;
 +        if ((is_u1 && !already_multiace) || selected_printer_name.empty()) {
-+            std::string variant = source_printer ? source_printer->config.opt_string("printer_variant") : std::string();
++            std::string variant = source_printer ? safe_opt_string(source_printer->config, "printer_variant") : std::string();
 +            if (variant.empty())
 +                variant = "0.4";
 +            const std::string multiace_name = "Snapmaker U1 MultiACE (" + variant + " nozzle)";
@@ -2184,10 +2192,18 @@ index 3c06ad11..bf58df4d 100644
 +    // Carry the connection settings over from the previous U1 profile.
 +    if (source_printer && source_printer->name != selected_printer_name) {
 +        Preset &edited = printers.get_edited_preset();
++        // Clone each option with its real type: host_type is an enum,
++        // the others are strings. Never read/write them as strings.
 +        for (const char *key : {"print_host", "print_host_webui", "printhost_apikey", "host_type"}) {
-+            const std::string value = source_printer->config.opt_string(key);
-+            if (!value.empty() && edited.config.opt_string(key) != value)
-+                edited.config.set_key_value(key, new ConfigOptionString(value));
++            const ConfigOption *source_opt = source_printer->config.option(key);
++            if (source_opt == nullptr)
++                continue;
++            if (const ConfigOptionString *str = dynamic_cast<const ConfigOptionString *>(source_opt);
++                str != nullptr && str->value.empty())
++                continue;
++            const ConfigOption *edited_opt = edited.config.option(key);
++            if (edited_opt == nullptr || !(*edited_opt == *source_opt))
++                edited.config.set_key_value(key, source_opt->clone());
 +        }
 +        // The fork talks to the printer through the native MultiACE agent.
 +        if (selected_printer_name.find("MultiACE") != std::string::npos)
@@ -2909,7 +2925,7 @@ index 7f59dc75..6e5a1c27 100644
                                              // CrealityPrintAgent extends Moonraker behaviour
                                              // for K-series boards with CFS support.
 diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
-index ba0043ab..3f85b8a5 100644
+index ba0043ab..95d0af4b 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 +++ b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 @@ -8,6 +8,10 @@
@@ -2923,7 +2939,7 @@ index ba0043ab..3f85b8a5 100644
  #include <vector>
  #include <string>
  #include "libslic3r/Preset.hpp"
-@@ -71,8 +75,804 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
+@@ -71,8 +75,909 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
      return best_match_id;
  }
  
@@ -3105,6 +3121,62 @@ index ba0043ab..3f85b8a5 100644
 +    return out;
 +}
 +
++// Authoritative ACE heads from livedata head_ctx. Real multiACE shape
++// (decay71 _head_mode_context): head_ace ALWAYS carries all 4 heads,
++// feeder heads defaulting to head->head; only ace_heads says which
++// heads are really ACE-driven and feeders are the complement.
++// Trusting head_ace alone gave Head 1 ACE = 4 ACE + 0 feeder instead
++// of 7. A head wired to a disconnected ACE is dead: neither ACE nor
++// feeder (decay71 head_maps). Legacy: empty ace_heads -> ace_head.
++// Returns false when no ace_heads list is present at all.
++bool ace_heads_authoritative(const json& state, std::set<int>& allowed, std::set<int>& dead)
++{
++    allowed.clear();
++    dead.clear();
++    if (!state.is_object())
++        return false;
++    std::vector<json> sources{state};
++    if (state.contains("head_ctx") && state["head_ctx"].is_object())
++        sources.push_back(state["head_ctx"]);
++    for (const json& src : sources) {
++        if (!src.contains("ace_heads") || !src["ace_heads"].is_array())
++            continue;
++        for (const json& item : src["ace_heads"]) {
++            const json probe = item.is_object() ?
++                item.value("head", item.value("idx", json{})) : item;
++            int head = -1;
++            if (json_int_or_none(probe, head) && 0 <= head && head <= 3)
++                allowed.insert(head);
++        }
++        if (allowed.empty()) {
++            int legacy = -1;
++            if (src.contains("ace_head") && json_int_or_none(src["ace_head"], legacy) &&
++                0 <= legacy && legacy <= 3)
++                allowed.insert(legacy);
++        }
++        const json connected = src.value("connected_aces", json{});
++        if (connected.is_array()) {
++            std::set<int> conn;
++            for (const json& item : connected) {
++                const json probe = item.is_object() ? item.value("idx", json{}) : item;
++                int ace = -1;
++                if (json_int_or_none(probe, ace))
++                    conn.insert(ace);
++            }
++            const json raw = src.value("head_ace", json{});
++            for (int head : allowed) {
++                int ace = head;
++                if (raw.is_object() && raw.contains(std::to_string(head)))
++                    json_int_or_none(raw[std::to_string(head)], ace);
++                if (!conn.count(ace))
++                    dead.insert(head);
++            }
++        }
++        return true;
++    }
++    return false;
++}
++
 +// head (0-3) -> ACE unit (0-3), from every documented source.
 +std::map<int, int> head_ace_map(const json& state)
 +{
@@ -3245,6 +3317,28 @@ index ba0043ab..3f85b8a5 100644
 +            }
 +        }
 +    }
++    if (multiace_mode_of(state) == "head") {
++        std::set<int> allowed, dead;
++        if (ace_heads_authoritative(state, allowed, dead)) {
++            // head_ace's feeder-head entries are identity defaults,
++            // not wiring: keep only real ACE heads, minus dead.
++            std::map<int, int> restricted;
++            for (const auto& [head, ace] : out)
++                if (allowed.count(head) && !dead.count(head))
++                    restricted[head] = ace;
++            for (int head : allowed) {
++                if (!dead.count(head) && !restricted.count(head)) {
++                    int ace = head;
++                    const json ctx = state.value("head_ctx", json{});
++                    const json raw = ctx.is_object() ? ctx.value("head_ace", json{}) : json{};
++                    if (raw.is_object() && raw.contains(std::to_string(head)))
++                        json_int_or_none(raw[std::to_string(head)], ace);
++                    restricted[head] = ace;
++                }
++            }
++            out = restricted;
++        }
++    }
 +    return out;
 +}
 +
@@ -3316,7 +3410,16 @@ index ba0043ab..3f85b8a5 100644
 +            }
 +        }
 +    }
-+    if (!head_ace.empty()) {
++    std::set<int> allowed, dead;
++    if (ace_heads_authoritative(state, allowed, dead)) {
++        for (int head = 0; head < 4; ++head)
++            if (!allowed.count(head) && !dead.count(head))
++                out.insert(head);
++        for (int head : allowed)
++            out.erase(head);
++        for (int head : dead)
++            out.erase(head);
++    } else if (!head_ace.empty()) {
 +        for (int head = 0; head < 4; ++head)
 +            if (!head_ace.count(head))
 +                out.insert(head);
@@ -3524,6 +3627,24 @@ index ba0043ab..3f85b8a5 100644
 +                    }
 +                }
 +            }
++            // Real livedata feeders carry identity directly:
++            // [{head, material, color}] (only loaded feeders).
++            for (const json& src : id_sources) {
++                for (const json& entry : json_rows(src.value("feeders", json{}))) {
++                    if (!entry.is_object())
++                        continue;
++                    int entry_head = -1;
++                    if (entry.contains("head"))
++                        json_int_or_none(entry["head"], entry_head);
++                    else if (entry.contains("idx"))
++                        json_int_or_none(entry["idx"], entry_head);
++                    if (entry_head == head) {
++                        for (const char* key : {"color", "colour", "material", "type", "brand", "vendor", "subtype"})
++                            if (!json_truthy(ident.value(key, json{})) && json_truthy(entry.value(key, json{})))
++                                ident[key] = entry[key];
++                    }
++                }
++            }
 +            // Stock-feeder identity usually lives only in the printer's
 +            // print_task_config parallel arrays (index = head), merged
 +            // into the state by the fetch below. Fill only what the
@@ -3728,7 +3849,7 @@ index ba0043ab..3f85b8a5 100644
  SnapmakerPrinterAgent::SnapmakerPrinterAgent(std::string log_dir) : MoonrakerPrinterAgent(std::move(log_dir)) {}
  
  AgentInfo SnapmakerPrinterAgent::get_agent_info_static()
-@@ -112,6 +912,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
+@@ -112,6 +1017,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
  
  bool SnapmakerPrinterAgent::fetch_filament_info(std::string dev_id, FilamentSyncMode /*sync_mode*/)
  {
