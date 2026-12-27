@@ -911,7 +911,7 @@ index 7f59dc75..6e5a1c27 100644
                                              // CrealityPrintAgent extends Moonraker behaviour
                                              // for K-series boards with CFS support.
 diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
-index ba0043ab..eb2e50cb 100644
+index ba0043ab..3f85b8a5 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 +++ b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 @@ -8,6 +8,10 @@
@@ -925,7 +925,7 @@ index ba0043ab..eb2e50cb 100644
  #include <vector>
  #include <string>
  #include "libslic3r/Preset.hpp"
-@@ -71,8 +75,803 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
+@@ -71,8 +75,804 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
      return best_match_id;
  }
  
@@ -1612,6 +1612,7 @@ index ba0043ab..eb2e50cb 100644
 +        if (!host.empty()) {
 +            add_origin("http://" + host);
 +            add_origin("https://" + host);
++            add_origin("http://" + host + ":7125");
 +        }
 +    }
 +    if (origins.empty())
@@ -1729,7 +1730,7 @@ index ba0043ab..eb2e50cb 100644
  SnapmakerPrinterAgent::SnapmakerPrinterAgent(std::string log_dir) : MoonrakerPrinterAgent(std::move(log_dir)) {}
  
  AgentInfo SnapmakerPrinterAgent::get_agent_info_static()
-@@ -112,6 +911,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
+@@ -112,6 +912,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
  
  bool SnapmakerPrinterAgent::fetch_filament_info(std::string dev_id, FilamentSyncMode /*sync_mode*/)
  {
@@ -1774,7 +1775,7 @@ index 39b64208..13435e7d 100644
  
  } // namespace Slic3r
 diff --git a/version.inc b/version.inc
-index 99630ca8..f90f75b1 100644
+index 99630ca8..2a1bae90 100644
 --- a/version.inc
 +++ b/version.inc
 @@ -1,20 +1,26 @@
@@ -1796,7 +1797,7 @@ index 99630ca8..f90f75b1 100644
  set(BBL_INTERNAL_TESTING "0")
  endif()
 -set(SoftFever_VERSION "2.5.4")
-+set(SoftFever_VERSION "2.5.7")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.4)
++set(SoftFever_VERSION "2.5.8")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.4)
  string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)"
         SoftFever_VERSION_MATCH ${SoftFever_VERSION})
  set(ORCA_VERSION_MAJOR ${CMAKE_MATCH_1})
