@@ -5,7 +5,7 @@
 # name = "MultiACE U1 Sync pour OrcaSlicer (Snapmaker U1) - test"
 # description = "MultiACE U1 printer agent by fustvmax-png: ACE spools in OrcaSlicer native filament AMS synchronisation (Prepare sync icon), in addition to MultiACE U1 Pro. / Agent imprimante MultiACE U1 par fustvmax-png : les bobines ACE dans la synchronisation filament AMS native d'OrcaSlicer (icone synchro de Preparer), en plus de MultiACE U1 Pro."
 # author = "fustvmax-png"
-# version = "0.3.13"
+# version = "0.3.14"
 # ///
 """MultiACE U1 Sync 0.3.9-test : synchronisation comme la video.
 
@@ -230,7 +230,7 @@ import uuid
 
 import orca
 
-VERSION = "0.3.13-test"
+VERSION = "0.3.14-test"
 TAB_NAME = "MultiACE Sync"
 TIMEOUT = 8
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -1400,6 +1400,55 @@ def _toolhead_rows(state):
     return out
 
 
+def _ace_heads_authoritative(state):
+    """(ace_heads, dead) from livedata head_ctx, or (None, set()).
+
+    Real multiACE shape (decay71 _head_mode_context): head_ace ALWAYS
+    carries all 4 heads, feeder heads defaulting to head->head. Only
+    ace_heads says which heads are really ACE-driven; feeders are the
+    complement. Trusting head_ace alone gave Head 1 ACE = 4 ACE + 0
+    feeder (friend's photos) instead of 7. A head wired to a
+    disconnected ACE is dead: neither ACE nor feeder (decay71
+    head_maps). Legacy: empty ace_heads falls back to ace_head.
+    """
+    if not isinstance(state, dict):
+        return None, set()
+    sources = [state]
+    if isinstance(state.get("head_ctx"), dict):
+        sources.append(state["head_ctx"])
+    for src in sources:
+        raw = src.get("ace_heads")
+        if not isinstance(raw, list):
+            continue
+        allowed = set()
+        for item in raw:
+            head = _int_or_none(item.get("head", item.get("idx"))
+                                if isinstance(item, dict) else item)
+            if head is not None and 0 <= head <= 3:
+                allowed.add(head)
+        if not allowed:
+            legacy = _int_or_none(src.get("ace_head"))
+            if legacy is not None and 0 <= legacy <= 3:
+                allowed = {legacy}
+        head_ace_raw = src.get("head_ace") or {}
+        connected = src.get("connected_aces")
+        dead = set()
+        if isinstance(connected, list):
+            conn = {_int_or_none(x.get("idx") if isinstance(x, dict)
+                                  else x) for x in connected}
+            for head in allowed:
+                ace = None
+                if isinstance(head_ace_raw, dict):
+                    ace = _int_or_none(head_ace_raw.get(
+                        str(head), head_ace_raw.get(head)))
+                if ace is None:
+                    ace = head
+                if ace not in conn:
+                    dead.add(head)
+        return allowed, dead
+    return None, set()
+
+
 def _head_ace_map(state):
     out = {}
     if not isinstance(state, dict):
@@ -1508,6 +1557,21 @@ def _head_ace_map(state):
             ace = _int_or_none(row.get("ace", row.get("ace_index")))
             if ace is not None and 0 <= ace <= 3:
                 out[head] = ace
+    if mode_of(state) == "head":
+        allowed, dead = _ace_heads_authoritative(state)
+        if allowed is not None:
+            # head_ace's feeder-head entries are identity defaults,
+            # not wiring: keep only the real ACE heads, minus dead.
+            out = {h: a for h, a in out.items()
+                   if h in allowed and h not in dead}
+            for head in allowed - dead:
+                if head not in out:
+                    ctx = state.get("head_ctx") or {}
+                    raw = ctx.get("head_ace") or {}
+                    ace = _int_or_none(raw.get(str(head),
+                                               raw.get(head))) \
+                        if isinstance(raw, dict) else None
+                    out[head] = ace if ace is not None else head
     return out
 
 
@@ -1552,6 +1616,13 @@ def _feeder_heads(state, head_ace):
                         "head", item.get("idx", i)))
                     if head is not None and 0 <= head <= 3:
                         out.add(head)
+    allowed, dead = _ace_heads_authoritative(state)
+    if allowed is not None:
+        out.update(h for h in range(4)
+                   if h not in allowed and h not in dead)
+        return {h for h in out
+                if h not in head_ace and h not in dead
+                and h not in allowed}
     if head_ace:
         out.update(h for h in range(4) if h not in head_ace)
     return {h for h in out if h not in head_ace}
@@ -1704,6 +1775,20 @@ def sync_lanes(state):
                             for k, v in _identity_of(item).items():
                                 if v and not ident.get(k):
                                     ident[k] = v
+            # Real livedata feeders carry identity directly:
+            # [{head, material, color}] (only loaded feeders).
+            for src in (state, state.get("head_ctx") or {}):
+                feeders_raw = src.get("feeders") \
+                    if isinstance(src, dict) else None
+                for item in feeders_raw if isinstance(
+                        feeders_raw, list) else []:
+                    if not isinstance(item, dict):
+                        continue
+                    if _int_or_none(item.get(
+                            "head", item.get("idx"))) == head:
+                        for k, v in _identity_of(item).items():
+                            if v and not ident.get(k):
+                                ident[k] = v
             ptc = state.get("print_task_config")
             if isinstance(ptc, dict):
                 def _at(key):
@@ -3047,7 +3132,7 @@ button:disabled{opacity:.78!important;cursor:default}
 ::selection{background:#2563eb!important;color:#ffffff!important}
 </style></head><body>
 <h1>MultiACE U1 — synchronisation native</h1>
-<div style="font-size:22px;font-weight:800;color:#7CFC9B">Version 0.3.13-test</div>
+<div style="font-size:22px;font-weight:800;color:#7CFC9B">Version 0.3.14-test</div>
 <div class="small">Plugin intégré à MultiACE U1 Slicer, rien à installer.</div>
 <div class="small">Les ACE arrivent dans la fenêtre d'Orca
 « Synchroniser les informations de filament AMS », comme dans ta vidéo.
