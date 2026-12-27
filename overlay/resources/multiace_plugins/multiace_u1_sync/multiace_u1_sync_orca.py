@@ -5,7 +5,7 @@
 # name = "MultiACE U1 Sync pour OrcaSlicer (Snapmaker U1) - test"
 # description = "MultiACE U1 printer agent by fustvmax-png: ACE spools in OrcaSlicer native filament AMS synchronisation (Prepare sync icon), in addition to MultiACE U1 Pro. / Agent imprimante MultiACE U1 par fustvmax-png : les bobines ACE dans la synchronisation filament AMS native d'OrcaSlicer (icone synchro de Preparer), en plus de MultiACE U1 Pro."
 # author = "fustvmax-png"
-# version = "0.3.14"
+# version = "0.3.15"
 # ///
 """MultiACE U1 Sync 0.3.9-test : synchronisation comme la video.
 
@@ -230,7 +230,7 @@ import uuid
 
 import orca
 
-VERSION = "0.3.14-test"
+VERSION = "0.3.15-test"
 TAB_NAME = "MultiACE Sync"
 TIMEOUT = 8
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -1378,6 +1378,11 @@ def mode_of(state):
                     "head_feeder", "wiring"):
             if _truthy(src.get(key)):
                 return "head"
+    # Secours Pro : toolheads melanges ACE + chargeurs = Head,
+    # meme sans aucun champ de mode/cablage lisible.
+    pro = _pro_wiring(state)
+    if pro and pro[1]:
+        return "head"
     return str(vals[0] or "").strip().lower()
 
 
@@ -1389,15 +1394,60 @@ def _toolhead_rows(state):
     if isinstance(raw, dict):
         raw = [dict(v, idx=k) if isinstance(v, dict) else v
                for k, v in raw.items()]
+    rows = [r for r in raw if isinstance(r, dict)] \
+        if isinstance(raw, list) else []
+    # Pro-style robustness: idx sometimes 1..4 with no 0.
+    idxs = [_int_or_none(r.get("idx", r.get("index", r.get("head"))))
+            for r in rows]
+    shift = 1 if (idxs and 0 not in idxs and all(
+        i is not None and 1 <= i <= 4 for i in idxs)) else 0
     out = {}
-    for i, row in enumerate(raw if isinstance(raw, list) else []):
-        if not isinstance(row, dict):
-            continue
+    for i, row in enumerate(rows):
         idx = _int_or_none(row.get("idx", row.get(
-            "index", row.get("head", i))))
+            "index", row.get("head", i + shift))))
+        if idx is not None:
+            idx -= shift
         if idx is not None and 0 <= idx <= 3:
             out[idx] = row
     return out
+
+
+def _pro_wiring(state):
+    """Secours detection Pro : (head_ace, feeders) ou None.
+
+    Fabrice 2026-12-27 : le plugin Pro detecte bien les chargeurs
+    d'origine, Sync doit recuperer par la pour le bouton synchro.
+    Pro lit state.toolheads : tete avec ace/slot = ACE, tete
+    feeder/manual ou sans ace = chargeur d'origine. Secours
+    seulement si les 4 tetes sont la et au moins une est ACE :
+    il corrige un head_ace identite (4 tetes) quand livedata /
+    ace_heads manque, sans jamais inventer une installation.
+    """
+    rows = _toolhead_rows(state)
+    if len(rows) < 4:
+        return None
+    raw_aces = state.get("aces") or []
+    if isinstance(raw_aces, dict):
+        raw_aces = [dict(v, idx=k) if isinstance(v, dict) else v
+                    for k, v in raw_aces.items()]
+    ace_idxs = [_int_or_none(a.get("idx")) for a in raw_aces
+                if isinstance(a, dict)] if isinstance(
+                    raw_aces, list) else []
+    ace_shift = 1 if (ace_idxs and 0 not in ace_idxs and all(
+        i is not None and 1 <= i <= 4 for i in ace_idxs)) else 0
+    head_ace, feeders = {}, set()
+    for head, row in rows.items():
+        ace = _int_or_none(row.get("ace", row.get("ace_index")))
+        if ace is not None:
+            ace -= ace_shift
+        if (ace is not None and 0 <= ace <= 3
+                and not row.get("feeder") and not row.get("manual")):
+            head_ace[head] = ace
+        else:
+            feeders.add(head)
+    if not head_ace:
+        return None
+    return head_ace, feeders
 
 
 def _ace_heads_authoritative(state):
@@ -1572,6 +1622,12 @@ def _head_ace_map(state):
                                                raw.get(head))) \
                         if isinstance(raw, dict) else None
                     out[head] = ace if ace is not None else head
+        else:
+            # Secours Pro : sans ace_heads, toolheads fait foi et
+            # ecrase un head_ace identite qui donnait 4 + 0 feeder.
+            pro = _pro_wiring(state)
+            if pro:
+                out = dict(pro[0])
     return out
 
 
@@ -1623,6 +1679,11 @@ def _feeder_heads(state, head_ace):
         return {h for h in out
                 if h not in head_ace and h not in dead
                 and h not in allowed}
+    pro = _pro_wiring(state)
+    if pro:
+        # Chargeurs detectes par le Pro (toolheads), identite
+        # couleur/matiere lue ensuite dans la ligne toolhead.
+        return {h for h in pro[1] if h not in head_ace}
     if head_ace:
         out.update(h for h in range(4) if h not in head_ace)
     return {h for h in out if h not in head_ace}
@@ -3132,7 +3193,7 @@ button:disabled{opacity:.78!important;cursor:default}
 ::selection{background:#2563eb!important;color:#ffffff!important}
 </style></head><body>
 <h1>MultiACE U1 — synchronisation native</h1>
-<div style="font-size:22px;font-weight:800;color:#7CFC9B">Version 0.3.14-test</div>
+<div style="font-size:22px;font-weight:800;color:#7CFC9B">Version 0.3.15-test</div>
 <div class="small">Plugin intégré à MultiACE U1 Slicer, rien à installer.</div>
 <div class="small">Les ACE arrivent dans la fenêtre d'Orca
 « Synchroniser les informations de filament AMS », comme dans ta vidéo.
