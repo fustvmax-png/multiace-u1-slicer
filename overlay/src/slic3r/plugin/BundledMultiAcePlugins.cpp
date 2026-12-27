@@ -8,6 +8,7 @@
 #include <boost/nowide/fstream.hpp>
 #include <nlohmann/json.hpp>
 
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -26,7 +27,7 @@ struct BundledPlugin {
 // Keep in sync with resources/multiace_plugins/<folder>/<entry_file>.
 constexpr BundledPlugin BUNDLED_PLUGINS[] = {
     {"multiace_u1_pro", "multiace_u1_pro_orca.py",
-     "MultiACE U1 Pro pour OrcaSlicer (Snapmaker U1) - test", "2.0.28"},
+     "MultiACE U1 Pro pour OrcaSlicer (Snapmaker U1) - test", "2.0.31"},
     {"multiace_u1_sync", "multiace_u1_sync_orca.py",
      "MultiACE U1 Sync pour OrcaSlicer (Snapmaker U1) - test", "0.3.13"},
 };
@@ -42,6 +43,16 @@ nlohmann::json read_marker(const fs::path& marker_path)
     return marker.is_object() ? marker : nlohmann::json::object();
 }
 
+
+bool same_file_content(const fs::path& a, const fs::path& b)
+{
+    boost::nowide::ifstream fa(a.string(), std::ios::binary);
+    boost::nowide::ifstream fb(b.string(), std::ios::binary);
+    if (!fa || !fb) return false;
+    return std::string(std::istreambuf_iterator<char>(fa), {}) ==
+           std::string(std::istreambuf_iterator<char>(fb), {});
+}
+
 void write_marker(const fs::path& marker_path, const nlohmann::json& marker)
 {
     boost::nowide::ofstream out(marker_path.string(), std::ios::out | std::ios::trunc);
@@ -49,21 +60,22 @@ void write_marker(const fs::path& marker_path, const nlohmann::json& marker)
         out << marker.dump(2);
 }
 
-// True when some installed package folder already holds this entry file:
-// the user installed the plugin by hand and that copy must stay the only one.
-bool entry_already_installed(const fs::path& plugins_dir, const char* entry_file,
-                             const fs::path& own_folder)
+// Every installed package folder holding this entry file (hand installs
+// and duplicates included): all must be refreshed, an old duplicate left
+// behind mimics an unfixed bug.
+std::vector<fs::path> entry_installed_folders(const fs::path& plugins_dir,
+                                              const char* entry_file)
 {
+    std::vector<fs::path> out;
     boost::system::error_code ec;
     if (!fs::is_directory(plugins_dir, ec))
-        return false;
+        return out;
     for (fs::directory_iterator it(plugins_dir, ec), end; !ec && it != end; it.increment(ec)) {
-        if (!fs::is_directory(it->status(ec)) || it->path() == own_folder)
-            continue;
-        if (fs::is_regular_file(it->path() / entry_file, ec))
-            return true;
+        if (fs::is_directory(it->status(ec)) &&
+            fs::is_regular_file(it->path() / entry_file, ec))
+            out.push_back(it->path());
     }
-    return false;
+    return out;
 }
 
 // Copies every file of the bundled package that is missing in the target
@@ -83,6 +95,8 @@ bool copy_missing_files(const fs::path& from, const fs::path& to)
                 ok = !ec;
             }
         } else if (fs::is_directory(it->status(ec))) {
+            if (it->path().filename() == "__pycache__")
+                continue; // never ship stale bytecode with the plugin
             ok = copy_missing_files(it->path(), target);
         }
     }
@@ -105,9 +119,35 @@ void seed_one(const BundledPlugin& plugin, const fs::path& bundled_root,
         marker.value(plugin.folder, nlohmann::json::object()).value("version", std::string{});
     const bool seeded_before = marker.contains(plugin.folder);
 
-    if (entry_already_installed(plugins_dir, plugin.entry_file, target)) {
-        BOOST_LOG_TRIVIAL(info) << "Bundled MultiACE plugin " << plugin.folder
-                                << " already installed by hand, keeping that copy";
+    const std::vector<fs::path> installed =
+        entry_installed_folders(plugins_dir, plugin.entry_file);
+    if (!installed.empty()) {
+        // Refresh EVERY copy (seeded, hand-installed, duplicates) whenever
+        // content differs -- same version number with new content must
+        // still replace the old file (Head 2.5.7: old 0.3.11 with buttons
+        // stayed because version matched). Settings/enabled flags kept.
+        for (const fs::path& folder : installed) {
+            if (same_file_content(source / plugin.entry_file,
+                                  folder / plugin.entry_file))
+                continue;
+            fs::copy_file(source / plugin.entry_file,
+                          folder / plugin.entry_file,
+                          fs::copy_options::overwrite_existing, ec);
+            if (ec) {
+                BOOST_LOG_TRIVIAL(warning) << "Failed to update MultiACE plugin "
+                                           << plugin.folder << " in "
+                                           << folder.string() << ": " << ec.message();
+                return;
+            }
+            BOOST_LOG_TRIVIAL(info) << "Updated MultiACE plugin " << plugin.folder
+                                    << " to " << plugin.version << " in "
+                                    << folder.string();
+            // Drop compiled bytecode of the previous copy: the loader
+            // imports by module name, a stale __pycache__ must never
+            // shadow the refreshed entry file.
+            boost::system::error_code cache_ec;
+            fs::remove_all(folder / "__pycache__", cache_ec);
+        }
         marker[plugin.folder] = {{"version", plugin.version}, {"manual", true}};
         return;
     }
