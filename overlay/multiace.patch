@@ -1,0 +1,3930 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b55408d2..c25d47b4 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -75,6 +75,12 @@ set(CMAKE_USER_MAKE_RULES_OVERRIDE "${CMAKE_CURRENT_LIST_DIR}/cmake/modules/Clan
+ 
+ project(OrcaSlicer)
+ 
++# MultiACE U1 Slicer fork: decode bundled logo icons (stored as .b64 text)
++find_program(MULTIACE_PYTHON NAMES python3 python)
++if(MULTIACE_PYTHON AND EXISTS "${CMAKE_SOURCE_DIR}/resources/images/decode_icons.py")
++    execute_process(COMMAND ${MULTIACE_PYTHON} "${CMAKE_SOURCE_DIR}/resources/images/decode_icons.py")
++endif()
++
+ # Backward compatibility for old CMake versions
+ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_LESS "3.25")
+     set(LINUX ON CACHE BOOL "" FORCE)
+@@ -1346,12 +1352,12 @@ endif ()
+ install(FILES ${CMAKE_SOURCE_DIR}/LICENSE.txt DESTINATION ".")
+ configure_file(${LIBDIR}/dev-utils/platform/unix/fhs.hpp.in ${LIBDIR_BIN}/dev-utils/platform/unix/fhs.hpp)
+ 
+-set (CPACK_PACKAGE_NAME "OrcaSlicer")
+-set (CPACK_PACKAGE_VENDOR "SoftFever")
++set (CPACK_PACKAGE_NAME "MultiACE U1 Slicer")
++set (CPACK_PACKAGE_VENDOR "fustvmax-png (unofficial fork)")
+ set (CPACK_PACKAGE_VERSION_MAJOR "${ORCA_VERSION_MAJOR}")
+ set (CPACK_PACKAGE_VERSION_MINOR "${ORCA_VERSION_MINOR}")
+ set (CPACK_PACKAGE_VERSION_PATCH "${ORCA_VERSION_PATCH}")
+-set (CPACK_PACKAGE_FILE_NAME "OrcaSlicer_Windows_Installer_V${SoftFever_VERSION}")
++set (CPACK_PACKAGE_FILE_NAME "MultiACE-U1-Slicer_Windows_Installer_V${SoftFever_VERSION}")
+ # Suffix the Windows installer with its target arch so the x64 and arm64 builds
+ # produce distinct filenames (matches ARCH_SUFFIX in build_orca.yml). Same
+ # CMAKE_SYSTEM_PROCESSOR mapping used by orcaslicer_copy_dlls() above.
+@@ -1362,20 +1368,39 @@ if (WIN32)
+         string (APPEND CPACK_PACKAGE_FILE_NAME "_x64")
+     endif ()
+ endif ()
+-set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "Orca Slicer is an open source slicer for FDM printers")
++set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "MultiACE U1 Slicer is an unofficial OrcaSlicer fork for Snapmaker U1 MultiACE")
+ set (CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/OrcaSlicer/OrcaSlicer")
+ set (CPACK_PACKAGE_INSTALL_DIRECTORY ${CPACK_PACKAGE_NAME})
+ set (CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/resources/images\\\\OrcaSlicer.ico")
+ set (CPACK_NSIS_MUI_ICON "${CPACK_PACKAGE_ICON}")
+ set (CPACK_NSIS_MUI_UNIICON "${CPACK_PACKAGE_ICON}")
++# MultiACE U1 Slicer: install our logo under a NEW icon filename and point
++# shortcuts/Add-Remove at it explicitly. Upgrading over an older install kept
++# the old Orca bird on the desktop shortcut (Windows icon cache / existing
++# .lnk), even though orca-slicer.exe itself already embeds the new logo.
++if (WIN32)
++    install(FILES "${CMAKE_SOURCE_DIR}/resources/images/OrcaSlicer.ico"
++            DESTINATION "." RENAME "MultiACEU1Slicer.ico")
++endif ()
+ # Relative to the install dir: CPack's NSIS template prefixes $INSTDIR itself.
+-set (CPACK_NSIS_INSTALLED_ICON_NAME "orca-slicer.exe")
++set (CPACK_NSIS_INSTALLED_ICON_NAME "MultiACEU1Slicer.ico")
++# Recreate desktop + Start-menu shortcuts with the explicit new icon file
++# (deleting the old .lnk first) and tell Explorer to refresh its icon cache.
++set (CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
++  Delete '$DESKTOP\\\\MultiACE U1 Slicer.lnk'
++  StrCmp $INSTALL_DESKTOP '1' 0 multiace_skip_desktop
++  CreateShortCut '$DESKTOP\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  multiace_skip_desktop:
++  Delete '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk'
++  CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
++")
+ set (CPACK_PACKAGE_CHECKSUM SHA256)
+-set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "OrcaSlicer")
++set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "MultiACEU1Slicer")
+ set (CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+ set (CPACK_NSIS_EXECUTABLES_DIRECTORY ".")
+ # set (CPACK_NSIS_MODIFY_PATH "ON")
+-set(CPACK_PACKAGE_EXECUTABLES "orca-slicer;OrcaSlicer")
++set(CPACK_PACKAGE_EXECUTABLES "orca-slicer;MultiACE U1 Slicer")
+ set(CPACK_CREATE_DESKTOP_LINKS "orca-slicer")
+ set (CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE.txt) # must also include in install command
+ 
+diff --git a/resources/profiles/Snapmaker.json b/resources/profiles/Snapmaker.json
+index 25444ec8..28ac25e4 100644
+--- a/resources/profiles/Snapmaker.json
++++ b/resources/profiles/Snapmaker.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "Snapmaker",
+-	"version": "02.04.00.23",
++	"version": "02.04.00.25",
+ 	"force_update": "0",
+ 	"description": "Snapmaker configurations",
+ 	"machine_model_list": [
+@@ -2358,6 +2358,26 @@
+ 			"name": "Snapmaker Artisan (0.8 nozzle)",
+ 			"sub_path": "machine/Snapmaker Artisan (0.8 nozzle).json"
+ 		},
++		{
++			"name": "Snapmaker U1 MultiACE (0.2 nozzle)",
++			"sub_path": "machine/Snapmaker U1 MultiACE (0.2 nozzle).json"
++		},
++		{
++			"name": "Snapmaker U1 MultiACE (0.4 nozzle)",
++			"sub_path": "machine/Snapmaker U1 MultiACE (0.4 nozzle).json"
++		},
++		{
++			"name": "Snapmaker U1 MultiACE (0.4+0.6 nozzle)",
++			"sub_path": "machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json"
++		},
++		{
++			"name": "Snapmaker U1 MultiACE (0.6 nozzle)",
++			"sub_path": "machine/Snapmaker U1 MultiACE (0.6 nozzle).json"
++		},
++		{
++			"name": "Snapmaker U1 MultiACE (0.8 nozzle)",
++			"sub_path": "machine/Snapmaker U1 MultiACE (0.8 nozzle).json"
++		},
+ 		{
+ 			"name": "Snapmaker A250 Dual BKit (0.2 nozzle)",
+ 			"sub_path": "machine/Snapmaker A250 Dual BKit (0.2 nozzle).json"
+diff --git a/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.2 nozzle.json
+index c1d32966..4ce8b216 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.2 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "Iw7T4qqDf1fbSAa1",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.4 nozzle.json
+index e731e11e..f34d4971 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "VHRa4TXU7HPz7Fld",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.6 nozzle.json
+index 906aee7e..8ce2eaea 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "Ubr8v7BTxiQMntVk",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.8 nozzle.json
+index 8a5f1c8a..dae643eb 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "ro0mXCLzC5rY95oX",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.2 nozzle.json
+index d0bee6e1..bac1e08e 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.2 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "7yjLWAdcQe4ndo1z",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.4 nozzle.json
+index 344c1fa5..fafa063e 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "XWWLYZWkD9ZNRPeO",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.6 nozzle.json
+index a3b51268..c4adf58b 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "1dj4JdFabSql3cEg",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.8 nozzle.json
+index 7c7461a9..49f383b4 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PETG HF @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "1LYZ0KG5kQtaOOKt",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.4 nozzle.json
+index 6c7cbbed..941c6d1e 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "wIKcBM1qLgzLEUJP",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.6 nozzle.json
+index 78029559..a34087bf 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "FvrnBiPbjSvIF3kN",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.8 nozzle.json
+index 651d9abe..de0abd6a 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PETG-CF @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "SCfvzDgUWkFHmbtP",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.2 nozzle.json
+index da97a624..79cf2d09 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.2 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "8pb3tert1D4w0SKP",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.4 nozzle.json
+index 2282b0d8..54645d48 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "Uilm8oVmZzyxE3ba",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.6 nozzle.json
+index d05642b5..721689d2 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "aj4G9OSdgtQPqpkI",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.8 nozzle.json
+index c6b79689..9e92e6c7 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "zom29gBgIZmvjFmh",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.2 nozzle.json
+index 1cfdd853..064cf2d0 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.2 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "rT8e5f81vwUpwPuq",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.4 nozzle.json
+index 2f53c963..18ee49c8 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "ZUetX0WveqW8fy6f",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.6 nozzle.json
+index 06975c41..4d00f31d 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "y2WY6qLA3xKZM1Mm",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.8 nozzle.json
+index 33912857..a894e0ff 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA High Speed @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "VwXJrdwxvzjlIGal",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.2 nozzle.json
+index a89f9b73..1bf8b2ef 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.2 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "381SJIDBre8HxHy2",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.4 nozzle.json
+index a9492bae..3fec521c 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "Fd1g9OdeM3pUx8f5",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.6 nozzle.json
+index c55499d4..aa10114f 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "8rhmpBFmMj9vVZwG",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.8 nozzle.json
+index 29b5d871..39a8233c 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA Silk @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "Fo7U7GYHZh1aZPLs",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.4 nozzle.json
+index f4d72075..2346c0c5 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "6AWubtDE4PqrKVNJ",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.6 nozzle.json
+index 057abda7..57c6705a 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "AvM44HgMCkOCnmzY",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.8 nozzle.json
+index 1b611ddc..49078f74 100644
+--- a/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic PLA-CF @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "tvYAUvQEbbdBCIg2",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.4 nozzle.json
+index c9aaf2c9..8cbb53b5 100644
+--- a/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "9d0jRdMgkPMahYL7",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.6 nozzle.json
+index 10e85590..e561cf19 100644
+--- a/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "LLjEPSU4l09N3Zb8",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.8 nozzle.json
+index 1f96300f..ddb2edec 100644
+--- a/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Generic TPU @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "Wfhd3jLEjSKzCeHE",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Polymaker General PLA Family @U1.json b/resources/profiles/Snapmaker/filament/Polymaker General PLA Family @U1.json
+index 5b0bf085..2e65add2 100644
+--- a/resources/profiles/Snapmaker/filament/Polymaker General PLA Family @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Polymaker General PLA Family @U1.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OF44ERDr",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"enable_pressure_advance": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Polymaker PLA @U1 base.json b/resources/profiles/Snapmaker/filament/Polymaker PLA @U1 base.json
+index ae420e89..ee2709e9 100644
+--- a/resources/profiles/Snapmaker/filament/Polymaker PLA @U1 base.json	
++++ b/resources/profiles/Snapmaker/filament/Polymaker PLA @U1 base.json	
+@@ -6,7 +6,8 @@
+ 	"filament_id": "OFelDBgv",
+ 	"instantiation": "false",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0"
+diff --git a/resources/profiles/Snapmaker/filament/Polymaker Silk PLA Family @U1.json b/resources/profiles/Snapmaker/filament/Polymaker Silk PLA Family @U1.json
+index efc5c7a7..fba5a893 100644
+--- a/resources/profiles/Snapmaker/filament/Polymaker Silk PLA Family @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Polymaker Silk PLA Family @U1.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFH57ibH",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_density": [
+ 		"1.34"
+diff --git a/resources/profiles/Snapmaker/filament/Polymaker Tough PLA Family @U1.json b/resources/profiles/Snapmaker/filament/Polymaker Tough PLA Family @U1.json
+index 02a9306c..acf34d4d 100644
+--- a/resources/profiles/Snapmaker/filament/Polymaker Tough PLA Family @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Polymaker Tough PLA Family @U1.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFgdaBOt",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_density": [
+ 		"1.23"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker ABS @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker ABS @U1.json
+index 0609264b..7558a286 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker ABS @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker ABS @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "UFMRgwmOOQhOa3kB",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_retract_length_toolchange": [
+ 		"5",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker ABS Benchy @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker ABS Benchy @U1.json
+index 7e8369a5..48c702ee 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker ABS Benchy @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker ABS Benchy @U1.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFJrvXth",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"compatible_prints": [
+ 		"0.25 Benchy @Snapmaker U1 (0.4 nozzle)"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker ASA @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker ASA @U1.json
+index b63dd9d5..ee294c98 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker ASA @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker ASA @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "XlbCMKY8EvV0vM88",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_retract_length_toolchange": [
+ 		"5",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.2 nozzle.json
+index eea348be..e1b92279 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.2 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFnmp2pO",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"filament_type": [
+ 		"PLA"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.6 nozzle.json
+index 495ef711..b72f7ac2 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.6 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFnmp2pO",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_type": [
+ 		"PLA"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.8 nozzle.json
+index cc7fcde0..945c6f63 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1 0.8 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFnmp2pO",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_type": [
+ 		"PLA"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1.json
+index b574fbeb..1886a595 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker Breakaway Support For PLA @U1.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFnmp2pO",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_type": [
+ 		"PLA"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PA-CF @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PA-CF @U1.json
+index 3d1965e9..ef5bf777 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PA-CF @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PA-CF @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "8aP6ye4aeOS7qKpG",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PET @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PET @U1.json
+index 08beba6a..4c0d5e18 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PET @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PET @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "sIijFVd50jJB1sK0",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PETG @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PETG @U1.json
+index f2377ee1..9d2c3c19 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PETG @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PETG @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "r7KJB0EPpsknK5iH",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.2 nozzle.json
+index f88a4747..deb77902 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.2 nozzle.json	
+@@ -26,7 +26,8 @@
+ 		"0"
+ 	],
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"additional_cooling_fan_speed": [
+ 		"70",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.4 nozzle.json
+index 0a0f9726..40cb9460 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "9NnYt52azW8zCp4a",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.6 nozzle.json
+index d5c23961..111721ab 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.6 nozzle.json	
+@@ -22,7 +22,8 @@
+ 		"0"
+ 	],
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"additional_cooling_fan_speed": [
+ 		"70",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.8 nozzle.json
+index 4f322684..db3de705 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PETG HF @U1 0.8 nozzle.json	
+@@ -22,7 +22,8 @@
+ 		"0"
+ 	],
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"additional_cooling_fan_speed": [
+ 		"70",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.2 nozzle.json
+index 2f19d942..a515c3e6 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.2 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "UTpedqYJysaoe3OI",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"additional_cooling_fan_speed": [
+ 		"20",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.4 nozzle.json
+index 68d2f876..1b2d52a7 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "k6UQJJASzFSfePqN",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"close_fan_the_first_x_layers": [
+ 		"3"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.6 nozzle.json
+index 7ce482d1..cba3b967 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "FlcbnP3kWiJLMDMl",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"close_fan_the_first_x_layers": [
+ 		"3"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.8 nozzle.json
+index 4c4773cb..c880190f 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PETG Translucent @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "aJk3TnFTU3uQGjd3",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"close_fan_the_first_x_layers": [
+ 		"3"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PETG-CF @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PETG-CF @U1.json
+index f8966e86..72348479 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PETG-CF @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PETG-CF @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "i982wlNMSJujh6Vs",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA @U1.json
+index 42abd9b5..1d7a3362 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "upBaAiQ4fqmefjo6",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"hot_plate_temp": [
+ 		"55"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Basic @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Basic @U1.json
+index 040cfbe8..3153c532 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Basic @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Basic @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "ZtUJN4JpkR0MLpiY",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Eco @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Eco @U1.json
+index 37ecf39e..793ae04b 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Eco @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Eco @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "mF73rtMhQQJz1bjt",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Full Spectrum @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Full Spectrum @U1 0.4 nozzle.json
+index ef95d9b0..30a19712 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Full Spectrum @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Full Spectrum @U1 0.4 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFOPU1xv",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Glow @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Glow @U1 0.4 nozzle.json
+index 9ea0ac1b..1623983b 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Glow @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Glow @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "ee1YNNr8CwKetuvY",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"additional_cooling_fan_speed": [
+ 		"80",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Lite @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Lite @U1.json
+index baad41bb..7307cc76 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Lite @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Lite @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "ZZyxuKUboYttCqgM",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.2 nozzle.json
+index 9b4a418d..ddcc58fb 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.2 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "d3c48DeNk7VDeeHf",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.6 nozzle.json
+index 28ebc095..50b921fb 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "l3E1WaljDn2uoTqW",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.8 nozzle.json
+index 89d36b18..8ca6b52d 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "NLPd4AA0seW3NXdy",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1.json
+index a017bcc4..e27b58c7 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Matte @U1.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFF9cgY5",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Metal @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Metal @U1.json
+index 9f522359..951d08ce 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Metal @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Metal @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "lPmCxsx9EpoLoNEk",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.2 nozzle.json
+index 6d2653c2..be160309 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.2 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFWgFOjn",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.6 nozzle.json
+index 740b873a..d790c5d9 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.6 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFWgFOjn",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.8 nozzle.json
+index f01e50b4..58b842bd 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1 0.8 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFWgFOjn",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1.json
+index f806f432..d29a94b5 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Silk @U1.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFWgFOjn",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.2 nozzle.json
+index 22173ad1..fc1af5c6 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.2 nozzle.json	
+@@ -50,7 +50,8 @@
+ 		"65"
+ 	],
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"enable_pressure_advance": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.6 nozzle.json
+index 19dadb27..bfdcb35c 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "aKudBpQBj3MZZZav",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_deretraction_speed": [
+ 		"30",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.8 nozzle.json
+index baf38623..4a9ef3df 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "sWoInox4hzxzIHfe",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_deretraction_speed": [
+ 		"30",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1.json
+index 0bc5a589..6776fd45 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA SnapSpeed @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "en6Pvvbc1P9TKm8I",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.2 nozzle.json
+index e13c5b5c..5f77a403 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.2 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.2 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "zIg9XLrieYNBduyn",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.4 nozzle.json
+index 64cb69ba..dd8d21d6 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.4 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "RqtrcLcy124ICGEc",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.6 nozzle.json
+index 8e0c82ab..edda78dc 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "OZHemzEcvzFMN8fL",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.8 nozzle.json
+index 3e92a6af..33dc17c3 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Translucent @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "IPehCg9fKawLorB5",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.4 nozzle.json
+index 9841b17c..318b8851 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.4 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFdd8ZqJ",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_start_gcode": [
+ 		""
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.6 nozzle.json
+index f5fbcfba..886b4ea7 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.6 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFdd8ZqJ",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_start_gcode": [
+ 		""
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.8 nozzle.json
+index e36e72e8..8ad16801 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA Wood @U1 0.8 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFdd8ZqJ",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_start_gcode": [
+ 		""
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.4 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.4 nozzle.json
+index b375be63..efac4841 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.4 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.4 nozzle.json	
+@@ -8,7 +8,8 @@
+ 	"filament_id": "OFhQf8ou",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"enable_pressure_advance": [
+ 		"1",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.6 nozzle.json
+index 9f478e88..cd18d20d 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.6 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFhQf8ou",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"enable_pressure_advance": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.8 nozzle.json
+index 25dbb674..1e75a156 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PLA-CF @U1 0.8 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFhQf8ou",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"enable_pressure_advance": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1 0.6 nozzle.json
+index afd8ebbc..7e4f17fb 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1 0.6 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "lIqgnfeZdAm8G0TH",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"enable_pressure_advance": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1 0.8 nozzle.json
+index 5b61a78c..c6fef725 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1 0.8 nozzle.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "WxtuvwWxy73Gi0IK",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"enable_pressure_advance": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1.json
+index 72ae9bb8..5bf403a1 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker PVA @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "A9gyeySGTtUrTPeG",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"enable_pressure_advance": [
+ 		"1",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker TPE @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker TPE @U1.json
+index cedc8443..3739326b 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker TPE @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker TPE @U1.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFWTAEjH",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"hot_plate_temp": [
+ 		"45"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1 0.6 nozzle.json
+index d065ddda..ef4e7fb4 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1 0.6 nozzle.json	
+@@ -11,7 +11,8 @@
+ 		"3.2"
+ 	],
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_start_gcode": [
+ 		"; filament start gcode\n"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1 0.8 nozzle.json
+index e2b0e51f..d7de850b 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1 0.8 nozzle.json	
+@@ -11,7 +11,8 @@
+ 		"3.5"
+ 	],
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_start_gcode": [
+ 		"; filament start gcode\n"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1.json
+index 2fc438f9..8a03eadb 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker TPU 90A @U1.json	
+@@ -11,7 +11,8 @@
+ 		"3.2"
+ 	],
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_start_gcode": [
+ 		"; filament start gcode\n"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A @U1.json
+index 474b9a06..23b199d5 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A @U1.json	
+@@ -6,7 +6,8 @@
+ 	"setting_id": "XdvEzjOGtQKamDRC",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"activate_air_filtration": [
+ 		"0",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1 0.6 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1 0.6 nozzle.json
+index 605b74a3..f9170747 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1 0.6 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1 0.6 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFXSvqOX",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filament_start_gcode": [
+ 		"; filament start gcode\n"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1 0.8 nozzle.json b/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1 0.8 nozzle.json
+index 15d5e593..8c29a7ff 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1 0.8 nozzle.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1 0.8 nozzle.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFXSvqOX",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_start_gcode": [
+ 		"; filament start gcode\n"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1.json
+index dd61ccd2..888685a6 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1.json	
+@@ -7,7 +7,8 @@
+ 	"filament_id": "OFXSvqOX",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"filament_start_gcode": [
+ 		"; filament start gcode\n"
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker TPU @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker TPU @U1.json
+index c4f9ee79..1b720da1 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker TPU @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker TPU @U1.json	
+@@ -8,7 +8,10 @@
+ 	"compatible_printers": [
+ 		"Snapmaker U1 (0.4 nozzle)",
+ 		"Snapmaker U1 (0.6 nozzle)",
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_extruder_variant": [
+ 		"Direct Drive Standard",
+diff --git a/resources/profiles/Snapmaker/filament/Snapmaker TPU High-Flow @U1.json b/resources/profiles/Snapmaker/filament/Snapmaker TPU High-Flow @U1.json
+index dfa2fe05..bfb6bc73 100644
+--- a/resources/profiles/Snapmaker/filament/Snapmaker TPU High-Flow @U1.json	
++++ b/resources/profiles/Snapmaker/filament/Snapmaker TPU High-Flow @U1.json	
+@@ -9,7 +9,10 @@
+ 	"compatible_printers": [
+ 		"Snapmaker U1 (0.4 nozzle)",
+ 		"Snapmaker U1 (0.6 nozzle)",
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filament_flow_ratio": [
+ 		"0.983",
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.2 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.2 nozzle).json
+index 69a0bd44..a7f8aa1c 100644
+--- a/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.2 nozzle).json	
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.2 nozzle).json	
+@@ -255,6 +255,7 @@
+ 		"30"
+ 	],
+ 	"thumbnails": "48x48/PNG, 300x300/PNG",
++	"disable_m73": "0",
+ 	"travel_slope": [
+ 		"3",
+ 		"3",
+@@ -308,7 +309,7 @@
+ 	"enable_filament_ramming": "0",
+ 	"machine_load_filament_time": "0",
+ 	"machine_unload_filament_time": "0",
+-	"before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\nTIMELAPSE_TAKE_FRAME\nDEFECT_DETECTION_DETECT",
++	"before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\nTIMELAPSE_TAKE_FRAME\nDEFECT_DETECTION_DETECT\nM73 P{layer_num * 100 / total_layer_count}",
+ 	"machine_pause_gcode": "M600",
+ 	"nozzle_volume": [
+ 		"143",
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.4 nozzle).json
+index 6c656bc8..83980bb8 100644
+--- a/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.4 nozzle).json	
+@@ -255,6 +255,7 @@
+ 		"30"
+ 	],
+ 	"thumbnails": "48x48/PNG, 300x300/PNG",
++	"disable_m73": "0",
+ 	"travel_slope": [
+ 		"3",
+ 		"3",
+@@ -308,7 +309,7 @@
+ 	"enable_filament_ramming": "0",
+ 	"machine_load_filament_time": "0",
+ 	"machine_unload_filament_time": "0",
+-	"before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\nTIMELAPSE_TAKE_FRAME\nDEFECT_DETECTION_DETECT",
++	"before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\nTIMELAPSE_TAKE_FRAME\nDEFECT_DETECTION_DETECT\nM73 P{layer_num * 100 / total_layer_count}",
+ 	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.4 nozzle)",
+ 	"machine_pause_gcode": "M600",
+ 	"layer_change_gcode": ";AFTER_LAYER_CHANGE\n;[layer_z]\nSET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count} CURRENT_LAYER={layer_num+1}",
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.6 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.6 nozzle).json
+index cd8216ba..260260de 100644
+--- a/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.6 nozzle).json	
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.6 nozzle).json	
+@@ -255,6 +255,7 @@
+ 		"30"
+ 	],
+ 	"thumbnails": "48x48/PNG, 300x300/PNG",
++	"disable_m73": "0",
+ 	"travel_slope": [
+ 		"3",
+ 		"3",
+@@ -308,7 +309,7 @@
+ 	"enable_filament_ramming": "0",
+ 	"machine_load_filament_time": "0",
+ 	"machine_unload_filament_time": "0",
+-	"before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\nTIMELAPSE_TAKE_FRAME\nDEFECT_DETECTION_DETECT",
++	"before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\nTIMELAPSE_TAKE_FRAME\nDEFECT_DETECTION_DETECT\nM73 P{layer_num * 100 / total_layer_count}",
+ 	"machine_pause_gcode": "M600",
+ 	"layer_change_gcode": ";AFTER_LAYER_CHANGE\n;[layer_z]\nSET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count} CURRENT_LAYER={layer_num+1}",
+ 	"nozzle_volume": [
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.8 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.8 nozzle).json
+index e39053ad..66e2fa8f 100644
+--- a/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.8 nozzle).json	
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 (0.8 nozzle).json	
+@@ -255,6 +255,7 @@
+ 		"30"
+ 	],
+ 	"thumbnails": "48x48/PNG, 300x300/PNG",
++	"disable_m73": "0",
+ 	"travel_slope": [
+ 		"3",
+ 		"3",
+@@ -308,7 +309,7 @@
+ 	"enable_filament_ramming": "0",
+ 	"machine_load_filament_time": "0",
+ 	"machine_unload_filament_time": "0",
+-	"before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\nTIMELAPSE_TAKE_FRAME\nDEFECT_DETECTION_DETECT",
++	"before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\nTIMELAPSE_TAKE_FRAME\nDEFECT_DETECTION_DETECT\nM73 P{layer_num * 100 / total_layer_count}",
+ 	"machine_pause_gcode": "M600",
+ 	"layer_change_gcode": ";AFTER_LAYER_CHANGE\n;[layer_z]\nSET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count} CURRENT_LAYER={layer_num+1}",
+ 	"nozzle_volume": [
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json
+new file mode 100644
+index 00000000..8214641e
+--- /dev/null
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json	
+@@ -0,0 +1,10 @@
++{
++	"type": "machine",
++	"name": "Snapmaker U1 MultiACE (0.2 nozzle)",
++	"inherits": "Snapmaker U1 (0.2 nozzle)",
++	"setting_id": "qOnmb8XnzegbEinG",
++	"instantiation": "true",
++	"printer_model": "Snapmaker U1",
++	"printer_variant": "0.2",
++	"printer_agent": "multiace_u1"
++}
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json
+new file mode 100644
+index 00000000..43312ee6
+--- /dev/null
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json	
+@@ -0,0 +1,11 @@
++{
++	"type": "machine",
++	"name": "Snapmaker U1 MultiACE (0.4 nozzle)",
++	"inherits": "Snapmaker U1 (0.4 nozzle)",
++	"setting_id": "VzJDJTEcUM2WUALx",
++	"instantiation": "true",
++	"printer_model": "Snapmaker U1",
++	"printer_variant": "0.4",
++	"printer_agent": "multiace_u1",
++	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.4 nozzle)"
++}
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json
+new file mode 100644
+index 00000000..4ea5a371
+--- /dev/null
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json	
+@@ -0,0 +1,11 @@
++{
++	"type": "machine",
++	"name": "Snapmaker U1 MultiACE (0.4+0.6 nozzle)",
++	"inherits": "Snapmaker U1 (0.4+0.6 nozzle)",
++	"setting_id": "EA7VxG7s48a1O6te",
++	"instantiation": "true",
++	"printer_model": "Snapmaker U1",
++	"printer_variant": "0.4+0.6",
++	"printer_agent": "multiace_u1",
++	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.4+0.6 nozzle)"
++}
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json
+new file mode 100644
+index 00000000..4d9d6b53
+--- /dev/null
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json	
+@@ -0,0 +1,11 @@
++{
++	"type": "machine",
++	"name": "Snapmaker U1 MultiACE (0.6 nozzle)",
++	"inherits": "Snapmaker U1 (0.6 nozzle)",
++	"setting_id": "12KXnk7cZYQQfNNg",
++	"instantiation": "true",
++	"printer_model": "Snapmaker U1",
++	"printer_variant": "0.6",
++	"printer_agent": "multiace_u1",
++	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.6 nozzle)"
++}
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json
+new file mode 100644
+index 00000000..e25a724f
+--- /dev/null
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json	
+@@ -0,0 +1,10 @@
++{
++	"type": "machine",
++	"name": "Snapmaker U1 MultiACE (0.8 nozzle)",
++	"inherits": "Snapmaker U1 (0.8 nozzle)",
++	"setting_id": "QCUP2AAQqK0Xu1c7",
++	"instantiation": "true",
++	"printer_model": "Snapmaker U1",
++	"printer_variant": "0.8",
++	"printer_agent": "multiace_u1"
++}
+diff --git a/resources/profiles/Snapmaker/machine/fdm_U1.json b/resources/profiles/Snapmaker/machine/fdm_U1.json
+index f720538a..699be21e 100644
+--- a/resources/profiles/Snapmaker/machine/fdm_U1.json
++++ b/resources/profiles/Snapmaker/machine/fdm_U1.json
+@@ -230,6 +230,9 @@
+ 		"Normal Lift"
+ 	],
+ 	"purge_in_prime_tower": "0",
++	"thumbnails": "48x48/PNG, 300x300/PNG",
++	"disable_m73": "0",
++	"before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0\nTIMELAPSE_TAKE_FRAME\nDEFECT_DETECTION_DETECT\nM73 P{layer_num * 100 / total_layer_count}",
+ 	"machine_pause_gcode": "M601",
+ 	"change_filament_gcode": "",
+ 	"machine_start_gcode": "PRINT_START  TOOL_TEMP={first_layer_temperature[initial_tool]} {if is_extruder_used[0]}T0_TEMP={first_layer_temperature[0]}{endif} {if is_extruder_used[1]}T1_TEMP={first_layer_temperature[1]}{endif} {if is_extruder_used[2]}T2_TEMP={first_layer_temperature[2]}{endif} {if is_extruder_used[3]}T3_TEMP={first_layer_temperature[3]}{endif} {if is_extruder_used[4]}T4_TEMP={first_layer_temperature[4]}{endif} {if is_extruder_used[5]}T5_TEMP={first_layer_temperature[5]}{endif}  BED_TEMP=[first_layer_bed_temperature] TOOL=[initial_tool]\n\nM83\n; set extruder temp\n{if first_layer_temperature[0] > 0 and (is_extruder_used[0])}M104 T0 S{first_layer_temperature[0]}{endif}\n{if first_layer_temperature[1] > 0 and (is_extruder_used[1])}M104 T1 S{first_layer_temperature[1]}{endif}\n{if first_layer_temperature[2] > 0 and (is_extruder_used[2])}M104 T2 S{first_layer_temperature[2]}{endif}\n{if first_layer_temperature[3] > 0 and (is_extruder_used[3])}M104 T3 S{first_layer_temperature[3]}{endif}\n{if first_layer_temperature[4] > 0 and (is_extruder_used[4])}M104 T4 S{first_layer_temperature[4]}{endif}\n{if (is_extruder_used[0]) and initial_tool != 0}\n;\n; purge first tool\n;\nG1 F{travel_speed * 60}\nM109 T0 S{first_layer_temperature[0]}\nT0; pick the tool\nG92 E0 ; reset extruder position\n\nG0 X{(0 == 0 ? 0 : (0 == 1 ? 120 : (0 == 2 ? 180 : 300)))} Y{(0 < 4 ? 0 : 3)} Z10 F{(travel_speed * 60)} ; move close to the sheet's edge\nG0 E{if filament_multitool_ramming[0]}10{else}30{endif} X40 Z0.2 F{if filament_multitool_ramming[0]}500{else}170{endif} ; purge while moving towards the sheet\nG0 X40 E9 F800 ; continue purging and wipe the nozzle\nG0 X{40 + 3} Z{0.05} F{8000} ; wipe, move close to the bed\nG0 X{40 + 3 * 2} Z0.2 F{8000} ; wipe, move quickly away from the bed\nG1 E{- 1.5 * retract_length[0]} F2400 ; retract\n{e_retracted[0] = 1.5 * retract_length[0]} ; update slicer internal retract variable\nG92 E0 ; reset extruder position\n\nM104 S{(idle_temperature[0] == 0 ? (first_layer_temperature[0] + standby_temperature_delta) : (idle_temperature[0]))} T0\n{endif}\n{if (is_extruder_used[1]) and initial_tool != 1}\n;\n; purge second tool\n;\nG1 F{travel_speed * 60}\nM109 T1 S{first_layer_temperature[1]}\nT1; pick the tool\nG92 E0 ; reset extruder position\n\nG0 X{(1 == 0 ? 0 : (1 == 1 ? 120 : (1 == 2 ? 180 : 300)))} Y{(1 < 4 ? 0 : 3)} Z10 F{(travel_speed * 60)} ; move close to the sheet's edge\nG0 E{if filament_multitool_ramming[1]}10{else}30{endif} X120 Z0.2 F{if filament_multitool_ramming[1]}500{else}170{endif} ; purge while moving towards the sheet\nG0 X80 E9 F800 ; continue purging and wipe the nozzle\nG0 X{80 - 3} Z{0.05} F{8000} ; wipe, move close to the bed\nG0 X{80 - 3 * 2} Z0.2 F{8000} ; wipe, move quickly away from the bed\nG1 E{- 1.5 * retract_length[1]} F2400 ; retract\n{e_retracted[1] = 1.5 * retract_length[1]} ; update slicer internal retract variable\nG92 E0 ; reset extruder position\n\nM104 S{(idle_temperature[1] == 0 ? (first_layer_temperature[1] + standby_temperature_delta) : (idle_temperature[1]))} T1\n{endif}\n{if (is_extruder_used[2]) and initial_tool != 2}\n;\n; purge third tool\n;\nG1 F{travel_speed * 60}\nM109 T2 S{first_layer_temperature[2]}\nT2; pick the tool\nG92 E0 ; reset extruder position\n\nG0 X{(2 == 0 ? 0 : (2 == 1 ? 120 : (2 == 2 ? 180 : 300)))} Y{(2 < 4 ? 0 : 3)} Z10 F{(travel_speed * 60)} ; move close to the sheet's edge\nG0 E{if filament_multitool_ramming[2]}10{else}30{endif} X220 Z0.2 F{if filament_multitool_ramming[2]}500{else}170{endif} ; purge while moving towards the sheet\nG0 X220 E9 F800 ; continue purging and wipe the nozzle\nG0 X{220 + 3} Z{0.05} F{8000} ; wipe, move close to the bed\nG0 X{220 + 3 * 2} Z0.2 F{8000} ; wipe, move quickly away from the bed\nG1 E{- 1.5 * retract_length[2]} F2400 ; retract\n{e_retracted[2] = 1.5 * retract_length[2]} ; update slicer internal retract variable\nG92 E0 ; reset extruder position\n\nM104 S{(idle_temperature[2] == 0 ? (first_layer_temperature[2] + standby_temperature_delta) : (idle_temperature[2]))} T2\n{endif}\n{if (is_extruder_used[3]) and initial_tool != 3}\n;\n; purge fourth tool\n;\nG1 F{travel_speed * 60}\nM109 T3 S{first_layer_temperature[3]}\nT3; pick the tool\nG92 E0 ; reset extruder position\n\nG0 X{(3 == 0 ? 0 : (3 == 1 ? 120 : (3 == 2 ? 180 : 300)))} Y{(3 < 4 ? 0 : 3)} Z10 F{(travel_speed * 60)} ; move close to the sheet's edge\nG0 E{if filament_multitool_ramming[3]}10{else}30{endif} X290 Z0.2 F{if filament_multitool_ramming[3]}500{else}170{endif} ; purge while moving towards the sheet\nG0 X260 E9 F800 ; continue purging and wipe the nozzle\nG0 X{260 - 3} Z{0.05} F{8000} ; wipe, move close to the bed\nG0 X{260 - 3 * 2} Z0.2 F{8000} ; wipe, move quickly away from the bed\nG1 E{- 1.5 * retract_length[3]} F2400 ; retract\n{e_retracted[3] = 1.5 * retract_length[3]} ; update slicer internal retract variable\nG92 E0 ; reset extruder position\n\nM104 S{(idle_temperature[3] == 0 ? (first_layer_temperature[3] + standby_temperature_delta) : (idle_temperature[3]))} T3\n{endif}\n{if (is_extruder_used[4]) and initial_tool != 4}\n;\n; purge fifth tool\n;\nG1 F{travel_speed * 60}\nM109 T4 S{first_layer_temperature[4]}\nT4; pick the tool\nG92 E0 ; reset extruder position\n\nG0 X{(4 == 0 ? 0 : (4 == 1 ? 120 : (4 == 2 ? 180 : 300)))} Y{(4 < 4 ? 0 : 3)} Z10 F{(travel_speed * 60)} ; move close to the sheet's edge\nG0 E{if filament_multitool_ramming[4]}10{else}30{endif} X290 Z0.2 F{if filament_multitool_ramming[4]}500{else}170{endif} ; purge while moving towards the sheet\nG0 X260 E9 F800 ; continue purging and wipe the nozzle\nG0 X{260 - 3} Z{0.05} F{8000} ; wipe, move close to the bed\nG0 X{260 - 3 * 2} Z0.2 F{8000} ; wipe, move quickly away from the bed\nG1 E{- 1.5 * retract_length[4]} F2400 ; retract\n{e_retracted[4] = 1.5 * retract_length[4]} ; update slicer internal retract variable\nG92 E0 ; reset extruder position\n\nM104 S{(idle_temperature[4] == 0 ? (first_layer_temperature[4] + standby_temperature_delta) : (idle_temperature[4]))} T4\n{endif}\n;\n; purge initial tool\n;\nG1 F{travel_speed * 60}\nM109 T{initial_tool} S{first_layer_temperature[initial_tool]}\nT{initial_tool}; pick the tool\nG92 E0 ; reset extruder position\n\nG0 X{(initial_tool == 0 ? 0 : (initial_tool == 1 ? 120 : (initial_tool == 2 ? 180 : 300)))} Y{(initial_tool < 4 ? 0 : 3)} Z10 F{(travel_speed * 60)} ; move close to the sheet's edge\nG0 E{if filament_multitool_ramming[initial_tool]}10{else}30{endif} X{(initial_tool == 0 ? 0 : (initial_tool == 1 ? 120 : (initial_tool == 2 ? 180 : 300))) + ((initial_tool == 0 or initial_tool == 2 ? 1 : -1) * 10)} Z0.2 F{if filament_multitool_ramming[initial_tool]}500{else}170{endif} ; purge while moving towards the sheet\nG0 X{(initial_tool == 0 ? 0 : (initial_tool == 1 ? 120 : (initial_tool == 2 ? 180 : 300))) + ((initial_tool == 0 or initial_tool == 2 ? 1 : -1) * 40)} E9 F800 ; continue purging and wipe the nozzle\nG0 X{(initial_tool == 0 ? 0 : (initial_tool == 1 ? 120 : (initial_tool == 2 ? 180 : 300))) + ((initial_tool == 0 or initial_tool == 2 ? 1 : -1) * 40) + ((initial_tool == 0 or initial_tool == 2 ? 1 : -1) * 3)} Z{0.05} F{8000} ; wipe, move close to the bed\nG0 X{(initial_tool == 0 ? 0 : (initial_tool == 1 ? 120 : (initial_tool == 2 ? 180 : 300))) + ((initial_tool == 0 or initial_tool == 2 ? 1 : -1) * 40) + ((initial_tool == 0 or initial_tool == 2 ? 1 : -1) * 3 * 2)} Z0.2 F{8000} ; wipe, move quickly away from the bed\nG1 E{- 1.5 * retract_length[initial_tool]} F2400 ; retract\n{e_retracted[initial_tool] = 1.5 * retract_length[initial_tool]}\nG92 E0 ; reset extruder position\n",
+diff --git a/resources/profiles/Snapmaker/process/0.06 High Quality @Snapmaker U1 (0.2 nozzle).json b/resources/profiles/Snapmaker/process/0.06 High Quality @Snapmaker U1 (0.2 nozzle).json
+index 861ef8c8..397f923b 100644
+--- a/resources/profiles/Snapmaker/process/0.06 High Quality @Snapmaker U1 (0.2 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.06 High Quality @Snapmaker U1 (0.2 nozzle).json	
+@@ -40,7 +40,8 @@
+ 	],
+ 	"sparse_infill_pattern": "gyroid",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"enable_arc_fitting": "0",
+ 	"ooze_prevention": "1",
+diff --git a/resources/profiles/Snapmaker/process/0.06 Standard @Snapmaker U1 (0.2 nozzle).json b/resources/profiles/Snapmaker/process/0.06 Standard @Snapmaker U1 (0.2 nozzle).json
+index fa3e13fb..e7750592 100644
+--- a/resources/profiles/Snapmaker/process/0.06 Standard @Snapmaker U1 (0.2 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.06 Standard @Snapmaker U1 (0.2 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of 0.2 mm nozzle, it has a smaller layer height, and results in minimal layer lines and higher printing quality, but shorter printing time.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"enable_arc_fitting": "0",
+ 	"ooze_prevention": "1",
+diff --git a/resources/profiles/Snapmaker/process/0.08 Extra Fine @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.08 Extra Fine @Snapmaker U1 (0.4 nozzle).json
+index 5c31ac5c..1aeaa765 100644
+--- a/resources/profiles/Snapmaker/process/0.08 Extra Fine @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.08 Extra Fine @Snapmaker U1 (0.4 nozzle).json	
+@@ -8,7 +8,8 @@
+ 	"instantiation": "true",
+ 	"description": "Compared with the default profile of a 0.4 mm nozzle, it has a smaller layer height, and results in almost negligible layer lines and longer printing time.",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "30",
+diff --git a/resources/profiles/Snapmaker/process/0.08 High Quality @Snapmaker U1 (0.2 nozzle).json b/resources/profiles/Snapmaker/process/0.08 High Quality @Snapmaker U1 (0.2 nozzle).json
+index 20a5ae8d..489c8534 100644
+--- a/resources/profiles/Snapmaker/process/0.08 High Quality @Snapmaker U1 (0.2 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.08 High Quality @Snapmaker U1 (0.2 nozzle).json	
+@@ -40,7 +40,8 @@
+ 	],
+ 	"sparse_infill_pattern": "gyroid",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"enable_arc_fitting": "0",
+ 	"ooze_prevention": "1",
+diff --git a/resources/profiles/Snapmaker/process/0.08 High Quality @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.08 High Quality @Snapmaker U1 (0.4 nozzle).json
+index f83a45df..ccb9bfe1 100644
+--- a/resources/profiles/Snapmaker/process/0.08 High Quality @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.08 High Quality @Snapmaker U1 (0.4 nozzle).json	
+@@ -89,7 +89,8 @@
+ 		"150"
+ 	],
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "30",
+diff --git a/resources/profiles/Snapmaker/process/0.08 Standard @Snapmaker U1 (0.2 nozzle).json b/resources/profiles/Snapmaker/process/0.08 Standard @Snapmaker U1 (0.2 nozzle).json
+index 1787be79..da2f5566 100644
+--- a/resources/profiles/Snapmaker/process/0.08 Standard @Snapmaker U1 (0.2 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.08 Standard @Snapmaker U1 (0.2 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of a 0.2 mm nozzle, it has a smaller layer height, and results in almost invisible layer lines and higher printing quality, but shorter printing time.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"enable_arc_fitting": "0",
+ 	"ooze_prevention": "1",
+diff --git a/resources/profiles/Snapmaker/process/0.10 High Quality @Snapmaker U1 (0.2 nozzle).json b/resources/profiles/Snapmaker/process/0.10 High Quality @Snapmaker U1 (0.2 nozzle).json
+index 5a213b70..cae852ae 100644
+--- a/resources/profiles/Snapmaker/process/0.10 High Quality @Snapmaker U1 (0.2 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.10 High Quality @Snapmaker U1 (0.2 nozzle).json	
+@@ -40,7 +40,8 @@
+ 	],
+ 	"sparse_infill_pattern": "gyroid",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"enable_arc_fitting": "0",
+ 	"ooze_prevention": "1",
+diff --git a/resources/profiles/Snapmaker/process/0.10 Standard @Snapmaker U1 (0.2 nozzle).json b/resources/profiles/Snapmaker/process/0.10 Standard @Snapmaker U1 (0.2 nozzle).json
+index 4bcad523..306b9790 100644
+--- a/resources/profiles/Snapmaker/process/0.10 Standard @Snapmaker U1 (0.2 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.10 Standard @Snapmaker U1 (0.2 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "It has a small layer height, and results in almost negligible layer lines and high printing quality. It is suitable for most general printing cases.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"enable_arc_fitting": "0",
+ 	"ooze_prevention": "1",
+diff --git a/resources/profiles/Snapmaker/process/0.12 Fine @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.12 Fine @Snapmaker U1 (0.4 nozzle).json
+index bbbaa6a1..1974229c 100644
+--- a/resources/profiles/Snapmaker/process/0.12 Fine @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.12 Fine @Snapmaker U1 (0.4 nozzle).json	
+@@ -8,7 +8,8 @@
+ 	"instantiation": "true",
+ 	"description": "Compared with the default profile of a 0.4 mm nozzle, it has a smaller layer height, and results in almost negligible layer lines and higher printing quality, but longer printing time.",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"slowdown_for_curled_perimeters": [
+diff --git a/resources/profiles/Snapmaker/process/0.12 High Quality @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.12 High Quality @Snapmaker U1 (0.4 nozzle).json
+index 6eefec9d..648eaafa 100644
+--- a/resources/profiles/Snapmaker/process/0.12 High Quality @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.12 High Quality @Snapmaker U1 (0.4 nozzle).json	
+@@ -89,7 +89,8 @@
+ 		"150"
+ 	],
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"prime_tower_width": "30",
+ 	"prime_volume": "27",
+diff --git a/resources/profiles/Snapmaker/process/0.12 Standard @Snapmaker U1 (0.2 nozzle).json b/resources/profiles/Snapmaker/process/0.12 Standard @Snapmaker U1 (0.2 nozzle).json
+index 3aff903e..eabcdf87 100644
+--- a/resources/profiles/Snapmaker/process/0.12 Standard @Snapmaker U1 (0.2 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.12 Standard @Snapmaker U1 (0.2 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of a 0.2 mm nozzle, it has a slightly bigger layer height, and results in almost negligible layer lines, and slightly shorter printing time.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"enable_arc_fitting": "0",
+ 	"ooze_prevention": "1",
+diff --git a/resources/profiles/Snapmaker/process/0.14 Standard @Snapmaker U1 (0.2 nozzle).json b/resources/profiles/Snapmaker/process/0.14 Standard @Snapmaker U1 (0.2 nozzle).json
+index bcab59ed..fce6a738 100644
+--- a/resources/profiles/Snapmaker/process/0.14 Standard @Snapmaker U1 (0.2 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.14 Standard @Snapmaker U1 (0.2 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of a 0.2 mm nozzle, it has a bigger layer height, and results in slightly visible layer lines, but shorter printing time.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.2 nozzle)"
++		"Snapmaker U1 (0.2 nozzle)",
++		"Snapmaker U1 MultiACE (0.2 nozzle)"
+ 	],
+ 	"enable_arc_fitting": "0",
+ 	"ooze_prevention": "1",
+diff --git a/resources/profiles/Snapmaker/process/0.16 High Quality @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.16 High Quality @Snapmaker U1 (0.4 nozzle).json
+index 64fa5326..458e9b5c 100644
+--- a/resources/profiles/Snapmaker/process/0.16 High Quality @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.16 High Quality @Snapmaker U1 (0.4 nozzle).json	
+@@ -89,7 +89,8 @@
+ 		"150"
+ 	],
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "30",
+diff --git a/resources/profiles/Snapmaker/process/0.16 Optimal @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.16 Optimal @Snapmaker U1 (0.4 nozzle).json
+index cd6425d8..f60aabc0 100644
+--- a/resources/profiles/Snapmaker/process/0.16 Optimal @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.16 Optimal @Snapmaker U1 (0.4 nozzle).json	
+@@ -8,7 +8,8 @@
+ 	"instantiation": "true",
+ 	"description": "Compared with the default profile of a 0.4 mm nozzle, it has a smaller layer height, and results in less apparent layer lines and higher printing quality, but longer printing time.",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "30",
+diff --git a/resources/profiles/Snapmaker/process/0.18 Standard @Snapmaker U1 (0.6 nozzle).json b/resources/profiles/Snapmaker/process/0.18 Standard @Snapmaker U1 (0.6 nozzle).json
+index 8f82c85f..b9984361 100644
+--- a/resources/profiles/Snapmaker/process/0.18 Standard @Snapmaker U1 (0.6 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.18 Standard @Snapmaker U1 (0.6 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of a 0.6 mm nozzle, it has a smaller layer height, and results in less apparent layer lines and higher printing quality, but longer printing time.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filter_out_gap_fill": "1",
+ 	"gap_fill_target": "topbottom",
+diff --git a/resources/profiles/Snapmaker/process/0.20 Quality @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.20 Quality @Snapmaker U1 (0.4 nozzle).json
+index 087ecfce..ec604865 100644
+--- a/resources/profiles/Snapmaker/process/0.20 Quality @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.20 Quality @Snapmaker U1 (0.4 nozzle).json	
+@@ -8,7 +8,8 @@
+ 	"instantiation": "true",
+ 	"description": "It has a general layer height, and results in general layer lines and printing quality. It is suitable for most general printing cases.",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "30",
+diff --git a/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4 nozzle).json
+index 6db6d028..6bb3a5ce 100644
+--- a/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4 nozzle).json	
+@@ -8,7 +8,8 @@
+ 	"instantiation": "true",
+ 	"description": "It has a general layer height, and results in general layer lines and printing quality. It is suitable for most general printing cases.",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "30",
+diff --git a/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4+0.6 nozzle).json b/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4+0.6 nozzle).json
+index b4e22777..e403e9e2 100644
+--- a/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4+0.6 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4+0.6 nozzle).json	
+@@ -7,7 +7,8 @@
+ 	"instantiation": "true",
+ 	"description": "Standard profile for the Snapmaker U1 mixed-nozzle configuration (T0/T1 = 0.4 mm, T2/T3 = 0.6 mm). Line widths are expressed as percentages of nozzle diameter so they scale correctly per tool. Use T0/T1 for detail work and outer walls; use T2/T3 for fast infill or large structural features.",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4+0.6 nozzle)"
++		"Snapmaker U1 (0.4+0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.4+0.6 nozzle)"
+ 	],
+ 	"line_width": "105%",
+ 	"outer_wall_line_width": "105%",
+diff --git a/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.6 nozzle).json b/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.6 nozzle).json
+index 205c9687..b6e33b3a 100644
+--- a/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.6 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.6 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Standard 0.2 mm layer height profile for the Snapmaker U1 with 0.6 mm nozzles. Balances print speed and surface quality for everyday prints.",
+ 	"layer_height": "0.20",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "30",
+diff --git a/resources/profiles/Snapmaker/process/0.20 Strength @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.20 Strength @Snapmaker U1 (0.4 nozzle).json
+index d9c7d9a6..a4fa3e46 100644
+--- a/resources/profiles/Snapmaker/process/0.20 Strength @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.20 Strength @Snapmaker U1 (0.4 nozzle).json	
+@@ -20,7 +20,8 @@
+ 	"sparse_infill_density": "25%",
+ 	"wall_loops": "6",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "30",
+diff --git a/resources/profiles/Snapmaker/process/0.20 Support @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.20 Support @Snapmaker U1 (0.4 nozzle).json
+index fe140100..83c6afdd 100644
+--- a/resources/profiles/Snapmaker/process/0.20 Support @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.20 Support @Snapmaker U1 (0.4 nozzle).json	
+@@ -8,7 +8,8 @@
+ 	"instantiation": "true",
+ 	"description": "It has a general layer height, and results in general layer lines and printing quality. It is suitable for most general printing cases.",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "40",
+diff --git a/resources/profiles/Snapmaker/process/0.20 Support W @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.20 Support W @Snapmaker U1 (0.4 nozzle).json
+index 691b72de..6374fc3c 100644
+--- a/resources/profiles/Snapmaker/process/0.20 Support W @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.20 Support W @Snapmaker U1 (0.4 nozzle).json	
+@@ -25,7 +25,8 @@
+ 	"support_interface_filament": "0",
+ 	"enable_prime_tower": "1",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "50",
+diff --git a/resources/profiles/Snapmaker/process/0.24 Draft @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.24 Draft @Snapmaker U1 (0.4 nozzle).json
+index f628b294..a4001867 100644
+--- a/resources/profiles/Snapmaker/process/0.24 Draft @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.24 Draft @Snapmaker U1 (0.4 nozzle).json	
+@@ -8,7 +8,8 @@
+ 	"instantiation": "true",
+ 	"description": "Compared with the default profile of a 0.4 mm nozzle, it has a bigger layer height, and results in more apparent layer lines and lower printing quality, but slightly shorter printing time.",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "30",
+diff --git a/resources/profiles/Snapmaker/process/0.24 Standard @Snapmaker U1 (0.6 nozzle).json b/resources/profiles/Snapmaker/process/0.24 Standard @Snapmaker U1 (0.6 nozzle).json
+index 6d654e92..4a593d5f 100644
+--- a/resources/profiles/Snapmaker/process/0.24 Standard @Snapmaker U1 (0.6 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.24 Standard @Snapmaker U1 (0.6 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of a 0.6 mm nozzle, it has a smaller layer height, and results in less apparent layer lines and slight higher printing quality, but longer printing time.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filter_out_gap_fill": "1",
+ 	"gap_fill_target": "topbottom",
+diff --git a/resources/profiles/Snapmaker/process/0.24 Standard @Snapmaker U1 (0.8 nozzle).json b/resources/profiles/Snapmaker/process/0.24 Standard @Snapmaker U1 (0.8 nozzle).json
+index 0b4018dc..94a2efaf 100644
+--- a/resources/profiles/Snapmaker/process/0.24 Standard @Snapmaker U1 (0.8 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.24 Standard @Snapmaker U1 (0.8 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of a 0.6 mm nozzle, it has a smaller layer height, and results in less apparent layer lines and slight higher printing quality, but longer printing time.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filter_out_gap_fill": "1",
+ 	"gap_fill_target": "topbottom",
+diff --git a/resources/profiles/Snapmaker/process/0.25 Benchy @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.25 Benchy @Snapmaker U1 (0.4 nozzle).json
+index 03fba2f1..b8a67f81 100644
+--- a/resources/profiles/Snapmaker/process/0.25 Benchy @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.25 Benchy @Snapmaker U1 (0.4 nozzle).json	
+@@ -7,7 +7,8 @@
+ 	"setting_id": "deA4Xg6QxFTKOYZy",
+ 	"instantiation": "true",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"elefant_foot_compensation": "0.15",
+ 	"top_shell_layers": "3",
+diff --git a/resources/profiles/Snapmaker/process/0.28 Extra Draft @Snapmaker U1 (0.4 nozzle).json b/resources/profiles/Snapmaker/process/0.28 Extra Draft @Snapmaker U1 (0.4 nozzle).json
+index a963be55..d2dc7f4f 100644
+--- a/resources/profiles/Snapmaker/process/0.28 Extra Draft @Snapmaker U1 (0.4 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.28 Extra Draft @Snapmaker U1 (0.4 nozzle).json	
+@@ -8,7 +8,8 @@
+ 	"instantiation": "true",
+ 	"description": "Compared with the default profile of a 0.4 mm nozzle, it has a bigger layer height, and results in more apparent layer lines and lower printing quality, but shorter printing time.",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.4 nozzle)"
++		"Snapmaker U1 (0.4 nozzle)",
++		"Snapmaker U1 MultiACE (0.4 nozzle)"
+ 	],
+ 	"prime_tower_width": "30",
+ 	"prime_volume": "63",
+diff --git a/resources/profiles/Snapmaker/process/0.30 Draft @Snapmaker U1 (0.6 nozzle).json b/resources/profiles/Snapmaker/process/0.30 Draft @Snapmaker U1 (0.6 nozzle).json
+index b664e2b4..a4ccefb4 100644
+--- a/resources/profiles/Snapmaker/process/0.30 Draft @Snapmaker U1 (0.6 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.30 Draft @Snapmaker U1 (0.6 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Fast draft profile for the Snapmaker U1 with 0.6 mm nozzles. 0.3 mm layer height for quick prototypes and functional parts.",
+ 	"layer_height": "0.30",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "30",
+diff --git a/resources/profiles/Snapmaker/process/0.30 Standard @Snapmaker U1 (0.6 nozzle).json b/resources/profiles/Snapmaker/process/0.30 Standard @Snapmaker U1 (0.6 nozzle).json
+index f7c8c5b8..97d35c12 100644
+--- a/resources/profiles/Snapmaker/process/0.30 Standard @Snapmaker U1 (0.6 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.30 Standard @Snapmaker U1 (0.6 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "It has a big layer height, and results in apparent layer lines and ordinary printing quality and printing time.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filter_out_gap_fill": "1",
+ 	"gap_fill_target": "topbottom",
+diff --git a/resources/profiles/Snapmaker/process/0.30 Strength @Snapmaker U1 (0.6 nozzle).json b/resources/profiles/Snapmaker/process/0.30 Strength @Snapmaker U1 (0.6 nozzle).json
+index 6e2f1942..e2d8a8b2 100644
+--- a/resources/profiles/Snapmaker/process/0.30 Strength @Snapmaker U1 (0.6 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.30 Strength @Snapmaker U1 (0.6 nozzle).json	
+@@ -11,7 +11,8 @@
+ 	"sparse_infill_density": "25%",
+ 	"wall_loops": "4",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filter_out_gap_fill": "1",
+ 	"gap_fill_target": "topbottom",
+diff --git a/resources/profiles/Snapmaker/process/0.32 Standard @Snapmaker U1 (0.8 nozzle).json b/resources/profiles/Snapmaker/process/0.32 Standard @Snapmaker U1 (0.8 nozzle).json
+index acfa080b..0d8fc058 100644
+--- a/resources/profiles/Snapmaker/process/0.32 Standard @Snapmaker U1 (0.8 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.32 Standard @Snapmaker U1 (0.8 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of a 0.8 mm nozzle, it has a slightly smaller layer height, and results in slightly less but still apparent layer lines and slightly higher printing quality, but longer printing time in some printing cases.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filter_out_gap_fill": "1",
+ 	"gap_fill_target": "topbottom",
+diff --git a/resources/profiles/Snapmaker/process/0.36 Standard @Snapmaker U1 (0.6 nozzle).json b/resources/profiles/Snapmaker/process/0.36 Standard @Snapmaker U1 (0.6 nozzle).json
+index e8b6f593..06c36e7b 100644
+--- a/resources/profiles/Snapmaker/process/0.36 Standard @Snapmaker U1 (0.6 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.36 Standard @Snapmaker U1 (0.6 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of a 0.6 mm nozzle, it has a bigger layer height, and results in more apparent layer lines and lower printing quality, but shorter printing time in some printing cases.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filter_out_gap_fill": "1",
+ 	"gap_fill_target": "topbottom",
+diff --git a/resources/profiles/Snapmaker/process/0.40 Extra Draft @Snapmaker U1 (0.6 nozzle).json b/resources/profiles/Snapmaker/process/0.40 Extra Draft @Snapmaker U1 (0.6 nozzle).json
+index 4adde29f..362447bd 100644
+--- a/resources/profiles/Snapmaker/process/0.40 Extra Draft @Snapmaker U1 (0.6 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.40 Extra Draft @Snapmaker U1 (0.6 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Maximum-speed profile for the Snapmaker U1 with 0.6 mm nozzles. 0.4 mm layer height for rapid prototyping where surface finish is not critical.",
+ 	"layer_height": "0.40",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"ooze_prevention": "1",
+ 	"prime_tower_width": "30",
+diff --git a/resources/profiles/Snapmaker/process/0.40 Standard @Snapmaker U1 (0.8 nozzle).json b/resources/profiles/Snapmaker/process/0.40 Standard @Snapmaker U1 (0.8 nozzle).json
+index 685c2395..8c734650 100644
+--- a/resources/profiles/Snapmaker/process/0.40 Standard @Snapmaker U1 (0.8 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.40 Standard @Snapmaker U1 (0.8 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "It has a very big layer height, and results in very apparent layer lines, low printing quality and general printing time.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filter_out_gap_fill": "1",
+ 	"gap_fill_target": "topbottom",
+diff --git a/resources/profiles/Snapmaker/process/0.42 Standard @Snapmaker U1 (0.6 nozzle).json b/resources/profiles/Snapmaker/process/0.42 Standard @Snapmaker U1 (0.6 nozzle).json
+index 2617a330..5a3b4dbf 100644
+--- a/resources/profiles/Snapmaker/process/0.42 Standard @Snapmaker U1 (0.6 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.42 Standard @Snapmaker U1 (0.6 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of a 0.6 mm nozzle, it has a bigger layer height, and results in much more apparent layer lines and much lower printing quality, but shorter printing time in some printing cases.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.6 nozzle)"
++		"Snapmaker U1 (0.6 nozzle)",
++		"Snapmaker U1 MultiACE (0.6 nozzle)"
+ 	],
+ 	"filter_out_gap_fill": "1",
+ 	"gap_fill_target": "topbottom",
+diff --git a/resources/profiles/Snapmaker/process/0.48 Standard @Snapmaker U1 (0.8 nozzle).json b/resources/profiles/Snapmaker/process/0.48 Standard @Snapmaker U1 (0.8 nozzle).json
+index 2447cad6..3f87acac 100644
+--- a/resources/profiles/Snapmaker/process/0.48 Standard @Snapmaker U1 (0.8 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.48 Standard @Snapmaker U1 (0.8 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of a 0.8 mm nozzle, it has a bigger layer height, and results in very apparent layer lines and much lower printing quality, but shorter printing time in some printing cases.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filter_out_gap_fill": "1",
+ 	"gap_fill_target": "topbottom",
+diff --git a/resources/profiles/Snapmaker/process/0.56 Standard @Snapmaker U1 (0.8 nozzle).json b/resources/profiles/Snapmaker/process/0.56 Standard @Snapmaker U1 (0.8 nozzle).json
+index aea4a4b7..6a876cc0 100644
+--- a/resources/profiles/Snapmaker/process/0.56 Standard @Snapmaker U1 (0.8 nozzle).json	
++++ b/resources/profiles/Snapmaker/process/0.56 Standard @Snapmaker U1 (0.8 nozzle).json	
+@@ -9,7 +9,8 @@
+ 	"description": "Compared with the default profile of a 0.8 mm nozzle, it has a much bigger layer height, and results in extremely apparent layer lines and much lower printing quality, but much shorter printing time in some printing cases.",
+ 	"elefant_foot_compensation": "0.15",
+ 	"compatible_printers": [
+-		"Snapmaker U1 (0.8 nozzle)"
++		"Snapmaker U1 (0.8 nozzle)",
++		"Snapmaker U1 MultiACE (0.8 nozzle)"
+ 	],
+ 	"filter_out_gap_fill": "1",
+ 	"gap_fill_target": "topbottom",
+diff --git a/src/libslic3r/AppConfig.cpp b/src/libslic3r/AppConfig.cpp
+index 8fcddae1..ebc5c2f0 100644
+--- a/src/libslic3r/AppConfig.cpp
++++ b/src/libslic3r/AppConfig.cpp
+@@ -58,7 +58,7 @@ using namespace nlohmann;
+ 
+ namespace Slic3r {
+ 
+-static const std::string VERSION_CHECK_URL = "https://check-version.orcaslicer.com/latest";
++static const std::string VERSION_CHECK_URL = "https://api.github.com/repos/fustvmax-png/multiace-u1-slicer/releases/latest"; // MultiACE fork: our releases only, never stock OrcaSlicer
+ static const std::string PROFILE_UPDATE_URL = "https://check-version.orcaslicer.com/profile";
+ 
+ constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
+diff --git a/src/libslic3r/PresetBundle.cpp b/src/libslic3r/PresetBundle.cpp
+index 3c06ad11..6bdd7e62 100644
+--- a/src/libslic3r/PresetBundle.cpp
++++ b/src/libslic3r/PresetBundle.cpp
+@@ -4247,7 +4247,60 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
+     const Preset *initial_printer = printers.find_preset(initial_printer_profile_name);
+     // If executed due to a Config Wizard update, preferred_printer contains the first newly installed printer, otherwise nullptr.
+     const Preset *preferred_printer = printers.find_system_preset_by_model_and_variant(preferred_selection.printer_model_id, preferred_selection.printer_variant);
+-    printers.select_preset_by_name(preferred_printer ? preferred_printer->name : initial_printer_profile_name, true);
++    // MultiACE U1 Slicer fork: the Snapmaker U1 MultiACE machine profile
++    // (printer_agent=multiace_u1) is selected automatically at launch.
++    // A stock/user Snapmaker U1 selection is mapped to the MultiACE
++    // variant with the same nozzle; the connection settings of the
++    // previous profile (print_host etc.) are carried over below so the
++    // printer address is never lost. Other printers are left untouched.
++    std::string selected_printer_name = preferred_printer ? preferred_printer->name : initial_printer_profile_name;
++    const Preset *source_printer = preferred_printer ? preferred_printer : initial_printer;
++    // Preset configs are sparse and typed: opt_string() dereferences
++    // nullptr for a missing key AND for a key holding another option
++    // type (e.g. host_type is a ConfigOptionEnum, not a string), so
++    // every string read below must go through this safe accessor.
++    auto safe_opt_string = [](const DynamicConfig &cfg, const char *key) -> std::string {
++        const ConfigOptionString *opt = cfg.opt<ConfigOptionString>(key);
++        return opt ? opt->value : std::string();
++    };
++    {
++        const std::string model = source_printer ? safe_opt_string(source_printer->config, "printer_model") : std::string();
++        const bool is_u1 = model == "Snapmaker U1" ||
++                           selected_printer_name.find("Snapmaker U1") != std::string::npos;
++        const bool already_multiace = selected_printer_name.find("MultiACE") != std::string::npos;
++        if ((is_u1 && !already_multiace) || selected_printer_name.empty()) {
++            std::string variant = source_printer ? safe_opt_string(source_printer->config, "printer_variant") : std::string();
++            if (variant.empty())
++                variant = "0.4";
++            const std::string multiace_name = "Snapmaker U1 MultiACE (" + variant + " nozzle)";
++            if (const Preset *multiace = printers.find_preset(multiace_name); multiace && multiace->is_visible) {
++                BOOST_LOG_TRIVIAL(info) << "MultiACE: auto-selecting " << multiace_name
++                                        << " instead of " << selected_printer_name;
++                selected_printer_name = multiace_name;
++            }
++        }
++    }
++    printers.select_preset_by_name(selected_printer_name, true);
++    // Carry the connection settings over from the previous U1 profile.
++    if (source_printer && source_printer->name != selected_printer_name) {
++        Preset &edited = printers.get_edited_preset();
++        // Clone each option with its real type: host_type is an enum,
++        // the others are strings. Never read/write them as strings.
++        for (const char *key : {"print_host", "print_host_webui", "printhost_apikey", "host_type"}) {
++            const ConfigOption *source_opt = source_printer->config.option(key);
++            if (source_opt == nullptr)
++                continue;
++            if (const ConfigOptionString *str = dynamic_cast<const ConfigOptionString *>(source_opt);
++                str != nullptr && str->value.empty())
++                continue;
++            const ConfigOption *edited_opt = edited.config.option(key);
++            if (edited_opt == nullptr || !(*edited_opt == *source_opt))
++                edited.config.set_key_value(key, source_opt->clone());
++        }
++        // The fork talks to the printer through the native MultiACE agent.
++        if (selected_printer_name.find("MultiACE") != std::string::npos)
++            edited.config.set_key_value("printer_agent", new ConfigOptionString("multiace_u1"));
++    }
+     Preset &selected_printer = printers.get_edited_preset();
+     if (selected_printer.printer_technology() == ptFFF) {
+         BedType bed_type = selected_printer.get_default_bed_type(this);
+diff --git a/src/slic3r/CMakeLists.txt b/src/slic3r/CMakeLists.txt
+index 9194682b..3ccec636 100644
+--- a/src/slic3r/CMakeLists.txt
++++ b/src/slic3r/CMakeLists.txt
+@@ -701,6 +701,8 @@ set(SLIC3R_GUI_SOURCES
+     plugin/host/PluginResourceTextures.hpp
+     plugin/CloudPluginService.cpp
+     plugin/CloudPluginService.hpp
++    plugin/BundledMultiAcePlugins.cpp
++    plugin/BundledMultiAcePlugins.hpp
+     plugin/PluginFsUtils.cpp
+     plugin/PluginFsUtils.hpp
+     plugin/PluginJsonPy.hpp
+diff --git a/src/slic3r/GUI/AboutDialog.cpp b/src/slic3r/GUI/AboutDialog.cpp
+index c40b5936..79993c67 100644
+--- a/src/slic3r/GUI/AboutDialog.cpp
++++ b/src/slic3r/GUI/AboutDialog.cpp
+@@ -250,7 +250,8 @@ AboutDialog::AboutDialog()
+ 	bool is_dark = wxGetApp().app_config->get("dark_color_mode") == "1";
+ 
+     // logo
+-    m_logo_bitmap = ScalableBitmap(this, is_dark ? "OrcaSlicer_about_dark" : "OrcaSlicer_about", 125);
++    m_logo_bitmap = ScalableBitmap(this, "OrcaSlicer_192px.png", 110); // MultiACE fork logo
++    (void)is_dark;
+     m_logo = new wxStaticBitmap(this, wxID_ANY, m_logo_bitmap.bmp(), wxDefaultPosition,wxDefaultSize, 0);
+     m_logo->SetSizer(vesizer);
+ 
+diff --git a/src/slic3r/GUI/CAD/DesignPanel.cpp b/src/slic3r/GUI/CAD/DesignPanel.cpp
+index 566749bf..5319f1cb 100644
+--- a/src/slic3r/GUI/CAD/DesignPanel.cpp
++++ b/src/slic3r/GUI/CAD/DesignPanel.cpp
+@@ -6759,11 +6759,11 @@ void DesignPanel::show_offer_menu(const wxPoint& screen_pos)
+     // means these strings are translated by OUR catalogue or not at all, which is consistent
+     // either way.
+     auto tr = [](const char* s) {
+-        return wxGetTranslation(wxString::FromUTF8(s), SLIC3R_APP_KEY);
++        return wxGetTranslation(wxString::FromUTF8(s), "OrcaSlicer"); // fork: upstream catalog domain
+     };
+     // Row and family names share words with other menus ("Modify", "Line"), hence the context.
+     auto tr_design = [](const char* s) {
+-        return wxGetTranslation(wxString::FromUTF8(s), SLIC3R_APP_KEY, "Design");
++        return wxGetTranslation(wxString::FromUTF8(s), "OrcaSlicer", "Design"); // fork: upstream catalog domain
+     };
+     auto label = [&](const OfferVerb& v) {
+         wxString s = I18N::translate(v.name, "Design");
+@@ -7029,7 +7029,7 @@ void DesignPanel::show_offer_menu(const wxPoint& screen_pos)
+         const int i = e.GetMenuId() - base;
+         if (i < 0 || i >= int(bound.size()) || bound[i] == nullptr || bound[i]->hint == nullptr)
+             return;
+-        set_status(StatusKind::Info, wxGetTranslation(wxString::FromUTF8(bound[i]->hint), SLIC3R_APP_KEY));
++        set_status(StatusKind::Info, wxGetTranslation(wxString::FromUTF8(bound[i]->hint), "OrcaSlicer")); // fork: upstream catalog domain
+         m_status->Update();   // the popup owns the loop; without this the line repaints late
+     }, base, base + 499);   // 499: the mate section starts at base + 500 (see mate_base)
+     menu.Bind(wxEVT_MENU, [this, &bound](wxCommandEvent& e) {
+diff --git a/src/slic3r/GUI/DeviceManager.cpp b/src/slic3r/GUI/DeviceManager.cpp
+index 9fe22c8c..77396ff5 100644
+--- a/src/slic3r/GUI/DeviceManager.cpp
++++ b/src/slic3r/GUI/DeviceManager.cpp
+@@ -2697,7 +2697,8 @@ void MachineObject::update_print_progress(const json& value)
+ static bool connects_through_moonraker_agent(const std::string& agent_id)
+ {
+     return agent_id == MOONRAKER_PRINTER_AGENT_ID || agent_id == QIDI_PRINTER_AGENT_ID ||
+-           agent_id == SNAPMAKER_PRINTER_AGENT_ID || agent_id == CREALITYPRINT_PRINTER_AGENT_ID;
++           agent_id == SNAPMAKER_PRINTER_AGENT_ID || agent_id == "multiace_u1" ||
++           agent_id == CREALITYPRINT_PRINTER_AGENT_ID;
+ }
+ 
+ int MachineObject::connect()
+diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
+index b2dad99a..c4390e14 100644
+--- a/src/slic3r/GUI/GUI_App.cpp
++++ b/src/slic3r/GUI/GUI_App.cpp
+@@ -191,6 +191,7 @@
+ #include "libslic3r/Thread.hpp"
+ #include "libslic3r/miniz_extension.hpp"
+ #include "slic3r/plugin/PluginManager.hpp"
++#include "slic3r/plugin/BundledMultiAcePlugins.hpp"
+ #include "slic3r/plugin/host/PluginHostUi.hpp"
+ #include "slic3r/plugin/PythonInterpreter.hpp"
+ 
+@@ -496,8 +497,14 @@ public:
+         m_progress_h = FromDIP(6);
+         bool dark_mode = m_fg_color != wxColour("#6B6A6A");
+         wxSize sz  = m_window->GetClientSize();
+-        BitmapCache bmp_cache;
+-        m_logo_bmp = *bmp_cache.load_svg(dark_mode ? "splash_logo_dark" : "splash_logo", sz.GetWidth(), sz.GetHeight());
++        // MultiACE U1 Slicer fork: our own logo (PNG), not the upstream SVG.
++        wxImage logo_img;
++        if (logo_img.LoadFile(Slic3r::var("OrcaSlicer_192px.png"), wxBITMAP_TYPE_PNG) && logo_img.IsOk()) {
++            int side = std::min(sz.GetWidth(), sz.GetHeight()) * 45 / 100;
++            if (side > 0)
++                m_logo_bmp = wxBitmap(logo_img.Scale(side, side, wxIMAGE_QUALITY_HIGH));
++        }
++        (void)dark_mode;
+ 
+         m_window->Bind(wxEVT_PAINT, &SplashScreen::OnPaint, this);
+         m_window->Refresh();
+@@ -512,7 +519,8 @@ public:
+         dc.SetBackground(wxBrush(m_bg_color));
+         dc.Clear();
+         if (m_logo_bmp.IsOk())
+-            dc.DrawBitmap(m_logo_bmp, 0, 0, true);
++            dc.DrawBitmap(m_logo_bmp, (c_sz.GetWidth() - m_logo_bmp.GetWidth()) / 2,
++                          c_sz.GetHeight() * 18 / 100, true);
+ 
+         wxRect rc = wxRect(0, 0, c_sz.GetWidth(), 0);
+         dc.SetTextForeground(m_fg_color);
+@@ -3518,7 +3526,9 @@ bool GUI_App::on_init_inner()
+                 bool skip_this_version = false;
+                 if (!skip_version_str.empty()) {
+                     BOOST_LOG_TRIVIAL(info) << "new version = " << version_info.version_str << ", skip version = " << skip_version_str;
+-                    if (version_info.version_str <= skip_version_str) {
++                    auto new_ver = Semver::parse(version_info.version_str);
++                    auto skip_ver = Semver::parse(skip_version_str);
++                    if (new_ver && skip_ver ? (*new_ver <= *skip_ver) : (version_info.version_str <= skip_version_str)) {
+                         skip_this_version = true;
+                     } else {
+                         app_config->set("skip_version", "");
+@@ -3537,11 +3547,8 @@ bool GUI_App::on_init_inner()
+                     switch (dialog.ShowModal())
+                     {
+                     case wxID_YES:
+-                        // Store builds get updates from the Microsoft Store, not the GitHub release page.
+-                        if (is_running_in_msix())
+-                            open_ms_store_product_page();
+-                        else
+-                            wxLaunchDefaultBrowser(version_info.url);
++                        // MultiACE fork: always our GitHub release page.
++                        wxLaunchDefaultBrowser(version_info.url);
+                         break;
+                     case wxID_NO:
+                         break;
+@@ -3652,6 +3659,10 @@ bool GUI_App::on_init_inner()
+         plugin_mgr.set_cloud_user(preset_folder);
+     }
+ 
++    // MultiACE fork: seed the bundled MultiACE plugins (enabled by
++    // default, one copy only) before discovery scans orca_plugins.
++    seed_bundled_multiace_plugins();
++
+     plugin_mgr.discover_plugins(false, true);
+ 
+     init_plugin_gui_wiring();
+@@ -6381,392 +6392,72 @@ void GUI_App::check_new_version(bool show_tips, int by_user)
+     }).perform();
+ }
+ 
+-//parse the string, if it doesn't contain a valid version string, return invalid version.
+-Semver get_version(const std::string& str, const std::regex& regexp) {
+-    std::smatch match;
+-    if (std::regex_match(str, match, regexp)) {
+-        std::string version_cleaned = match[0];
+-        const boost::optional<Semver> version = Semver::parse(version_cleaned);
+-        if (version.has_value()) {
+-            return *version;
+-        }
+-    }
+-    return Semver::invalid();
+-}
+-
+-namespace
+-{
+-
+-struct UpdaterQuery
+-{
+-    std::string iid;
+-    std::string version;
+-    std::string os;
+-    std::string arch;
+-    std::string os_info;
+-};
+-
+-std::string detect_updater_os_info()
+-{
+-    wxString description = wxPlatformInfo::Get().GetOperatingSystemDescription();
+-#if defined(__LINUX__) || defined(__linux__)
+-    wxLinuxDistributionInfo distro = wxGetLinuxDistributionInfo();
+-    if (!distro.Id.empty()) {
+-        wxString normalized = distro.Id;
+-        if (!distro.Release.empty())
+-            normalized << " " << distro.Release;
+-        normalized.Trim(true);
+-        normalized.Trim(false);
+-        if (!normalized.empty())
+-            description = normalized;
+-    }
+-#endif
+-    if (description.empty())
+-        description = wxGetOsDescription();
+-
+-    //Orca: workaround: wxGetOsVersion can't recognize Windows 11
+-    // For Windows, use actual version numbers to properly detect Windows 11
+-    // Windows 11 starts at build 22000
+-#if defined(_WIN32)
+-    int major = 0, minor = 0, micro = 0;
+-    wxGetOsVersion(&major, &minor, &micro);
+-    if (micro >= 22000) {
+-        // replace Windows 10 with Windows 11
+-        description.Replace("Windows 10", "Windows 11");
+-    }
+-#endif
+-    std::string os_info = description.ToStdString();
+-    boost::replace_all(os_info, "\r", " ");
+-    boost::replace_all(os_info, "\n", " ");
+-    boost::algorithm::trim(os_info);
+-    if (os_info.size() > 120)
+-        os_info.resize(120);
+-    boost::algorithm::to_lower(os_info);
+-    return os_info;
+-}
+-
+-std::string detect_updater_version()
+-{
+-    return SoftFever_VERSION;
+-}
+-
+-std::string detect_updater_iid(AppConfig* config)
+-{
+-    if (config == nullptr)
+-        return {};
+-    return instance_id::ensure(*config);
+-}
+-
+-std::string encode_uri_component(const std::string& value)
+-{
+-    static constexpr const char* hex = "0123456789ABCDEF";
+-    std::string out;
+-    out.reserve(value.size());
+-    for (unsigned char ch : value) {
+-        if ((ch >= 'A' && ch <= 'Z') ||
+-            (ch >= 'a' && ch <= 'z') ||
+-            (ch >= '0' && ch <= '9') ||
+-            ch == '-' || ch == '_' || ch == '.' || ch == '~' ||
+-            ch == '!' || ch == '*' || ch == '(' || ch == ')' || ch == '\'') {
+-            out.push_back(static_cast<char>(ch));
+-        } else {
+-            out.push_back('%');
+-            out.push_back(hex[(ch >> 4) & 0xF]);
+-            out.push_back(hex[ch & 0xF]);
+-        }
+-    }
+-    return out;
+-}
+-
+-std::string build_updater_query(const UpdaterQuery& query)
+-{
+-    std::vector<std::pair<std::string, std::string>> params;
+-
+-    auto add_param = [&params](const char* key, const std::string& value) {
+-        if (!value.empty())
+-            params.emplace_back(key, encode_uri_component(value));
+-    };
+-
+-    add_param("iid", query.iid);
+-    add_param("v", query.version);
+-    add_param("os", query.os);
+-    add_param("arch", query.arch);
+-    add_param("os_info", query.os_info);
+-
+-    std::sort(params.begin(), params.end(), [](const auto& lhs, const auto& rhs) {
+-        return lhs.first < rhs.first;
+-    });
+-
+-    if (params.empty())
+-        return {};
+-
+-    std::string encoded;
+-    for (size_t idx = 0; idx < params.size(); ++idx) {
+-        if (idx > 0)
+-            encoded.push_back('&');
+-        encoded += params[idx].first;
+-        encoded.push_back('=');
+-        encoded += params[idx].second;
+-    }
+-    return encoded;
+-}
+-
+-std::string base64url_encode(const unsigned char* data, std::size_t length)
+-{
+-    std::string encoded;
+-    encoded.resize(boost::beast::detail::base64::encoded_size(length));
+-    encoded.resize(boost::beast::detail::base64::encode(encoded.data(), data, length));
+-    std::replace(encoded.begin(), encoded.end(), '+', '-');
+-    std::replace(encoded.begin(), encoded.end(), '/', '_');
+-    while (!encoded.empty() && encoded.back() == '=')
+-        encoded.pop_back();
+-    return encoded;
+-}
+-
+-std::optional<std::vector<unsigned char>> load_signature_key()
+-{
+-#if ORCA_UPDATER_SIG_KEY_AVAILABLE
+-    std::string key = ORCA_UPDATER_SIG_KEY_B64;
+-    boost::algorithm::trim(key);
+-    if (key.empty())
+-        return std::nullopt;
+-
+-    key.erase(std::remove_if(key.begin(), key.end(), [](unsigned char ch) { return std::isspace(ch); }), key.end());
+-    std::replace(key.begin(), key.end(), '-', '+');
+-    std::replace(key.begin(), key.end(), '_', '/');
+-    while (key.size() % 4 != 0)
+-        key.push_back('=');
+-
+-    std::string decoded;
+-    decoded.resize(boost::beast::detail::base64::decoded_size(key.size()));
+-    auto decode_result = boost::beast::detail::base64::decode(decoded.data(), key.data(), key.size());
+-    if (!decode_result.second)
+-        return std::nullopt;
+-    decoded.resize(decode_result.first);
+-
+-    return std::vector<unsigned char>(decoded.begin(), decoded.end());
+-#else
+-    return std::nullopt;
+-#endif
+-}
+-
+-const std::optional<std::vector<unsigned char>>& get_signature_key()
+-{
+-    static std::optional<std::vector<unsigned char>> cached;
+-    static bool loaded = false;
+-    if (!loaded) {
+-        cached = load_signature_key();
+-        loaded = true;
+-    }
+-    return cached;
+-}
+-
+-std::string extract_path_from_url(const std::string& url)
+-{
+-    if (url.empty())
+-        return "/latest";
+-
+-    std::string path;
+-    const auto scheme_pos = url.find("://");
+-    if (scheme_pos != std::string::npos) {
+-        const auto path_pos = url.find('/', scheme_pos + 3);
+-        if (path_pos != std::string::npos)
+-            path = url.substr(path_pos);
+-        else
+-            path = "/";
+-    } else {
+-        path = url;
+-    }
+-
+-    const auto fragment_pos = path.find('#');
+-    if (fragment_pos != std::string::npos)
+-        path = path.substr(0, fragment_pos);
+-
+-    const auto query_pos = path.find('?');
+-    if (query_pos != std::string::npos)
+-        path = path.substr(0, query_pos);
+-
+-    if (path.empty())
+-        path = "/";
+-    return path;
+-}
+-
+-void maybe_attach_updater_signature(Http& http, const std::string& canonical_query, const std::string& request_url)
+-{
+-    if (canonical_query.empty())
+-        return;
+-
+-    const auto& key = get_signature_key();
+-    if (!key || key->empty())
+-        return;
+-
+-    const auto now   = std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::system_clock::now());
+-    const std::string timestamp = std::to_string(now.time_since_epoch().count());
+-    const std::string path      = extract_path_from_url(request_url);
+-
+-    std::string string_to_sign = "GET\n";
+-    string_to_sign += path;
+-    string_to_sign += "\n";
+-    string_to_sign += canonical_query;
+-    string_to_sign += "\n";
+-    string_to_sign += timestamp;
+-
+-    unsigned int digest_length = 0;
+-    unsigned char digest[EVP_MAX_MD_SIZE] = {};
+-    if (HMAC(EVP_sha256(), key->data(), static_cast<int>(key->size()),
+-             reinterpret_cast<const unsigned char*>(string_to_sign.data()),
+-             string_to_sign.size(), digest, &digest_length) == nullptr || digest_length == 0)
+-        return;
+-
+-    const std::string signature = base64url_encode(digest, digest_length);
+-    http.header("X-Orca-Ts", timestamp);
+-    http.header("X-Orca-Sig", "v1:" + signature);
+-}
+-
+-} // namespace
+-
+ void GUI_App::check_new_version_sf(bool show_tips, int by_user)
+ {
+-    AppConfig* app_config = wxGetApp().app_config;
+-    bool       check_stable_only = app_config->get_bool("check_stable_update_only");
+-    auto version_check_url = app_config->version_check_url();
+-
+-    UpdaterQuery query{
+-        detect_updater_iid(app_config),
+-        detect_updater_version(),
+-        platform_os_type(),
+-        platform_architecture(),
+-        detect_updater_os_info()
+-    };
+-
+-    const std::string query_string = build_updater_query(query);
+-    if (!query_string.empty()) {
+-        const bool has_query = version_check_url.find('?') != std::string::npos;
+-        if (!has_query)
+-            version_check_url.push_back('?');
+-        else if (!version_check_url.empty() && version_check_url.back() != '&' && version_check_url.back() != '?')
+-            version_check_url.push_back('&');
+-        version_check_url += query_string;
+-    }
+-
+-    auto http = Http::get(version_check_url);
+-    maybe_attach_updater_signature(http, query_string, version_check_url);
+-
+-    http.header("accept", "application/vnd.github.v3+json")
++    // MultiACE U1 Slicer fork: automatic update check against OUR GitHub
++    // releases only. Never offer a stock OrcaSlicer update (it would
++    // replace this fork and its MultiACE integration), never touch any
++    // multiACE setting, and stay silent on any network failure.
++    // Called at startup (by_user == 0) and from Help > Check for Updates.
++    (void)show_tips;
++    static const char* kLatestReleaseUrl =
++        "https://api.github.com/repos/fustvmax-png/multiace-u1-slicer/releases/latest";
++    static const char* kReleasePagePrefix =
++        "https://github.com/fustvmax-png/multiace-u1-slicer/releases/";
++
++    auto http = Http::get(kLatestReleaseUrl);
++    http.header("accept", "application/vnd.github+json")
++        .header("User-Agent", "MultiACE-U1-Slicer")
+         .timeout_connect(5)
+         .timeout_max(10)
+-        .on_error([&](std::string body, std::string error, unsigned http_status) {
+-          (void)body;
+-          BOOST_LOG_TRIVIAL(error) << format("Error getting: `%1%`: HTTP %2%, %3%", "check_new_version_sf", http_status,
+-                                             error);
++        .on_error([](std::string, std::string, unsigned) {
++            // Silent: offline / GitHub unreachable must never bother the user.
+         })
+-        .on_complete([this, by_user, check_stable_only](std::string body, unsigned http_status) {
+-          if (http_status != 200)
+-            return;
+-          try {
+-            boost::trim(body);
+-            if (body.empty()) {
+-                if (by_user != 0)
+-                    this->no_new_version();
++        .on_complete([this, by_user](std::string body, unsigned http_status) {
++            if (http_status != 200)
+                 return;
+-            }
++            try {
++                boost::property_tree::ptree root;
++                std::stringstream           json_stream(body);
++                boost::property_tree::read_json(json_stream, root);
+ 
+-            boost::property_tree::ptree root;
+-            std::stringstream           json_stream(body);
+-            boost::property_tree::read_json(json_stream, root);
+-
+-            std::regex matcher("[0-9]+\\.[0-9]+(\\.[0-9]+)*(-[A-Za-z0-9]+)?(\\+[A-Za-z0-9]+)?");
+-            Semver    current_version = get_version(SoftFever_VERSION, matcher);
+-            Semver    best_pre(0, 0, 0);
+-            Semver    best_release(0, 0, 0);
+-            bool      best_pre_valid = false;
+-            bool      best_release_valid = false;
+-            std::string best_pre_url;
+-            std::string best_release_url;
+-            std::string best_release_content;
+-            std::string best_pre_content;
+-
+-            auto consider_release = [&](const boost::property_tree::ptree& node) {
+-                auto tag_opt = node.get_optional<std::string>("tag_name");
+-                if (!tag_opt)
++                if (root.get_optional<bool>("draft").get_value_or(false) ||
++                    root.get_optional<bool>("prerelease").get_value_or(false))
+                     return;
+ 
+-                std::string tag = *tag_opt;
+-                if (!tag.empty() && tag.front() == 'v')
++                std::string tag = root.get_optional<std::string>("tag_name").get_value_or(std::string());
++                if (!tag.empty() && (tag.front() == 'v' || tag.front() == 'V'))
+                     tag.erase(0, 1);
++                const std::string html_url = root.get_optional<std::string>("html_url").get_value_or(std::string());
++                const std::string notes    = root.get_optional<std::string>("body").get_value_or(std::string());
+ 
+-                Semver tag_version = get_version(tag, matcher);
+-                if (!tag_version.valid())
++                // Only ever open our own release page.
++                if (html_url.rfind(kReleasePagePrefix, 0) != 0)
+                     return;
+ 
+-                const bool is_prerelease = node.get_optional<bool>("prerelease").get_value_or(false);
+-                const std::string html_url = node.get_optional<std::string>("html_url").get_value_or(std::string());
+-                const std::string body_copy = node.get_optional<std::string>("body").get_value_or(std::string());
++                auto current_version = Semver::parse(SoftFever_VERSION);
++                auto latest_version  = Semver::parse(tag);
++                if (!current_version || !latest_version)
++                    return;
+ 
+-                if (is_prerelease) {
+-                    if (!best_pre_valid || best_pre < tag_version) {
+-                        best_pre        = tag_version;
+-                        best_pre_url    = html_url;
+-                        best_pre_content = body_copy;
+-                        best_pre_valid  = true;
+-                    }
+-                } else {
+-                    if (!best_release_valid || best_release < tag_version) {
+-                        best_release         = tag_version;
+-                        best_release_url     = html_url;
+-                        best_release_content = body_copy;
+-                        best_release_valid   = true;
+-                    }
++                if (*latest_version <= *current_version) {
++                    if (by_user != 0)
++                        this->no_new_version();
++                    return;
+                 }
+-            };
+-
+-            if (root.get_optional<std::string>("tag_name")) {
+-                consider_release(root);
+-            } else {
+-                for (const auto& child : root)
+-                    consider_release(child.second);
+-            }
+ 
+-            if (!best_release_valid && !best_pre_valid) {
+-                if (by_user != 0)
+-                    this->no_new_version();
+-                return;
+-            }
+-
+-            if (best_pre_valid && best_release_valid && best_pre < best_release) {
+-                best_pre        = best_release;
+-                best_pre_url    = best_release_url;
+-                best_pre_content = best_release_content;
+-                best_pre_valid  = true;
+-            }
+-
+-            const bool        prefer_release = check_stable_only || !best_pre_valid;
+-            const Semver&     chosen_version = prefer_release ? best_release : best_pre;
+-            const bool        chosen_valid   = prefer_release ? best_release_valid : best_pre_valid;
+-
+-            if (!chosen_valid) {
+-                if (by_user != 0)
+-                    this->no_new_version();
+-                return;
+-            }
++                version_info.url           = html_url;
++                version_info.version_str   = latest_version->to_string_sf();
++                version_info.description   = notes;
++                version_info.force_upgrade = false;
+ 
+-            if (current_version.valid() && chosen_version <= current_version) {
+-                if (by_user != 0)
+-                    this->no_new_version();
+-                return;
++                wxCommandEvent* evt = new wxCommandEvent(EVT_SLIC3R_VERSION_ONLINE);
++                evt->SetInt(by_user);
++                GUI::wxGetApp().QueueEvent(evt);
++            } catch (...) {
++                // Silent on malformed payload.
+             }
+-
+-            version_info.url           = prefer_release ? best_release_url : best_pre_url;
+-            version_info.version_str   = prefer_release ? best_release.to_string_sf() : best_pre.to_string_sf();
+-            version_info.description   = prefer_release ? best_release_content : best_pre_content;
+-            version_info.force_upgrade = false;
+-
+-            wxCommandEvent* evt = new wxCommandEvent(EVT_SLIC3R_VERSION_ONLINE);
+-            evt->SetString((prefer_release ? best_release : best_pre).to_string());
+-            GUI::wxGetApp().QueueEvent(evt);
+-          } catch (...) {}
+         });
+-
+     http.perform();
+ }
+ 
+@@ -8606,7 +8297,8 @@ bool GUI_App::load_language(wxString language, bool initial)
+                     // There seems to be a support for that on Windows and OSX, while on Linuxes the code just returns wxLocale::GetSystemLanguage().
+                     // The last parameter gets added to the list of detected dictionaries. This is a workaround
+                     // for not having the English dictionary. Let's hope wxWidgets of various versions process this call the same way.
+-                    wxString best_language = wxTranslations::Get()->GetBestTranslation(SLIC3R_APP_KEY, wxLANGUAGE_ENGLISH);
++                    // Fork: catalog domain stays the upstream name (APP_KEY is our own config key).
++                    wxString best_language = wxTranslations::Get()->GetBestTranslation("OrcaSlicer", wxLANGUAGE_ENGLISH);
+                     if (!best_language.IsEmpty()) {
+                         m_language_info_best = wxLocale::FindLanguageInfo(best_language);
+                         BOOST_LOG_TRIVIAL(info) << boost::format("Best translation language detected (may be different from user locales): %1%") %
+@@ -8789,7 +8481,7 @@ bool GUI_App::load_language(wxString language, bool initial)
+     // to load possibly different dictionary, for example, load Czech dictionary for Slovak language.
+     wxTranslations::Get()->SetLanguage(language_dict);
+     wxTranslations::Get()->AddStdCatalog();
+-    m_wxLocale->AddCatalog(SLIC3R_APP_KEY);
++    m_wxLocale->AddCatalog("OrcaSlicer"); // fork: upstream catalog domain, see version.inc
+     m_active_language_code = requested_language_code;
+     m_imgui->set_language(into_u8(requested_language_code));
+ 
+diff --git a/src/slic3r/GUI/NativeCommands.cpp b/src/slic3r/GUI/NativeCommands.cpp
+index d396bda3..34eb1117 100644
+--- a/src/slic3r/GUI/NativeCommands.cpp
++++ b/src/slic3r/GUI/NativeCommands.cpp
+@@ -619,7 +619,7 @@ std::vector<NativeCommand> build_command_catalog()
+         wxGetApp().check_new_version_sf(true, 1);
+         return AppActionRunResult{AppActionRunResult::Level::Success};
+     });
+-    add_with_icon("help_about", L("About OrcaSlicer"), L("Help"), "OrcaSlicer_gradient_circle", [](const std::string&) {
++    add_with_icon("help_about", L("About OrcaSlicer"), L("Help"), "OrcaSlicer_192px.png", [](const std::string&) {
+         Slic3r::GUI::about();
+         return AppActionRunResult{AppActionRunResult::Level::Success};
+     });
+diff --git a/src/slic3r/GUI/Preferences.cpp b/src/slic3r/GUI/Preferences.cpp
+index 93ee4c6f..89ccba42 100644
+--- a/src/slic3r/GUI/Preferences.cpp
++++ b/src/slic3r/GUI/Preferences.cpp
+@@ -424,7 +424,7 @@ wxBoxSizer *PreferencesDialog::create_item_language_combobox(wxString title, wxS
+         wxLANGUAGE_ROMANIAN
+     };
+ 
+-    auto translations = wxTranslations::Get()->GetAvailableTranslations(SLIC3R_APP_KEY);
++    auto translations = wxTranslations::Get()->GetAvailableTranslations("OrcaSlicer"); // fork: upstream catalog domain
+     std::vector<const wxLanguageInfo *> language_infos;
+     language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
+     for (size_t i = 0; i < translations.GetCount(); ++i) {
+diff --git a/src/slic3r/GUI/ReleaseNote.cpp b/src/slic3r/GUI/ReleaseNote.cpp
+index 311bce65..664e4cbe 100644
+--- a/src/slic3r/GUI/ReleaseNote.cpp
++++ b/src/slic3r/GUI/ReleaseNote.cpp
+@@ -299,7 +299,7 @@ void UpdatePluginDialog::update_info(std::string json_path)
+ }
+ 
+ UpdateVersionDialog::UpdateVersionDialog(wxWindow *parent)
+-    : DPIDialog(parent, wxID_ANY, _L("New version of Orca Slicer"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX | wxRESIZE_BORDER)
++    : DPIDialog(parent, wxID_ANY, _L("New version of MultiACE U1 Slicer"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX | wxRESIZE_BORDER)
+ {
+     SetBackgroundColour(*wxWHITE);
+ 
+@@ -316,9 +316,8 @@ UpdateVersionDialog::UpdateVersionDialog(wxWindow *parent)
+     m_text_up_info = new Label(this, Label::Head_14, wxEmptyString, LB_AUTO_WRAP);
+     m_text_up_info->SetForegroundColour(wxColour(0x26, 0x2E, 0x30));
+ 
+-    // Store builds get updates from the Microsoft Store: wxID_YES opens the Store
+-    // product page there (see the EVT_SLIC3R_VERSION_ONLINE handler) instead of GitHub.
+-    auto github_link = new HyperLink(this, is_running_in_msix() ? _L("Check on Microsoft Store") : _L("Check on GitHub"), "", LB_AUTO_WRAP);
++    // MultiACE fork: wxID_YES opens our GitHub release page.
++    auto github_link = new HyperLink(this, _L("Check on GitHub"), "", LB_AUTO_WRAP);
+     github_link->Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent &e) {
+         EndModal(wxID_YES);
+     });
+@@ -368,7 +367,7 @@ UpdateVersionDialog::UpdateVersionDialog(wxWindow *parent)
+ 
+     auto sizer_button = new wxBoxSizer(wxHORIZONTAL);
+ 
+-    m_button_download = new Button(this, is_running_in_msix() ? _L("Open Microsoft Store") : _L("Download"));
++    m_button_download = new Button(this, _L("Download"));
+     m_button_download->SetStyle(ButtonStyle::Confirm, ButtonType::Choice);
+ 
+     m_button_download->Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent &e) {
+@@ -545,10 +544,7 @@ void UpdateVersionDialog::update_version_info(wxString release_note, wxString ve
+     // else {
+     //m_simplebook_release_note->SetMaxSize(wxSize(FromDIP(560), FromDIP(430)));
+     m_simplebook_release_note->SetSelection(1);
+-    if (is_running_in_msix())
+-        m_text_up_info->SetLabel(wxString::Format(_L("New version available: %s. Please update OrcaSlicer from the Microsoft Store."), version));
+-    else
+-        m_text_up_info->SetLabel(wxString::Format(_L("Click to download new version in default browser: %s"), version));
++    m_text_up_info->SetLabel(wxString::Format(_L("New MultiACE U1 Slicer version available: %s (you have %s). Click Download to open the release page."), version, wxString(SoftFever_VERSION)));
+     auto data_buf_in = release_note.utf8_str();
+     auto bg_color = StateColor::darkModeColorFor(wxColour("#FFFFFF")).GetAsString();
+     auto fg_color = StateColor::darkModeColorFor(wxColour("#262E30")).GetAsString();
+diff --git a/src/slic3r/GUI/TroubleshootDialog.cpp b/src/slic3r/GUI/TroubleshootDialog.cpp
+index 240fcde4..3b3cd82e 100644
+--- a/src/slic3r/GUI/TroubleshootDialog.cpp
++++ b/src/slic3r/GUI/TroubleshootDialog.cpp
+@@ -181,7 +181,8 @@ TroubleshootDialog::TroubleshootDialog()
+     // LEFT SIZER //////////////////////
+ 
+     // HEADER
+-    m_logo            = ScalableBitmap(this, is_dark ? "OrcaSlicer_horizontal_dark" : "OrcaSlicer_horizontal_light", 64);
++    m_logo            = ScalableBitmap(this, "OrcaSlicer_192px.png", 64); // MultiACE fork logo
++    (void)is_dark;
+     m_header_logo     = new wxStaticBitmap(this, wxID_ANY, m_logo.bmp());
+     auto logo_line    = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(2)));
+     logo_line->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#009687")));
+diff --git a/src/slic3r/Utils/NetworkAgentFactory.cpp b/src/slic3r/Utils/NetworkAgentFactory.cpp
+index 7f59dc75..6e5a1c27 100644
+--- a/src/slic3r/Utils/NetworkAgentFactory.cpp
++++ b/src/slic3r/Utils/NetworkAgentFactory.cpp
+@@ -185,6 +185,19 @@ void NetworkAgentFactory::register_all_agents()
+     register_agent<OrcaPrinterAgent>();
+     register_agent<QidiPrinterAgent>();
+     register_agent<SnapmakerPrinterAgent>();
++    // MultiACE U1: profiles saved by the old Sync plugin carry
++    // printer_agent="multiace_u1". Resolve that legacy id to the native
++    // Snapmaker agent, which reads IP/multiace (state + livedata) itself
++    // on the Prepare sync click. No Python agent, no profile rewrite.
++    NetworkAgentFactory::register_printer_agent(
++        "multiace_u1", "MultiACE U1",
++        [](std::shared_ptr<ICloudServiceAgent> cloud_agent,
++           const std::string& log_dir) -> std::shared_ptr<IPrinterAgent> {
++            auto agent = std::make_shared<SnapmakerPrinterAgent>(log_dir);
++            if (cloud_agent)
++                agent->set_cloud_agent(cloud_agent);
++            return agent;
++        });
+     register_agent<CrealityPrintAgent>();  // Must come BEFORE MoonrakerPrinterAgent —
+                                             // CrealityPrintAgent extends Moonraker behaviour
+                                             // for K-series boards with CFS support.
+diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
+index ba0043ab..95d0af4b 100644
+--- a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
++++ b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
+@@ -8,6 +8,10 @@
+ 
+ #include "nlohmann/json.hpp"
+ #include <boost/log/trivial.hpp>
++#include <algorithm>
++#include <cctype>
++#include <map>
++#include <set>
+ #include <vector>
+ #include <string>
+ #include "libslic3r/Preset.hpp"
+@@ -71,8 +75,909 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
+     return best_match_id;
+ }
+ 
++
++// ---------------------------------------------------------------------------
++// MultiACE filament sync (fork addition, read-only).
++//
++// Written from our own MultiACE U1 Sync plugin
++// (multiace_u1_sync_orca.py: fetch_state / mode_of / ace_lanes / sync_lanes),
++// which documents the real GET /multiace/api/state payload of the multiACE
++// service (decay71). No Snorca code is reused. The printer is only read:
++// this code never writes a multiACE setting.
++// ---------------------------------------------------------------------------
++
++using json = nlohmann::json;
++
++std::string json_string(const json& obj, const char* key)
++{
++    if (obj.is_object() && obj.contains(key) && obj[key].is_string())
++        return obj[key].get<std::string>();
++    return {};
++}
++
++bool json_int_or_none(const json& value, int& out)
++{
++    if (value.is_number()) {
++        out = static_cast<int>(value.get<double>());
++        return true;
++    }
++    if (value.is_string()) {
++        const std::string text = value.get<std::string>();
++        try {
++            size_t pos = 0;
++            const int parsed = std::stoi(text, &pos);
++            if (pos == text.size()) {
++                out = parsed;
++                return true;
++            }
++        } catch (...) {
++        }
++    }
++    return false;
++}
++
++// Python-like truthiness, matching the Sync plugin's field checks.
++bool json_truthy(const json& value)
++{
++    if (value.is_null())
++        return false;
++    if (value.is_boolean())
++        return value.get<bool>();
++    if (value.is_number())
++        return value.get<double>() != 0.0;
++    if (value.is_string())
++        return !value.get<std::string>().empty();
++    if (value.is_array() || value.is_object())
++        return !value.empty();
++    return false;
++}
++
++std::string trim_copy(const std::string& input)
++{
++    size_t begin = 0;
++    size_t end   = input.size();
++    while (begin < end && std::isspace(static_cast<unsigned char>(input[begin])))
++        ++begin;
++    while (end > begin && std::isspace(static_cast<unsigned char>(input[end - 1])))
++        --end;
++    return input.substr(begin, end - begin);
++}
++
++std::string lower_copy(std::string input)
++{
++    std::transform(input.begin(), input.end(), input.begin(),
++                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
++    return input;
++}
++
++// "#RRGGBB" (uppercase) from "#RRGGBB", "RRGGBB" or "RRGGBBAA", else "".
++std::string norm_colour(const json& value)
++{
++    if (!value.is_string())
++        return {};
++    std::string text = trim_copy(value.get<std::string>());
++    if (!text.empty() && text[0] == '#')
++        text = text.substr(1);
++    if (text.size() != 6 && text.size() != 8)
++        return {};
++    for (char c : text)
++        if (!std::isxdigit(static_cast<unsigned char>(c)))
++            return {};
++    std::string out = "#" + text.substr(0, 6);
++    std::transform(out.begin(), out.end(), out.begin(),
++                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
++    return out;
++}
++
++// "head", "multi", or the raw lowercased mode ("" when unknown).
++std::string multiace_mode_of(const json& state)
++{
++    if (!state.is_object())
++        return {};
++    std::vector<json> vals;
++    for (const char* key : {"mode", "routing_mode", "topology"})
++        vals.push_back(state.value(key, json{}));
++    if (state.contains("head_ctx") && state["head_ctx"].is_object())
++        vals.push_back(state["head_ctx"].value("mode", json{}));
++    for (const json& value : vals) {
++        if (!value.is_string())
++            continue;
++        const std::string text = lower_copy(trim_copy(value.get<std::string>()));
++        if (text.find("head") != std::string::npos || text.find("tete") != std::string::npos ||
++            text.find("t\xc3\xaate") != std::string::npos ||
++            text.find("dedicated") != std::string::npos || text.find("per_tool") != std::string::npos)
++            return "head";
++        if (text.find("multi") != std::string::npos || text == "single")
++            return "multi";
++    }
++    // Real Head installs may carry no mode string: a boolean flag or the
++    // wiring fields themselves (ace_heads / head_ace / head_feeder /
++    // wiring) only exist in Head mode. Without this, 1 ACE on one head
++    // synced only its 4 colours and dropped the 3 stock feeders.
++    std::vector<json> sources{state};
++    if (state.contains("head_ctx") && state["head_ctx"].is_object())
++        sources.push_back(state["head_ctx"]);
++    for (const json& src : sources) {
++        if (json_truthy(src.value("head_mode", json{})))
++            return "head";
++        for (const char* key : {"ace_heads", "ace_on_head", "head_ace", "head_feeder", "wiring"})
++            if (src.contains(key) && json_truthy(src[key]))
++                return "head";
++    }
++    return vals.empty() || !vals[0].is_string() ? std::string{} :
++                                                  lower_copy(trim_copy(vals[0].get<std::string>()));
++}
++
++// aces / slots / toolheads may be arrays or objects keyed by index.
++std::vector<json> json_rows(const json& value)
++{
++    std::vector<json> rows;
++    if (value.is_array()) {
++        for (const json& item : value)
++            rows.push_back(item);
++    } else if (value.is_object()) {
++        for (auto it = value.begin(); it != value.end(); ++it) {
++            json row = it.value();
++            if (row.is_object() && !row.contains("idx"))
++                row["idx"] = it.key();
++            rows.push_back(row);
++        }
++    }
++    return rows;
++}
++
++std::map<int, json> toolhead_rows(const json& state)
++{
++    std::map<int, json> out;
++    if (!state.is_object())
++        return out;
++    json raw;
++    for (const char* key : {"toolheads", "tool_heads", "heads"}) {
++        if (state.contains(key) && json_truthy(state[key])) {
++            raw = state[key];
++            break;
++        }
++    }
++    const std::vector<json> rows = json_rows(raw);
++    for (size_t i = 0; i < rows.size(); ++i) {
++        if (!rows[i].is_object())
++            continue;
++        int idx = static_cast<int>(i);
++        for (const char* key : {"idx", "index", "head"}) {
++            if (rows[i].contains(key) && json_int_or_none(rows[i][key], idx))
++                break;
++        }
++        if (0 <= idx && idx <= 3)
++            out[idx] = rows[i];
++    }
++    return out;
++}
++
++// Authoritative ACE heads from livedata head_ctx. Real multiACE shape
++// (decay71 _head_mode_context): head_ace ALWAYS carries all 4 heads,
++// feeder heads defaulting to head->head; only ace_heads says which
++// heads are really ACE-driven and feeders are the complement.
++// Trusting head_ace alone gave Head 1 ACE = 4 ACE + 0 feeder instead
++// of 7. A head wired to a disconnected ACE is dead: neither ACE nor
++// feeder (decay71 head_maps). Legacy: empty ace_heads -> ace_head.
++// Returns false when no ace_heads list is present at all.
++bool ace_heads_authoritative(const json& state, std::set<int>& allowed, std::set<int>& dead)
++{
++    allowed.clear();
++    dead.clear();
++    if (!state.is_object())
++        return false;
++    std::vector<json> sources{state};
++    if (state.contains("head_ctx") && state["head_ctx"].is_object())
++        sources.push_back(state["head_ctx"]);
++    for (const json& src : sources) {
++        if (!src.contains("ace_heads") || !src["ace_heads"].is_array())
++            continue;
++        for (const json& item : src["ace_heads"]) {
++            const json probe = item.is_object() ?
++                item.value("head", item.value("idx", json{})) : item;
++            int head = -1;
++            if (json_int_or_none(probe, head) && 0 <= head && head <= 3)
++                allowed.insert(head);
++        }
++        if (allowed.empty()) {
++            int legacy = -1;
++            if (src.contains("ace_head") && json_int_or_none(src["ace_head"], legacy) &&
++                0 <= legacy && legacy <= 3)
++                allowed.insert(legacy);
++        }
++        const json connected = src.value("connected_aces", json{});
++        if (connected.is_array()) {
++            std::set<int> conn;
++            for (const json& item : connected) {
++                const json probe = item.is_object() ? item.value("idx", json{}) : item;
++                int ace = -1;
++                if (json_int_or_none(probe, ace))
++                    conn.insert(ace);
++            }
++            const json raw = src.value("head_ace", json{});
++            for (int head : allowed) {
++                int ace = head;
++                if (raw.is_object() && raw.contains(std::to_string(head)))
++                    json_int_or_none(raw[std::to_string(head)], ace);
++                if (!conn.count(ace))
++                    dead.insert(head);
++            }
++        }
++        return true;
++    }
++    return false;
++}
++
++// head (0-3) -> ACE unit (0-3), from every documented source.
++std::map<int, int> head_ace_map(const json& state)
++{
++    std::map<int, int> out;
++    if (!state.is_object())
++        return out;
++    std::vector<json> sources{state};
++    if (state.contains("head_ctx") && state["head_ctx"].is_object())
++        sources.push_back(state["head_ctx"]);
++    for (const json& src : sources) {
++        if (!src.contains("head_ace"))
++            continue;
++        const json& raw = src["head_ace"];
++        std::vector<std::pair<json, json>> pairs;
++        if (raw.is_object()) {
++            for (auto it = raw.begin(); it != raw.end(); ++it)
++                pairs.emplace_back(json(it.key()), it.value());
++        } else if (raw.is_array()) {
++            for (size_t i = 0; i < raw.size() && i < 4; ++i)
++                pairs.emplace_back(json(static_cast<int>(i)), raw[i]);
++        }
++        for (auto& [key, value] : pairs) {
++            if (value.is_object()) {
++                for (const char* field : {"ace", "ace_index", "idx"}) {
++                    if (value.contains(field)) {
++                        value = value[field];
++                        break;
++                    }
++                }
++            }
++            int head = -1, ace = -1;
++            if (json_int_or_none(key, head) && json_int_or_none(value, ace) &&
++                0 <= head && head <= 3 && 0 <= ace && ace <= 3)
++                out[head] = ace;
++        }
++    }
++    for (const json& src : sources) {
++        // ace_on_head: ACE unit -> wired head (array or dict).
++        // (ace_heads is different: see below, it lists the ACE-driven
++        // heads themselves, per decay71 LOADOUT_API.)
++        for (const char* key : {"ace_on_head"}) {
++            if (!src.contains(key))
++                continue;
++            const json& raw = src[key];
++            std::vector<std::pair<json, json>> pairs;
++            if (raw.is_object()) {
++                for (auto it = raw.begin(); it != raw.end(); ++it)
++                    pairs.emplace_back(json(it.key()), it.value());
++            } else if (raw.is_array()) {
++                for (size_t i = 0; i < raw.size() && i < 4; ++i)
++                    pairs.emplace_back(json(static_cast<int>(i)), raw[i]);
++            }
++            for (auto& [ace_key, head_value] : pairs) {
++                if (head_value.is_object()) {
++                    for (const char* field : {"head", "toolhead", "idx"}) {
++                        if (head_value.contains(field)) {
++                            head_value = head_value[field];
++                            break;
++                        }
++                    }
++                }
++                int ace = -1, head = -1;
++                if (json_int_or_none(ace_key, ace) && json_int_or_none(head_value, head) &&
++                    0 <= ace && ace <= 3 && 0 <= head && head <= 3)
++                    out.emplace(head, ace);
++            }
++        }
++        // wiring: [{ace, head}, ...] objects.
++        for (const json& row : json_rows(src.value("wiring", json{}))) {
++            if (!row.is_object())
++                continue;
++            int ace = -1, head = -1;
++            const bool has_ace = (row.contains("ace") && json_int_or_none(row["ace"], ace)) ||
++                                 (row.contains("ace_index") && json_int_or_none(row["ace_index"], ace));
++            const bool has_head = (row.contains("head") && json_int_or_none(row["head"], head)) ||
++                                  (row.contains("toolhead") && json_int_or_none(row["toolhead"], head));
++            if (has_ace && has_head && 0 <= ace && ace <= 3 && 0 <= head && head <= 3)
++                out.emplace(head, ace);
++        }
++        // ace_heads (real livedata shape): list of the ACE-driven heads,
++        // e.g. [0, 2] for ACE units wired to T1 and T3. Pair them in
++        // order with the connected ACE units (connected_aces when the
++        // head_ctx carries it, else the aces list order). head_ace,
++        // when present, has already filled the map and wins (emplace).
++        if (src.contains("ace_heads") && src["ace_heads"].is_array()) {
++            std::vector<int> units;
++            const json connected = src.value("connected_aces", json{});
++            if (connected.is_array()) {
++                for (const json& item : connected) {
++                    int ace = -1;
++                    if (json_int_or_none(item, ace) && 0 <= ace && ace <= 3)
++                        units.push_back(ace);
++                }
++            }
++            if (units.empty()) {
++                for (const json& ace_row : json_rows(state.value("aces", json{}))) {
++                    int ace = -1;
++                    if (ace_row.is_object() && ace_row.contains("idx") &&
++                        json_int_or_none(ace_row["idx"], ace) && 0 <= ace && ace <= 3)
++                        units.push_back(ace);
++                }
++                std::sort(units.begin(), units.end());
++            }
++            size_t i = 0;
++            for (const json& item : src["ace_heads"]) {
++                int head = -1;
++                if (json_int_or_none(item, head) && 0 <= head && head <= 3) {
++                    const int ace = i < units.size() ? units[i] : static_cast<int>(i);
++                    if (0 <= ace && ace <= 3)
++                        out.emplace(head, ace);
++                    ++i;
++                }
++            }
++        }
++    }
++    for (const json& ace : json_rows(state.value("aces", json{}))) {
++        if (!ace.is_object())
++            continue;
++        int idx = -1, head = -1;
++        const bool has_idx  = ace.contains("idx") && json_int_or_none(ace["idx"], idx);
++        const bool has_head = (ace.contains("head") && json_int_or_none(ace["head"], head)) ||
++                              (ace.contains("toolhead") && json_int_or_none(ace["toolhead"], head));
++        if (has_idx && has_head && 0 <= idx && idx <= 3 && 0 <= head && head <= 3)
++            out.emplace(head, idx);
++    }
++    if (multiace_mode_of(state) == "head") {
++        for (const auto& [head, row] : toolhead_rows(state)) {
++            const json feeder_flag = row.value("feeder", json{});
++            const json manual_flag = row.value("manual", json{});
++            if (out.count(head) || (feeder_flag.is_boolean() && feeder_flag.get<bool>()) ||
++                (manual_flag.is_boolean() && manual_flag.get<bool>()))
++                continue;
++            int ace = -1;
++            if ((row.contains("ace") && json_int_or_none(row["ace"], ace)) ||
++                (row.contains("ace_index") && json_int_or_none(row["ace_index"], ace))) {
++                if (0 <= ace && ace <= 3)
++                    out[head] = ace;
++            }
++        }
++    }
++    if (multiace_mode_of(state) == "head") {
++        std::set<int> allowed, dead;
++        if (ace_heads_authoritative(state, allowed, dead)) {
++            // head_ace's feeder-head entries are identity defaults,
++            // not wiring: keep only real ACE heads, minus dead.
++            std::map<int, int> restricted;
++            for (const auto& [head, ace] : out)
++                if (allowed.count(head) && !dead.count(head))
++                    restricted[head] = ace;
++            for (int head : allowed) {
++                if (!dead.count(head) && !restricted.count(head)) {
++                    int ace = head;
++                    const json ctx = state.value("head_ctx", json{});
++                    const json raw = ctx.is_object() ? ctx.value("head_ace", json{}) : json{};
++                    if (raw.is_object() && raw.contains(std::to_string(head)))
++                        json_int_or_none(raw[std::to_string(head)], ace);
++                    restricted[head] = ace;
++                }
++            }
++            out = restricted;
++        }
++    }
++    return out;
++}
++
++// Heads fed by the stock feeder (Head mode only).
++std::set<int> feeder_heads(const json& state, const std::map<int, int>& head_ace)
++{
++    std::set<int> out;
++    if (!state.is_object() || multiace_mode_of(state) != "head")
++        return out;
++    for (const auto& [head, row] : toolhead_rows(state)) {
++        if (json_truthy(row.value("feeder", json{})) || json_truthy(row.value("manual", json{})))
++            out.insert(head);
++    }
++    std::vector<json> sources{state};
++    if (state.contains("head_ctx") && state["head_ctx"].is_object())
++        sources.push_back(state["head_ctx"]);
++    for (const json& src : sources) {
++        for (const char* key : {"head_feeder", "feeders", "feeder_heads"}) {
++            if (!src.contains(key))
++                continue;
++            const json& value = src[key];
++            if (value.is_object()) {
++                for (auto it = value.begin(); it != value.end(); ++it) {
++                    int head = -1;
++                    if (json_int_or_none(json(it.key()), head) && 0 <= head && head <= 3 &&
++                        json_truthy(it.value()))
++                        out.insert(head);
++                }
++            } else if (value.is_array()) {
++                const bool flags = value.size() == 4 &&
++                    std::all_of(value.begin(), value.end(), [](const json& x) {
++                        return x.is_boolean() || (x.is_number() && (x.get<double>() == 0.0 || x.get<double>() == 1.0));
++                    });
++                if (flags) {
++                    for (size_t i = 0; i < value.size(); ++i)
++                        if (json_truthy(value[i]))
++                            out.insert(static_cast<int>(i));
++                } else {
++                    for (const json& item : value) {
++                        int head = -1;
++                        const json probe = item.is_object() ?
++                            item.value("head", item.value("idx", json{})) : item;
++                        if (json_int_or_none(probe, head) && 0 <= head && head <= 3)
++                            out.insert(head);
++                    }
++                }
++            }
++        }
++        if (src.contains("manual_heads")) {
++            json manual = src["manual_heads"];
++            if (manual.is_object()) {
++                json as_array = json::array();
++                for (int i = 0; i < 4; ++i)
++                    as_array.push_back(manual.value(std::to_string(i), json{}));
++                manual = as_array;
++            }
++            if (manual.is_array()) {
++                for (size_t i = 0; i < manual.size() && i < 4; ++i) {
++                    if (!manual[i].is_object())
++                        continue;
++                    int head = static_cast<int>(i);
++                    if (manual[i].contains("head"))
++                        json_int_or_none(manual[i]["head"], head);
++                    else if (manual[i].contains("idx"))
++                        json_int_or_none(manual[i]["idx"], head);
++                    if (0 <= head && head <= 3)
++                        out.insert(head);
++                }
++            }
++        }
++    }
++    std::set<int> allowed, dead;
++    if (ace_heads_authoritative(state, allowed, dead)) {
++        for (int head = 0; head < 4; ++head)
++            if (!allowed.count(head) && !dead.count(head))
++                out.insert(head);
++        for (int head : allowed)
++            out.erase(head);
++        for (int head : dead)
++            out.erase(head);
++    } else if (!head_ace.empty()) {
++        for (int head = 0; head < 4; ++head)
++            if (!head_ace.count(head))
++                out.insert(head);
++    }
++    for (const auto& [head, ace] : head_ace)
++        out.erase(head);
++    return out;
++}
++
++// Spool identity merged from the nested identity objects, row wins.
++json identity_of(const json& row)
++{
++    json ident = json::object();
++    if (!row.is_object())
++        return ident;
++    for (const char* key : {"filament", "identity", "spool", "bound_spool", "manual", "override"}) {
++        if (row.contains(key) && row[key].is_object())
++            ident.update(row[key]);
++    }
++    ident.update(row);
++    return ident;
++}
++
++struct MultiAceLane {
++    int         ace = -1;   // ACE unit, -1 for a stock-feeder lane
++    int         slot = -1;  // slot inside the ACE unit
++    int         head = -1;  // toolhead this lane feeds, -1 when unknown
++    bool        empty = true;
++    bool        feeder = false;
++    std::string color;      // "#RRGGBB" or empty, never invented
++    std::string material;
++    std::string brand;
++    std::string subtype;
++};
++
++// Every ACE lane of the real installation (2 ACE = 8 lanes), gaps kept.
++std::vector<MultiAceLane> ace_lanes(const json& state)
++{
++    std::vector<MultiAceLane> out;
++    if (!state.is_object())
++        return out;
++    const std::map<int, int> head_ace = head_ace_map(state);
++    const std::string        mode     = multiace_mode_of(state);
++    const json spools  = (state.contains("spools") && state["spools"].is_object()) ?
++                             state["spools"] : json::object();
++    const json binding = (state.contains("spool_binding") && state["spool_binding"].is_object()) ?
++                             state["spool_binding"] : json::object();
++
++    const std::vector<json> raw_aces = json_rows(state.value("aces", json{}));
++    // Units may be numbered from 1 instead of 0.
++    bool any_idx = false, has_zero = false, all_one_based = true;
++    for (const json& ace : raw_aces) {
++        int idx = -1;
++        if (ace.is_object() && ace.contains("idx") && json_int_or_none(ace["idx"], idx)) {
++            any_idx = true;
++            has_zero = has_zero || idx == 0;
++            all_one_based = all_one_based && 1 <= idx && idx <= 4;
++        }
++    }
++    const int ace_shift = (any_idx && !has_zero && all_one_based) ? 1 : 0;
++
++    std::map<int, json> aces;
++    for (const json& ace : raw_aces) {
++        if (!ace.is_object())
++            continue;
++        int idx = -1;
++        if (ace.contains("idx") && json_int_or_none(ace["idx"], idx)) {
++            idx -= ace_shift;
++            if (0 <= idx && idx <= 3)
++                aces[idx] = ace;
++        }
++    }
++    if (aces.empty())
++        return out;
++    const int top = aces.rbegin()->first;
++    for (int i = 0; i <= top; ++i)
++        aces.emplace(i, json{{"idx", i}, {"slots", json::array()}});
++
++    for (const auto& [idx, ace] : aces) {
++        const std::vector<json> raw_slots = json_rows(ace.value("slots", json{}));
++        bool slot_any = false, slot_zero = false, slot_one_based = true;
++        for (const json& slot : raw_slots) {
++            int si = -1;
++            if (slot.is_object() && slot.contains("idx") && json_int_or_none(slot["idx"], si)) {
++                slot_any = true;
++                slot_zero = slot_zero || si == 0;
++                slot_one_based = slot_one_based && 1 <= si && si <= 4;
++            }
++        }
++        const int slot_shift = (slot_any && !slot_zero && slot_one_based) ? 1 : 0;
++        std::map<int, json> slots;
++        for (const json& slot : raw_slots) {
++            if (!slot.is_object())
++                continue;
++            int si = -1;
++            if (slot.contains("idx") && json_int_or_none(slot["idx"], si)) {
++                si -= slot_shift;
++                if (0 <= si && si <= 3)
++                    slots[si] = slot;
++            }
++        }
++        for (int si = 0; si < 4; ++si) {
++            const json slot = slots.count(si) ? slots[si] : json::object();
++            json spool = json::object();
++            const std::string bind_key = std::to_string(idx) + "_" + std::to_string(si);
++            if (binding.contains(bind_key)) {
++                const json& sid = binding[bind_key];
++                const std::string spool_key = sid.is_string() ? sid.get<std::string>() :
++                                              sid.is_number() ? std::to_string(static_cast<long long>(sid.get<double>())) :
++                                                                std::string{};
++                if (!spool_key.empty() && spools.contains(spool_key) && spools[spool_key].is_object())
++                    spool = spools[spool_key];
++            }
++            MultiAceLane lane;
++            lane.ace   = idx;
++            lane.slot  = si;
++            lane.empty = !(json_truthy(slot.value("color", json{})) ||
++                           json_truthy(slot.value("material", json{})) ||
++                           json_truthy(spool.value("color", json{})) ||
++                           json_truthy(spool.value("material", json{})));
++            if (mode == "head") {
++                for (const auto& [head, wired] : head_ace) {
++                    if (wired == idx) {
++                        lane.head = head;
++                        break;
++                    }
++                }
++            } else {
++                lane.head = si;
++            }
++            if (!lane.empty) {
++                lane.color    = norm_colour(json_truthy(slot.value("color", json{})) ?
++                                                slot["color"] : spool.value("color", json{}));
++                lane.material = trim_copy(!json_string(slot, "material").empty() ?
++                                              json_string(slot, "material") : json_string(spool, "material"));
++                lane.brand    = trim_copy(!json_string(slot, "brand").empty() ?
++                                              json_string(slot, "brand") : json_string(spool, "brand"));
++                lane.subtype  = trim_copy(!json_string(slot, "subtype").empty() ?
++                                              json_string(slot, "subtype") : json_string(spool, "subtype"));
++            }
++            out.push_back(std::move(lane));
++        }
++    }
++    if (mode == "head") {
++        std::stable_sort(out.begin(), out.end(), [](const MultiAceLane& a, const MultiAceLane& b) {
++            const int ha = a.head >= 0 ? a.head : 9;
++            const int hb = b.head >= 0 ? b.head : 9;
++            if (ha != hb) return ha < hb;
++            if (a.ace != b.ace) return a.ace < b.ace;
++            return a.slot < b.slot;
++        });
++    }
++    return out;
++}
++
++// Lanes in Prepare order. Multi: ACE 1 then ACE 2 (2 ACE = 8). Head: per
++// toolhead T1-T4, the wired ACE's 4 lanes or one stock-feeder lane, then
++// any unwired ACE lanes.
++std::vector<MultiAceLane> sync_lanes(const json& state)
++{
++    std::vector<MultiAceLane> lanes = ace_lanes(state);
++    if (multiace_mode_of(state) != "head")
++        return lanes;
++    const std::map<int, int> head_ace = head_ace_map(state);
++    const std::set<int>      feeders  = feeder_heads(state, head_ace);
++    if (feeders.empty())
++        return lanes;
++    const std::map<int, json> heads = toolhead_rows(state);
++    std::vector<MultiAceLane> out;
++    for (int head = 0; head < 4; ++head) {
++        const auto wired = head_ace.find(head);
++        if (wired != head_ace.end()) {
++            for (const MultiAceLane& lane : lanes)
++                if (lane.ace == wired->second)
++                    out.push_back(lane);
++        } else if (feeders.count(head)) {
++            json ident = identity_of(heads.count(head) ? heads.at(head) : json::object());
++            // Stock-feeder identity may live only in manual_heads.
++            std::vector<json> id_sources{state};
++            if (state.contains("head_ctx") && state["head_ctx"].is_object())
++                id_sources.push_back(state["head_ctx"]);
++            for (const json& src : id_sources) {
++                json manual = src.value("manual_heads", json{});
++                if (manual.is_object())
++                    manual = json::array({manual.value(std::to_string(head), json{})});
++                const std::vector<json> manual_rows = json_rows(manual);
++                for (size_t mi = 0; mi < manual_rows.size(); ++mi) {
++                    const json& entry = manual_rows[mi];
++                    if (!entry.is_object())
++                        continue;
++                    int entry_head = static_cast<int>(mi);
++                    if (entry.contains("head"))
++                        json_int_or_none(entry["head"], entry_head);
++                    else if (entry.contains("idx"))
++                        json_int_or_none(entry["idx"], entry_head);
++                    if (entry_head == head) {
++                        json merged = identity_of(entry);
++                        merged.update(ident);
++                        // Keep manual colour/material when the toolhead
++                        // row itself carries none.
++                        for (const char* key : {"color", "colour", "material", "type", "brand", "vendor", "subtype"})
++                            if (!json_truthy(merged.value(key, json{})) && json_truthy(entry.value(key, json{})))
++                                merged[key] = entry[key];
++                        ident = merged;
++                    }
++                }
++            }
++            // Real livedata feeders carry identity directly:
++            // [{head, material, color}] (only loaded feeders).
++            for (const json& src : id_sources) {
++                for (const json& entry : json_rows(src.value("feeders", json{}))) {
++                    if (!entry.is_object())
++                        continue;
++                    int entry_head = -1;
++                    if (entry.contains("head"))
++                        json_int_or_none(entry["head"], entry_head);
++                    else if (entry.contains("idx"))
++                        json_int_or_none(entry["idx"], entry_head);
++                    if (entry_head == head) {
++                        for (const char* key : {"color", "colour", "material", "type", "brand", "vendor", "subtype"})
++                            if (!json_truthy(ident.value(key, json{})) && json_truthy(entry.value(key, json{})))
++                                ident[key] = entry[key];
++                    }
++                }
++            }
++            // Stock-feeder identity usually lives only in the printer's
++            // print_task_config parallel arrays (index = head), merged
++            // into the state by the fetch below. Fill only what the
++            // multiACE rows did not already give; never invent.
++            const json ptc = state.value("print_task_config", json{});
++            if (ptc.is_object()) {
++                auto ptc_at = [&](const char* key) -> json {
++                    const json arr = ptc.value(key, json{});
++                    return arr.is_array() && head < static_cast<int>(arr.size()) ? arr[head] : json{};
++                };
++                const json exist = ptc_at("filament_exist");
++                if (!exist.is_boolean() || exist.get<bool>()) {
++                    if (!json_truthy(ident.value("color", json{})) &&
++                        !json_truthy(ident.value("colour", json{})))
++                        ident["color"] = ptc_at("filament_color_rgba");
++                    if (!json_truthy(ident.value("material", json{})) &&
++                        !json_truthy(ident.value("type", json{})))
++                        ident["material"] = ptc_at("filament_type");
++                    if (!json_truthy(ident.value("brand", json{})) &&
++                        !json_truthy(ident.value("vendor", json{})))
++                        ident["brand"] = ptc_at("filament_vendor");
++                    if (!json_truthy(ident.value("subtype", json{})))
++                        ident["subtype"] = ptc_at("filament_sub_type");
++                }
++            }
++            MultiAceLane lane;
++            lane.head   = head;
++            lane.feeder = true;
++            lane.color  = norm_colour(json_truthy(ident.value("color", json{})) ?
++                                          ident["color"] : ident.value("colour", json{}));
++            lane.material = trim_copy(!json_string(ident, "material").empty() ?
++                                          json_string(ident, "material") : json_string(ident, "type"));
++            lane.brand    = trim_copy(!json_string(ident, "brand").empty() ?
++                                          json_string(ident, "brand") : json_string(ident, "vendor"));
++            lane.subtype  = trim_copy(json_string(ident, "subtype"));
++            lane.empty    = lane.color.empty() && lane.material.empty();
++            if (lane.empty) {
++                lane.color.clear();
++                lane.material.clear();
++                lane.brand.clear();
++                lane.subtype.clear();
++            }
++            out.push_back(std::move(lane));
++        }
++    }
++    std::set<int> wired_aces;
++    for (const auto& [head, ace] : head_ace)
++        wired_aces.insert(ace);
++    for (const MultiAceLane& lane : lanes)
++        if (!wired_aces.count(lane.ace))
++            out.push_back(lane);
++    return out;
++}
++
+ } // anonymous namespace
+ 
++bool SnapmakerPrinterAgent::fetch_multiace_filament_info()
++{
++    // Read-only: one GET on the printer host, same base_url and HTTP stack
++    // as the Moonraker agent. Short timeouts; any failure returns false and
++    // the caller falls back to the stock print_task_config path.
++    // The configured printer address may be local or Tailscale and may
++    // carry Moonraker's 7125 port, while multiACE is served on the same
++    // host's web origin. Try the configured origin first, then the same
++    // host on the default web ports. Read-only GET only.
++    std::vector<std::string> origins;
++    auto add_origin = [&](const std::string& base) {
++        if (!base.empty() && std::find(origins.begin(), origins.end(), base) == origins.end())
++            origins.push_back(base);
++    };
++    add_origin(device_info.base_url);
++    {
++        std::string host = device_info.dev_ip;
++        const size_t scheme = host.find("://");
++        if (scheme != std::string::npos)
++            host = host.substr(scheme + 3);
++        const size_t slash = host.find('/');
++        if (slash != std::string::npos)
++            host = host.substr(0, slash);
++        // Strip a trailing :port (but keep an IPv6 literal intact enough:
++        // only strip when there is exactly one colon).
++        if (std::count(host.begin(), host.end(), ':') == 1)
++            host = host.substr(0, host.find(':'));
++        if (!host.empty()) {
++            add_origin("http://" + host);
++            add_origin("https://" + host);
++            add_origin("http://" + host + ":7125");
++        }
++    }
++    if (origins.empty())
++        return false;
++
++    // One read-only GET, first origin that answers 200 with a JSON object.
++    auto get_json = [&](const std::string& path) -> json {
++        for (const std::string& origin : origins) {
++            const std::string url = join_url(origin, path);
++            if (url.empty())
++                continue;
++            std::string body;
++            bool        ok = false;
++            auto        http = Http::get(url);
++            if (!device_info.api_key.empty())
++                http.header("X-Api-Key", device_info.api_key);
++            http.timeout_connect(3)
++                .timeout_max(6)
++                .on_complete([&](std::string response, unsigned status) {
++                    if (status == 200) {
++                        body = std::move(response);
++                        ok   = true;
++                    }
++                })
++                .on_error([](std::string, std::string, unsigned) {})
++                .perform_sync();
++            if (ok && !body.empty()) {
++                json parsed = json::parse(body, nullptr, false, true);
++                if (!parsed.is_discarded() && parsed.is_object())
++                    return parsed;
++            }
++        }
++        return json{};
++    };
++
++    json state = get_json("/multiace/api/state");
++    if (!state.is_object() || !state.contains("aces"))
++        return false;
++
++    // Head wiring (head_ace / ace_heads / feeders) is NOT in the
++    // dashboard state: per decay71 LOADOUT_API it lives in
++    // /preflight/livedata's head_ctx, the exact shape multiACE's own
++    // preflight consumes. Without it a Head install synced only its
++    // ACE lanes and dropped the stock-feeder heads (1 ACE = 4 colours
++    // instead of 7). Read-only, optional: older multiACE without the
++    // endpoint keeps the state-only behaviour.
++    const json livedata = get_json("/multiace/api/preflight/livedata");
++    if (livedata.is_object() && livedata.contains("head_ctx") &&
++        livedata["head_ctx"].is_object())
++        state["head_ctx"] = livedata["head_ctx"];
++
++    // Stock-feeder identity (colour/material per head) lives in the
++    // printer's print_task_config, not in multiACE. Merge it read-only
++    // so feeder lanes carry their real colour; failure just leaves
++    // feeder lanes empty placeholders, never invented.
++    if (multiace_mode_of(state) == "head") {
++        const json query = get_json("/printer/objects/query?print_task_config");
++        if (query.is_object() && query.contains("result") &&
++            query["result"].is_object() && query["result"].contains("status") &&
++            query["result"]["status"].is_object() &&
++            query["result"]["status"].contains("print_task_config"))
++            state["print_task_config"] = query["result"]["status"]["print_task_config"];
++    }
++
++    const std::vector<MultiAceLane> lanes = sync_lanes(state);
++    const bool any_filament = std::any_of(lanes.begin(), lanes.end(),
++                                          [](const MultiAceLane& lane) { return !lane.empty; });
++    if (lanes.empty() || !any_filament) {
++        BOOST_LOG_TRIVIAL(info) << "SnapmakerPrinterAgent: multiACE state has no loaded lane, "
++                                   "falling back to print_task_config";
++        return false;
++    }
++
++    const int ams_count = static_cast<int>((lanes.size() + 3) / 4);
++    const int max_slot  = ams_count * 4 - 1;
++
++    std::vector<AmsTrayData> trays;
++    trays.reserve(static_cast<size_t>(max_slot) + 1);
++    for (int i = 0; i <= max_slot; ++i) {
++        AmsTrayData tray;
++        tray.slot_index = i;
++        if (i < static_cast<int>(lanes.size()) && !lanes[i].empty) {
++            const MultiAceLane& lane = lanes[i];
++            tray.has_filament = true;
++            // Material is needed to resolve a preset; colour is never
++            // invented (empty colour stays 00000000 via the payload builder).
++            tray.tray_type  = lane.material.empty() ? "PLA" : lane.material;
++            tray.tray_color = lane.color.empty() ? "00000000" : lane.color.substr(1) + "FF";
++
++            auto* bundle = GUI::wxGetApp().preset_bundle;
++            if (bundle) {
++                if (!lane.brand.empty() && tray.tray_color.size() == 8)
++                    tray.tray_info_idx = find_closest_color_preset_by_vendor_and_type(
++                        bundle->filaments, lane.brand, tray.tray_type, tray.tray_color);
++                if (tray.tray_info_idx.empty())
++                    tray.tray_info_idx = bundle->filaments.filament_id_by_type(tray.tray_type);
++                if (tray.tray_info_idx.empty())
++                    tray.tray_info_idx = map_filament_type_to_generic_id(tray.tray_type);
++            } else {
++                tray.tray_info_idx = map_filament_type_to_generic_id(tray.tray_type);
++            }
++        }
++        trays.emplace_back(std::move(tray));
++    }
++
++    BOOST_LOG_TRIVIAL(info) << "SnapmakerPrinterAgent: multiACE sync, " << lanes.size()
++                            << " lanes in " << ams_count << " unit(s), mode "
++                            << multiace_mode_of(state);
++    m_multiace_payload = true;
++    build_ams_payload(ams_count, max_slot, trays);
++    m_multiace_payload = false;
++    return true;
++}
++
+ SnapmakerPrinterAgent::SnapmakerPrinterAgent(std::string log_dir) : MoonrakerPrinterAgent(std::move(log_dir)) {}
+ 
+ AgentInfo SnapmakerPrinterAgent::get_agent_info_static()
+@@ -112,6 +1017,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
+ 
+ bool SnapmakerPrinterAgent::fetch_filament_info(std::string dev_id, FilamentSyncMode /*sync_mode*/)
+ {
++    // MultiACE first (read-only GET /multiace/api/state): with ACE units
++    // installed this reports every lane (2 ACE = 8) with its real colour,
++    // so the native Prepare sync creates the slots and recolours the
++    // project. Without multiACE, or on any failure, the stock
++    // print_task_config path below runs unchanged.
++    if (fetch_multiace_filament_info())
++        return true;
++
+     std::string url = join_url(device_info.base_url, "/printer/objects/query?print_task_config&filament_detect");
+ 
+     std::string response_body;
+diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp b/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
+index 39b64208..13435e7d 100644
+--- a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
++++ b/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
+@@ -18,9 +18,24 @@ public:
+ 
+     bool fetch_filament_info(std::string dev_id, FilamentSyncMode sync_mode = FilamentSyncMode::pull) override;
+ 
++protected:
++    // "ACE 1", "ACE 2", ... while a multiACE payload is being built; empty
++    // (stock AMS Lite naming) for the print_task_config fallback.
++    std::string ams_unit_name(int ams_id) const override
++    {
++        return m_multiace_payload ? "ACE " + std::to_string(ams_id + 1) : std::string{};
++    }
++
+ private:
+     // Combine filament_type + filament_sub_type into a unified type string
+     static std::string combine_filament_type(const std::string& type, const std::string& sub_type);
++
++    // Read-only multiACE lane sync (GET /multiace/api/state on the printer
++    // host). Returns false when multiACE is absent or reports no loaded
++    // lane; the caller then runs the stock print_task_config path.
++    bool fetch_multiace_filament_info();
++
++    bool m_multiace_payload = false;
+ };
+ 
+ } // namespace Slic3r
+diff --git a/version.inc b/version.inc
+index 99630ca8..2a1bae90 100644
+--- a/version.inc
++++ b/version.inc
+@@ -1,20 +1,26 @@
+ # Included by CMakeLists, edited by the build script
+ # (the version numbers are generated by the build script from the git current label)
+ 
+-set(SLIC3R_APP_NAME "OrcaSlicer")
+-set(SLIC3R_APP_KEY "OrcaSlicer")
++# MultiACE U1 Slicer fork (unofficial, based on OrcaSlicer 2.5.4):
++# APP_NAME is the displayed name; APP_KEY is the technical key, so the
++# config folder (%APPDATA%\MultiACEU1Slicer on Windows) and the .conf file
++# stay separate from a stock OrcaSlicer install and never overwrite it.
++# Translation catalogs keep the upstream "OrcaSlicer" domain name; the few
++# call sites that used APP_KEY as catalog domain are pinned to it.
++set(SLIC3R_APP_NAME "MultiACE U1 Slicer")
++set(SLIC3R_APP_KEY "MultiACEU1Slicer")
+ 
+ if(NOT DEFINED BBL_INTERNAL_TESTING)
+ set(BBL_INTERNAL_TESTING "0")
+ endif()
+-set(SoftFever_VERSION "2.5.4")
++set(SoftFever_VERSION "2.5.8")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.4)
+ string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)"
+        SoftFever_VERSION_MATCH ${SoftFever_VERSION})
+ set(ORCA_VERSION_MAJOR ${CMAKE_MATCH_1})
+ set(ORCA_VERSION_MINOR ${CMAKE_MATCH_2})
+ set(ORCA_VERSION_PATCH ${CMAKE_MATCH_3})
+ 
+-set(SLIC3R_VERSION "02.08.01.55")
++set(SLIC3R_VERSION "02.08.01.56")
+ 
+ if (NOT DEFINED ORCA_UPDATER_SIG_KEY)
+     set(ORCA_UPDATER_SIG_KEY "" CACHE STRING "Base64url encoded updater signature key")
