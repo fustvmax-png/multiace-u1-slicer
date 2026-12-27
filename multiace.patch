@@ -2147,10 +2147,10 @@ index 8fcddae1..ebc5c2f0 100644
  
  constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
 diff --git a/src/libslic3r/PresetBundle.cpp b/src/libslic3r/PresetBundle.cpp
-index 3c06ad11..bf58df4d 100644
+index 3c06ad11..6bdd7e62 100644
 --- a/src/libslic3r/PresetBundle.cpp
 +++ b/src/libslic3r/PresetBundle.cpp
-@@ -4247,7 +4247,44 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
+@@ -4247,7 +4247,60 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
      const Preset *initial_printer = printers.find_preset(initial_printer_profile_name);
      // If executed due to a Config Wizard update, preferred_printer contains the first newly installed printer, otherwise nullptr.
      const Preset *preferred_printer = printers.find_system_preset_by_model_and_variant(preferred_selection.printer_model_id, preferred_selection.printer_variant);
@@ -2163,13 +2163,21 @@ index 3c06ad11..bf58df4d 100644
 +    // printer address is never lost. Other printers are left untouched.
 +    std::string selected_printer_name = preferred_printer ? preferred_printer->name : initial_printer_profile_name;
 +    const Preset *source_printer = preferred_printer ? preferred_printer : initial_printer;
++    // Preset configs are sparse and typed: opt_string() dereferences
++    // nullptr for a missing key AND for a key holding another option
++    // type (e.g. host_type is a ConfigOptionEnum, not a string), so
++    // every string read below must go through this safe accessor.
++    auto safe_opt_string = [](const DynamicConfig &cfg, const char *key) -> std::string {
++        const ConfigOptionString *opt = cfg.opt<ConfigOptionString>(key);
++        return opt ? opt->value : std::string();
++    };
 +    {
-+        const std::string model = source_printer ? source_printer->config.opt_string("printer_model") : std::string();
++        const std::string model = source_printer ? safe_opt_string(source_printer->config, "printer_model") : std::string();
 +        const bool is_u1 = model == "Snapmaker U1" ||
 +                           selected_printer_name.find("Snapmaker U1") != std::string::npos;
 +        const bool already_multiace = selected_printer_name.find("MultiACE") != std::string::npos;
 +        if ((is_u1 && !already_multiace) || selected_printer_name.empty()) {
-+            std::string variant = source_printer ? source_printer->config.opt_string("printer_variant") : std::string();
++            std::string variant = source_printer ? safe_opt_string(source_printer->config, "printer_variant") : std::string();
 +            if (variant.empty())
 +                variant = "0.4";
 +            const std::string multiace_name = "Snapmaker U1 MultiACE (" + variant + " nozzle)";
@@ -2184,10 +2192,18 @@ index 3c06ad11..bf58df4d 100644
 +    // Carry the connection settings over from the previous U1 profile.
 +    if (source_printer && source_printer->name != selected_printer_name) {
 +        Preset &edited = printers.get_edited_preset();
++        // Clone each option with its real type: host_type is an enum,
++        // the others are strings. Never read/write them as strings.
 +        for (const char *key : {"print_host", "print_host_webui", "printhost_apikey", "host_type"}) {
-+            const std::string value = source_printer->config.opt_string(key);
-+            if (!value.empty() && edited.config.opt_string(key) != value)
-+                edited.config.set_key_value(key, new ConfigOptionString(value));
++            const ConfigOption *source_opt = source_printer->config.option(key);
++            if (source_opt == nullptr)
++                continue;
++            if (const ConfigOptionString *str = dynamic_cast<const ConfigOptionString *>(source_opt);
++                str != nullptr && str->value.empty())
++                continue;
++            const ConfigOption *edited_opt = edited.config.option(key);
++            if (edited_opt == nullptr || !(*edited_opt == *source_opt))
++                edited.config.set_key_value(key, source_opt->clone());
 +        }
 +        // The fork talks to the printer through the native MultiACE agent.
 +        if (selected_printer_name.find("MultiACE") != std::string::npos)
