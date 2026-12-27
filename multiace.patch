@@ -82,8 +82,8 @@ index 25444ec8..28ac25e4 100644
 @@ -1,6 +1,6 @@
  {
  	"name": "Snapmaker",
--	"version": "02.04.00.23",
-+	"version": "02.04.00.25",
+-	"version": "02.04.00.25",
++	"version": "02.04.00.26",
  	"force_update": "0",
  	"description": "Snapmaker configurations",
  	"machine_model_list": [
@@ -2279,7 +2279,7 @@ index 9fe22c8c..77396ff5 100644
 +           agent_id == CREALITYPRINT_PRINTER_AGENT_ID;
  }
  
- int MachineObject::connect()
+ std::string MachineObject::get_web_ui_host() const
 diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
 index b2dad99a..c4390e14 100644
 --- a/src/slic3r/GUI/GUI_App.cpp
