@@ -142,6 +142,20 @@ index 566749bf..5319f1cb 100644
          m_status->Update();   // the popup owns the loop; without this the line repaints late
      }, base, base + 499);   // 499: the mate section starts at base + 500 (see mate_base)
      menu.Bind(wxEVT_MENU, [this, &bound](wxCommandEvent& e) {
+diff --git a/src/slic3r/GUI/DeviceManager.cpp b/src/slic3r/GUI/DeviceManager.cpp
+index 9fe22c8c..77396ff5 100644
+--- a/src/slic3r/GUI/DeviceManager.cpp
++++ b/src/slic3r/GUI/DeviceManager.cpp
+@@ -2697,7 +2697,8 @@ void MachineObject::update_print_progress(const json& value)
+ static bool connects_through_moonraker_agent(const std::string& agent_id)
+ {
+     return agent_id == MOONRAKER_PRINTER_AGENT_ID || agent_id == QIDI_PRINTER_AGENT_ID ||
+-           agent_id == SNAPMAKER_PRINTER_AGENT_ID || agent_id == CREALITYPRINT_PRINTER_AGENT_ID;
++           agent_id == SNAPMAKER_PRINTER_AGENT_ID || agent_id == "multiace_u1" ||
++           agent_id == CREALITYPRINT_PRINTER_AGENT_ID;
+ }
+ 
+ int MachineObject::connect()
 diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
 index b2dad99a..c4390e14 100644
 --- a/src/slic3r/GUI/GUI_App.cpp
@@ -762,6 +776,30 @@ index 240fcde4..3b3cd82e 100644
      m_header_logo     = new wxStaticBitmap(this, wxID_ANY, m_logo.bmp());
      auto logo_line    = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(2)));
      logo_line->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#009687")));
+diff --git a/src/slic3r/Utils/NetworkAgentFactory.cpp b/src/slic3r/Utils/NetworkAgentFactory.cpp
+index 7f59dc75..6e5a1c27 100644
+--- a/src/slic3r/Utils/NetworkAgentFactory.cpp
++++ b/src/slic3r/Utils/NetworkAgentFactory.cpp
+@@ -185,6 +185,19 @@ void NetworkAgentFactory::register_all_agents()
+     register_agent<OrcaPrinterAgent>();
+     register_agent<QidiPrinterAgent>();
+     register_agent<SnapmakerPrinterAgent>();
++    // MultiACE U1: profiles saved by the old Sync plugin carry
++    // printer_agent="multiace_u1". Resolve that legacy id to the native
++    // Snapmaker agent, which reads IP/multiace (state + livedata) itself
++    // on the Prepare sync click. No Python agent, no profile rewrite.
++    NetworkAgentFactory::register_printer_agent(
++        "multiace_u1", "MultiACE U1",
++        [](std::shared_ptr<ICloudServiceAgent> cloud_agent,
++           const std::string& log_dir) -> std::shared_ptr<IPrinterAgent> {
++            auto agent = std::make_shared<SnapmakerPrinterAgent>(log_dir);
++            if (cloud_agent)
++                agent->set_cloud_agent(cloud_agent);
++            return agent;
++        });
+     register_agent<CrealityPrintAgent>();  // Must come BEFORE MoonrakerPrinterAgent —
+                                             // CrealityPrintAgent extends Moonraker behaviour
+                                             // for K-series boards with CFS support.
 diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 index ba0043ab..eb2e50cb 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
