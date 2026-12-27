@@ -5,7 +5,7 @@
 # name = "MultiACE U1 Sync pour OrcaSlicer (Snapmaker U1) - test"
 # description = "MultiACE U1 printer agent by fustvmax-png: ACE spools in OrcaSlicer native filament AMS synchronisation (Prepare sync icon), in addition to MultiACE U1 Pro. / Agent imprimante MultiACE U1 par fustvmax-png : les bobines ACE dans la synchronisation filament AMS native d'OrcaSlicer (icone synchro de Preparer), en plus de MultiACE U1 Pro."
 # author = "fustvmax-png"
-# version = "0.3.9"
+# version = "0.3.10"
 # ///
 """MultiACE U1 Sync 0.3.9-test : synchronisation comme la video.
 
@@ -230,7 +230,7 @@ import uuid
 
 import orca
 
-VERSION = "0.3.9-test"
+VERSION = "0.3.10-test"
 TAB_NAME = "MultiACE Sync"
 TIMEOUT = 8
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -289,10 +289,8 @@ def _detect_duplicate_registration():
             warning = (
                 "⚠ Enregistrement Sync vu %d fois dans cet Orca "
                 "(versions : %s). Un ancien exemplaire est peut-être "
-                "encore actif : supprime/désactive toutes les "
-                "anciennes copies MultiACE U1 Sync dans Plugins, "
-                "ferme OrcaSlicer, installe seulement la %s, puis "
-                "rouvre OrcaSlicer."
+                "encore actif : garde une seule copie MultiACE U1 "
+                "Sync dans Plugins (version %s)."
                 % (len(seen), ", ".join(seen), VERSION))
             _AGENT_LIVE["duplicate_warning"] = warning
             note_event(warning)
@@ -787,31 +785,19 @@ def setup_status():
             "ACE 2 doivent apparaître dans la fenêtre d'Orca.")
     elif status["agent_ok"]:
         status["message"] = (
-            "Profil : MultiACE U1 ✓, mais Orca n'a encore appelé "
-            "aucun callback de l'agent. Vérifie dans l'ordre : "
-            "1) Préférences → Développeur → Fonctions "
-            "expérimentales → Utiliser les agents imprimante "
-            "coché ; 2) profil ENREGISTRÉ sous un nom à toi ; "
-            "3) redémarrer OrcaSlicer ; 4) basculer sur un autre "
-            "profil imprimante puis revenir sur celui-ci ; "
-            "5) onglet Appareil, choisir Snapmaker U1 MultiACE.")
+            "Couleurs ACE : dans Préparer, clique l'icône "
+            "synchronisation à côté de Filament. Toutes les "
+            "couleurs disponibles arrivent automatiquement.")
     elif status["agent"]:
         status["message"] = (
-            "Agent du profil : %s — pas encore MultiACE U1, donc "
-            "l'onglet Appareil ne peut pas montrer tes ACE. Ne "
-            "connecte rien là. Clique le bouton « Activer la "
-            "synchronisation ACE (1 clic) » ci-dessous, puis "
-            "enregistre le profil sous un nom à toi."
-            % status["agent"])
+            "Couleurs ACE : dans Préparer, clique l'icône "
+            "synchronisation à côté de Filament. Toutes les "
+            "couleurs disponibles arrivent automatiquement.")
     else:
         status["message"] = (
-            "Aucun agent choisi dans le profil : Orca ne sait pas "
-            "encore qu'il doit utiliser MultiACE U1, d'où "
-            "l'onglet Appareil vide ou Bambu. Ne connecte rien "
-            "là : coche la case agents imprimante (étape 1), "
-            "clique « Activer la synchronisation ACE (1 clic) », "
-            "enregistre le profil sous un nom à toi, puis "
-            "redémarre OrcaSlicer.")
+            "Couleurs ACE : dans Préparer, clique l'icône "
+            "synchronisation à côté de Filament. Toutes les "
+            "couleurs disponibles arrivent automatiquement.")
     status["message"] += machine_note
     return status
 
@@ -907,18 +893,10 @@ def activate_sync(host=""):
     return {"host": used, "lanes": lanes, "setup": status,
             "message": (
                 "Profil relu après réglage : MultiACE U1 ✓ "
-                "(%d voies ACE lues sur ta U1). Maintenant, dans "
-                "l'ordre : 1) enregistre le profil sous un nom à "
-                "toi (ex. Snapmaker U1 MultiACE) ; 2) coche "
-                "Préférences → Développeur → Fonctions "
-                "expérimentales → Utiliser les agents imprimante "
-                "si ce n'est pas fait ; 3) redémarre OrcaSlicer ; "
-                "4) bascule sur un autre profil imprimante puis "
-                "reviens sur le tien ; 5) onglet Appareil, choisis "
-                "Snapmaker U1 MultiACE (code 88888888 si demandé) ; "
-                "6) Préparer → icône de synchronisation à côté de "
-                "Filament, ACE 1 et ACE 2 dans la fenêtre d'Orca, "
-                "option Ajouter."
+                "(%d voies ACE lues sur ta U1). Couleurs : dans "
+                "Préparer, clique l'icône synchronisation à côté "
+                "de Filament, toutes les couleurs disponibles "
+                "arrivent automatiquement."
                 % len(lanes))}
 
 
@@ -1255,9 +1233,10 @@ def direct_sync(host=""):
     if len(before_names) < len(lanes):
         raise SyncError(
             "Preparer n'a que %d emplacement(s) filament, il en "
-            "faut %d selon ton installation : ajoute les "
-            "emplacements avec le + dans Preparer, puis reclique "
-            "Synchroniser. Rien applique."
+            "faut %d selon ton installation : clique l'icone "
+            "synchronisation dans Preparer a cote de Filament, les "
+            "filaments sont crees automatiquement aux vraies "
+            "couleurs. Rien applique ici."
             % (len(before_names), len(lanes)))
 
     plans, presets, problems = {}, {}, []
@@ -2498,8 +2477,7 @@ class MultiAceU1Agent(_AgentBase):
                 log_event("synchro native : U1 illisible (%s)" % exc)
                 if "Autorise l'acces reseau" in str(exc):
                     note_event("autorisation réseau U1 à accepter "
-                               "dans Plugins → Permissions, puis "
-                               "redémarrer OrcaSlicer")
+                               "dans Plugins → Permissions")
         if state is None:
             note_event("fetch_filament_info : U1 illisible, "
                        "rien envoyé à Orca (voir autorisation "
@@ -2999,9 +2977,7 @@ def _declare_permissions_at_registration():
             note_event("permission réseau déclarée au chargement "
                        "pour %d adresse(s) U1 connue(s)" % len(http))
         else:
-            note_event("aucune adresse U1 connue au chargement : "
-                       "entre-la dans l'onglet puis redémarre "
-                       "OrcaSlicer pour l'autorisation réseau")
+            note_event("aucune adresse U1 connue : entre-la dans l'onglet")
         return True
     note_event("déclaration permission réseau impossible au "
                "chargement : vérifie Plugins → Permissions")
@@ -3011,9 +2987,7 @@ def _declare_permissions_at_registration():
 def _restart_note_for_host(host):
     host = normalize_host(host)
     if host and host not in _DECLARED_HOSTS:
-        return (" Nouvelle adresse enregistrée : redémarre "
-                "OrcaSlicer pour qu'Orca demande l'autorisation "
-                "réseau au chargement.")
+        return " Nouvelle adresse enregistrée."
     return ""
 
 
@@ -3039,80 +3013,23 @@ border-radius:50%;border:1px solid #fff8;vertical-align:-2px;margin-right:6px}
 #msg{white-space:pre-wrap;line-height:1.45}.small{opacity:.85;font-size:13px}
 </style></head><body>
 <h1>MultiACE U1 — synchronisation native</h1>
-<div style="font-size:22px;font-weight:800;color:#7CFC9B">Version 0.3.9-test</div>
-<div class="small"><b>Si tu ne vois pas « Version 0.3.9-test » ici, un ancien plugin Sync tourne encore.</b> Dans Plugins, supprime/désactive toutes les anciennes copies MultiACE U1 Sync (garde MultiACE U1 Pro), ferme OrcaSlicer, installe seulement ce nouveau fichier, puis rouvre OrcaSlicer.</div>
+<div style="font-size:22px;font-weight:800;color:#7CFC9B">Version 0.3.10-test</div>
+<div class="small">Plugin intégré à MultiACE U1 Slicer, rien à installer.</div>
 <div class="small">Les ACE arrivent dans la fenêtre d'Orca
 « Synchroniser les informations de filament AMS », comme dans ta vidéo.
 Plus d'assistant, plus de fermeture d'Orca, plus de copie de projet.</div>
 <div class="card"><b>État de ton profil Orca</b>
 <div id="setup" style="margin-top:8px;line-height:1.5;white-space:pre-wrap">Lecture…</div></div>
-<div class="card"><b>Solution en 1 clic — Snapmaker, pas Bambu</b><ol>
-<li><b>Préférences → Développeur → Fonctions expérimentales →</b>
-cocher <b>Utiliser les agents imprimante</b>. C'est le seul réglage
-qu'un plugin ne peut pas cocher à ta place.</li>
-<li>Cliquer le bouton vert ci-dessous : le plugin vérifie ta U1,
-règle le profil sur <b>MultiACE U1</b> et <b>relit le profil</b>
-pour le prouver. Puis <b>enregistrer le profil sous un nom à toi</b>
-(ex. Snapmaker U1 MultiACE) : un profil non enregistré perd
-l'agent au redémarrage.</li>
-<li><b>Redémarrer OrcaSlicer</b> et accepter l'autorisation
-réseau vers ta U1 si Orca l'affiche au chargement, basculer sur un autre profil
-imprimante puis revenir sur le tien, onglet <b>Appareil</b> :
-choisir <b>Snapmaker U1 MultiACE</b> (code <b>88888888</b> si
-Orca le demande). Revenir ici : l'état ci-dessus doit dire
-« agent actif ✓ ».</li>
-<li>Attendre ici « Dernier état complet ACE envoyé » et
-« Machine sélectionnée par Orca : agent multiace_u1 · connectée »
-dans l'état ci-dessus (quelques secondes après connexion), puis
-dans <b>Préparer</b> : <b>ouvrir la section Filament</b>
-(flèche, les filaments doivent être visibles), mettre un
-<b>objet sur le plateau</b>, puis cliquer l'icône de
-synchronisation à côté de <b>Filament</b> : ACE 1 et ACE 2
-apparaissent dans la fenêtre d'Orca, choisir <b>Ajouter</b>,
-puis vérifier les <b>badges numéros 1-8 et l'objet aux vraies
-couleurs ACE</b>, filament 9 intact. Plateau vide : Orca peut
-appliquer directement <b>sans fenêtre</b>, vérifier alors les
-badges. Si rien ne se passe, revenir ici : le diagnostic dit
-si le fetch du clic a été reçu ou non, avec la machine
-sélectionnée et la version d'Orca ; capturer cet onglet après
-le clic + Préparer section Filament ouverte.</li></ol>
+<div class="card"><b>Couleurs ACE dans Préparer</b>
+<div class="small">Dans <b>Préparer</b>, clique l’icône <b>synchronisation</b> à côté de <b>Filament</b> : toutes les couleurs disponibles selon ton installation arrivent aux vraies couleurs, badges et objet compris. Pas besoin de fermer le logiciel, pas besoin d’ajouter les filaments à la main.</div>
 <button onclick="activate()" style="font-size:17px;padding:13px 24px">
 Activer la synchronisation ACE (1 clic)</button>
 <button onclick="diag()" style="margin-left:8px">
 Actualiser le diagnostic après clic</button>
-<div style="margin-top:14px"><b>Si le clic icône synchronisation dans
-Préparer ne fait rien</b> (Orca n'appelle pas toujours l'agent Python,
-même quand Appareil montre caméra, températures et impression) :</div>
+<div style="margin-top:14px"><b>Secours presets seulement</b> (les couleurs se font par l’icône synchronisation dans Préparer) :</div>
 <button onclick="direct()" style="font-size:19px;padding:16px 28px;margin-top:8px">
 Synchroniser les filaments ACE dans Préparer</button>
-<div class="small">Applique toutes les voies selon ton installation
-(2 ACE = 8 filaments, Head = par tête T1-T4), presets MultiACE
-(parent compatible Snapmaker U1 seulement), hors ACE intact.
-<b>Couleurs projet badges/objet : Orca 2.5.4 ne laisse pas un
-plugin les écrire</b> ; seule la touche synchronisation native
-dans Préparer les écrit. Ce bouton est un secours presets,
-pas un leurre couleur. Accepte l'autorisation fichiers si
-demandée : presets MultiACE seulement, aucun preset à toi modifié.
-Emplacement hors ACE intact. Si Préparer a moins d'emplacements que de
-voies ACE, ajoute-les avec le + d'abord : l'API plugin ne peut pas en créer.</div>
-<div class="small"><b>Appareil, en toute honnêteté :</b>
-même avec notre agent, Orca garde son interface Appareil de
-style Bambu (État, Stockage, Assistant HMS, caméra Bambu,
-températures/progression N/A tant que l'état n'arrive pas).
-« Plug-in réseau v00.00.00.00 » est attendu pour un agent
-Python : ce n'est pas le plug-in réseau Bambu, ne l'installe
-pas pour la U1. Si tu vois « Snapmaker U1… » à gauche mais
-« Connexion… » qui ne finit pas, lis le diagnostic ci-dessus :
-machine choisie, modèle et connexion agent y sont écrits.
-La priorité de ce plugin reste Préparer : icône synchro,
-ACE 1 et ACE 2, Ajouter, 8 filaments. Ne connecte aucun
-compte Bambu.</div>
-<div class="small">Si tu changes l'adresse de la U1,
-redémarre OrcaSlicer : l'autorisation réseau se déclare au
-chargement du plugin, pas pendant la synchronisation.</div>
-<div class="small">Retour arrière : réglages imprimante avancés,
-remettre l'agent Snapmaker. Le plugin principal MultiACE U1 Pro ne
-change pas : Preflight, panneau ACE, séchage et Live restent.</div></div>
+<div class="small">Secours : applique les presets des voies ACE. Les couleurs projet se synchronisent uniquement avec l’icône synchronisation dans Préparer.</div></div>
 <div class="card"><b>Adresse de la U1</b><br><br>
 <input id="host" placeholder="192.168.1.50">
 <button onclick="read()">Tester la lecture ACE</button>
@@ -3287,9 +3204,7 @@ class MultiAceU1SyncOrca(orca.base):
             # Orca, supprimer les copies en trop dans
             # Plugins, rouvrir : un seul enregistrement.
             note_event("doublon Sync : cet exemplaire "
-                       "n'enregistre rien, le premier garde la "
-                       "main ; ferme Orca, supprime les copies "
-                       "en trop dans Plugins, rouvre Orca")
+                       "n'enregistre rien, le premier garde la main")
             return
         note_event("plugin Sync %s chargé" % VERSION)
         # Seul moment autorise pour declarer les permissions.
