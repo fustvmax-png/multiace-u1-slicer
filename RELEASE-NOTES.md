@@ -1,4 +1,4 @@
-# MultiACE U1 Slicer v2.5.6 — Windows x64 + Mac universel
+# MultiACE U1 Slicer v2.5.7 — Windows x64 + Mac universel
 
 Logiciel non officiel pour Snapmaker U1, base OrcaSlicer 2.5.4, MultiACE U1 Pro intégré.
 
@@ -16,4 +16,4 @@ Logiciel non officiel pour Snapmaker U1, base OrcaSlicer 2.5.4, MultiACE U1 Pro 
 - Automatic update check via MultiACE U1 Slicer GitHub Releases, never replaced by stock Orca.
 - Windows: unsigned installer, SmartScreen may warn. Universal Mac **not tested on a real Mac**, first launch right-click → Open.
 
-Téléchargement / Download : https://github.com/fustvmax-png/multiace-u1-slicer/releases/tag/v2.5.6
+Téléchargement / Download : https://github.com/fustvmax-png/multiace-u1-slicer/releases/tag/v2.5.7
