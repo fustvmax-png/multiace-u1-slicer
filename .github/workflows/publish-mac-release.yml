@@ -1,9 +1,9 @@
-name: Publish Mac DMG to release v2.5.6
+name: Publish Mac DMG to release v2.5.7
 
 # Manually triggered after Windows + Mac builds succeed and artifacts
-# are audited: attaches the universal Mac DMG to the draft v2.5.6
+# are audited: attaches the universal Mac DMG to the draft v2.5.7
 # release (created by the Windows build), combines SHA256SUMS,
-# then publishes v2.5.6 as Latest. Mac untested on a real Mac,
+# then publishes v2.5.7 as Latest. Mac untested on a real Mac,
 # release notes say so. Never touches v2.5.4.
 
 on:
@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   publish:
-    name: Attach Mac DMG to v2.5.6 and publish
+    name: Attach Mac DMG to v2.5.7 and publish
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -45,29 +45,29 @@ jobs:
           cd mac-artifact
           ls -lh
           sha256sum -c SHA256SUMS.txt
-          test -f MultiACE-U1-Slicer_Mac_universal_V2.5.6.dmg
+          test -f MultiACE-U1-Slicer_Mac_universal_V2.5.7.dmg
 
-      - name: Attach DMG, combine SHA256SUMS, publish v2.5.6 Latest
+      - name: Attach DMG, combine SHA256SUMS, publish v2.5.7 Latest
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # Draft v2.5.6 must already exist (Windows build created it)
-          gh release view v2.5.6 --repo "$GITHUB_REPOSITORY" --json isDraft,assets
-          gh release upload v2.5.6 \
-            mac-artifact/MultiACE-U1-Slicer_Mac_universal_V2.5.6.dmg \
+          # Draft v2.5.7 must already exist (Windows build created it)
+          gh release view v2.5.7 --repo "$GITHUB_REPOSITORY" --json isDraft,assets
+          gh release upload v2.5.7 \
+            mac-artifact/MultiACE-U1-Slicer_Mac_universal_V2.5.7.dmg \
             --repo "$GITHUB_REPOSITORY" --clobber
           # Windows SHA256SUMS from the draft + Mac line = combined
           mkdir -p win-sums
-          gh release download v2.5.6 --repo "$GITHUB_REPOSITORY" \
+          gh release download v2.5.7 --repo "$GITHUB_REPOSITORY" \
             --pattern 'SHA256SUMS.txt' --dir win-sums --clobber
           cat win-sums/SHA256SUMS.txt mac-artifact/SHA256SUMS.txt > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          gh release upload v2.5.6 SHA256SUMS.txt \
+          gh release upload v2.5.7 SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --clobber
-          gh release edit v2.5.6 --repo "$GITHUB_REPOSITORY" \
-            --title 'MultiACE U1 Slicer v2.5.6 — Windows x64 + Mac universel' \
+          gh release edit v2.5.7 --repo "$GITHUB_REPOSITORY" \
+            --title 'MultiACE U1 Slicer v2.5.7 — Windows x64 + Mac universel' \
             --notes-file overlay-repo/RELEASE-NOTES.md \
             --draft=false --latest
-          gh release view v2.5.6 --repo "$GITHUB_REPOSITORY"
+          gh release view v2.5.7 --repo "$GITHUB_REPOSITORY"
