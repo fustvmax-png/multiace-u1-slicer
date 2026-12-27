@@ -76,7 +76,7 @@ index b55408d2..c25d47b4 100644
  set (CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE.txt) # must also include in install command
  
 diff --git a/resources/profiles/Snapmaker.json b/resources/profiles/Snapmaker.json
-index 25444ec8..e815569f 100644
+index 25444ec8..28ac25e4 100644
 --- a/resources/profiles/Snapmaker.json
 +++ b/resources/profiles/Snapmaker.json
 @@ -1,6 +1,6 @@
@@ -87,11 +87,10 @@ index 25444ec8..e815569f 100644
  	"force_update": "0",
  	"description": "Snapmaker configurations",
  	"machine_model_list": [
-@@ -2453,6 +2453,26 @@
- 		{
- 			"name": "Snapmaker A350 Dual QS+B Kit (0.8 nozzle)",
- 			"sub_path": "machine/Snapmaker A350 Dual QS+B Kit (0.8 nozzle).json"
-+		},
+@@ -2358,6 +2358,26 @@
+ 			"name": "Snapmaker Artisan (0.8 nozzle)",
+ 			"sub_path": "machine/Snapmaker Artisan (0.8 nozzle).json"
+ 		},
 +		{
 +			"name": "Snapmaker U1 MultiACE (0.2 nozzle)",
 +			"sub_path": "machine/Snapmaker U1 MultiACE (0.2 nozzle).json"
@@ -111,9 +110,10 @@ index 25444ec8..e815569f 100644
 +		{
 +			"name": "Snapmaker U1 MultiACE (0.8 nozzle)",
 +			"sub_path": "machine/Snapmaker U1 MultiACE (0.8 nozzle).json"
- 		}
- 	]
- }
++		},
+ 		{
+ 			"name": "Snapmaker A250 Dual BKit (0.2 nozzle)",
+ 			"sub_path": "machine/Snapmaker A250 Dual BKit (0.2 nozzle).json"
 diff --git a/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.2 nozzle.json b/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.2 nozzle.json
 index c1d32966..4ce8b216 100644
 --- a/resources/profiles/Snapmaker/filament/Generic PETG @U1 0.2 nozzle.json	
