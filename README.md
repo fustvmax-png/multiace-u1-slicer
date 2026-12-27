@@ -3,12 +3,12 @@
 # MultiACE U1 Slicer
 
 > [!IMPORTANT]
-> # 🚀 Mise à jour mode Head disponible — v2.5.5
-> # 🚀 Head mode update available — v2.5.5
+> # 🚀 Mise à jour mode Head disponible — v2.5.6
+> # 🚀 Head mode update available — v2.5.6
 >
-> 🇫🇷 **Toutes les couleurs disponibles sont actualisées dans Préparer, aussi en mode Head** : bobines ACE + couleurs moteurs d'origine. **1 ACE = 7 filaments · 2 ACE = 10 · 3 ACE = 13 · 4 ACE = 16.** Mise à jour automatique incluse à partir de la v2.5.5. Téléchargez la v2.5.5 (Windows + Mac universel) dans les [Releases GitHub](https://github.com/fustvmax-png/multiace-u1-slicer/releases/tag/v2.5.5).
+> 🇫🇷 **Toutes les couleurs disponibles sont actualisées dans Préparer, aussi en mode Head** : bobines ACE + couleurs moteurs d'origine. **1 ACE = 7 filaments · 2 ACE = 10 · 3 ACE = 13 · 4 ACE = 16.** Mise à jour automatique incluse (depuis la v2.5.5). Téléchargez-la dans Releases ci-dessous.
 >
-> 🇬🇧 **All available colours update in Prepare, including Head mode**: ACE spools + original feeder colours. **1 ACE = 7 filaments · 2 ACE = 10 · 3 ACE = 13 · 4 ACE = 16.** Automatic update check included from v2.5.5. Download v2.5.5 (Windows + universal Mac) from [GitHub Releases](https://github.com/fustvmax-png/multiace-u1-slicer/releases/tag/v2.5.5).
+> 🇬🇧 **All available colours update in Prepare, including Head mode**: ACE spools + original feeder colours. **1 ACE = 7 filaments · 2 ACE = 10 · 3 ACE = 13 · 4 ACE = 16.** Automatic update check included (since v2.5.5). Download it from Releases below.
 
 **[Français](#français) · [English](#english)**
 
@@ -51,7 +51,7 @@ Le slicer de ta **Snapmaker U1** avec **toutes tes bobines ACE**, dans le même 
 
 > ⚠️ Version Mac **non testée sur un vrai Mac** pour le moment (je n'en ai pas) : retours bienvenus, dites-moi si ça marche chez vous !
 
-1. Va dans **[Releases](../../releases)** et télécharge `MultiACE-U1-Slicer_Mac_universal_V2.5.5.dmg` (Apple Silicon + Intel).
+1. Va dans **[Releases](../../releases)** et télécharge `MultiACE-U1-Slicer_Mac_universal_V2.5.6.dmg` (Apple Silicon + Intel).
 2. Ouvre le DMG, glisse **MultiACE U1 Slicer** dans **Applications**.
 3. Premier lancement : **clic droit sur l'application → Ouvrir**. Pas de signature Apple payante, macOS avertit, c'est normal.
 4. Choisis le profil **Snapmaker U1**, saisis l'adresse de ta U1, puis synchronisation couleurs dans **Préparer**.
@@ -100,7 +100,7 @@ The slicer for your **Snapmaker U1** with **all your ACE spools**, in one app.
 
 > ⚠️ Mac build **not tested on a real Mac** yet (I don't have one): feedback welcome, please tell me if it works for you!
 
-1. Go to **[Releases](../../releases)** and download `MultiACE-U1-Slicer_Mac_universal_V2.5.5.dmg` (Apple Silicon + Intel).
+1. Go to **[Releases](../../releases)** and download `MultiACE-U1-Slicer_Mac_universal_V2.5.6.dmg` (Apple Silicon + Intel).
 2. Open the DMG, drag **MultiACE U1 Slicer** into **Applications**.
 3. First launch: **right-click the app → Open**. No paid Apple signature, macOS warns, this is expected.
 4. Select the **Snapmaker U1** profile, enter your U1 address, then colour sync in **Prepare**.

@@ -56,12 +56,12 @@ index b55408d2..3905bcfd 100644
 +# Recreate desktop + Start-menu shortcuts with the explicit new icon file
 +# (deleting the old .lnk first) and tell Explorer to refresh its icon cache.
 +set (CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
-+  Delete '$DESKTOP\\\\MultiACE U1 Slicer.lnk'
++  Delete '$DESKTOP\\MultiACE U1 Slicer.lnk'
 +  StrCmp $INSTALL_DESKTOP '1' 0 multiace_skip_desktop
-+  CreateShortCut '$DESKTOP\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  CreateShortCut '$DESKTOP\\MultiACE U1 Slicer.lnk' '$INSTDIR\\orca-slicer.exe' '' '$INSTDIR\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
 +  multiace_skip_desktop:
-+  Delete '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk'
-+  CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  Delete '$SMPROGRAMS\\$STARTMENU_FOLDER\\MultiACE U1 Slicer.lnk'
++  CreateShortCut '$SMPROGRAMS\\$STARTMENU_FOLDER\\MultiACE U1 Slicer.lnk' '$INSTDIR\\orca-slicer.exe' '' '$INSTDIR\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
 +  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 +")
  set (CPACK_PACKAGE_CHECKSUM SHA256)
@@ -763,7 +763,7 @@ index 240fcde4..3b3cd82e 100644
      auto logo_line    = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(2)));
      logo_line->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#009687")));
 diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
-index ba0043ab..451ca241 100644
+index ba0043ab..eb2e50cb 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 +++ b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 @@ -8,6 +8,10 @@
@@ -777,7 +777,7 @@ index ba0043ab..451ca241 100644
  #include <vector>
  #include <string>
  #include "libslic3r/Preset.hpp"
-@@ -71,8 +75,711 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
+@@ -71,8 +75,803 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
      return best_match_id;
  }
  
@@ -996,8 +996,10 @@ index ba0043ab..451ca241 100644
 +        }
 +    }
 +    for (const json& src : sources) {
-+        // ace_heads / ace_on_head: ACE unit -> wired head (array or dict).
-+        for (const char* key : {"ace_heads", "ace_on_head"}) {
++        // ace_on_head: ACE unit -> wired head (array or dict).
++        // (ace_heads is different: see below, it lists the ACE-driven
++        // heads themselves, per decay71 LOADOUT_API.)
++        for (const char* key : {"ace_on_head"}) {
 +            if (!src.contains(key))
 +                continue;
 +            const json& raw = src[key];
@@ -1035,6 +1037,41 @@ index ba0043ab..451ca241 100644
 +                                  (row.contains("toolhead") && json_int_or_none(row["toolhead"], head));
 +            if (has_ace && has_head && 0 <= ace && ace <= 3 && 0 <= head && head <= 3)
 +                out.emplace(head, ace);
++        }
++        // ace_heads (real livedata shape): list of the ACE-driven heads,
++        // e.g. [0, 2] for ACE units wired to T1 and T3. Pair them in
++        // order with the connected ACE units (connected_aces when the
++        // head_ctx carries it, else the aces list order). head_ace,
++        // when present, has already filled the map and wins (emplace).
++        if (src.contains("ace_heads") && src["ace_heads"].is_array()) {
++            std::vector<int> units;
++            const json connected = src.value("connected_aces", json{});
++            if (connected.is_array()) {
++                for (const json& item : connected) {
++                    int ace = -1;
++                    if (json_int_or_none(item, ace) && 0 <= ace && ace <= 3)
++                        units.push_back(ace);
++                }
++            }
++            if (units.empty()) {
++                for (const json& ace_row : json_rows(state.value("aces", json{}))) {
++                    int ace = -1;
++                    if (ace_row.is_object() && ace_row.contains("idx") &&
++                        json_int_or_none(ace_row["idx"], ace) && 0 <= ace && ace <= 3)
++                        units.push_back(ace);
++                }
++                std::sort(units.begin(), units.end());
++            }
++            size_t i = 0;
++            for (const json& item : src["ace_heads"]) {
++                int head = -1;
++                if (json_int_or_none(item, head) && 0 <= head && head <= 3) {
++                    const int ace = i < units.size() ? units[i] : static_cast<int>(i);
++                    if (0 <= ace && ace <= 3)
++                        out.emplace(head, ace);
++                    ++i;
++                }
++            }
 +        }
 +    }
 +    for (const json& ace : json_rows(state.value("aces", json{}))) {
@@ -1341,6 +1378,31 @@ index ba0043ab..451ca241 100644
 +                    }
 +                }
 +            }
++            // Stock-feeder identity usually lives only in the printer's
++            // print_task_config parallel arrays (index = head), merged
++            // into the state by the fetch below. Fill only what the
++            // multiACE rows did not already give; never invent.
++            const json ptc = state.value("print_task_config", json{});
++            if (ptc.is_object()) {
++                auto ptc_at = [&](const char* key) -> json {
++                    const json arr = ptc.value(key, json{});
++                    return arr.is_array() && head < static_cast<int>(arr.size()) ? arr[head] : json{};
++                };
++                const json exist = ptc_at("filament_exist");
++                if (!exist.is_boolean() || exist.get<bool>()) {
++                    if (!json_truthy(ident.value("color", json{})) &&
++                        !json_truthy(ident.value("colour", json{})))
++                        ident["color"] = ptc_at("filament_color_rgba");
++                    if (!json_truthy(ident.value("material", json{})) &&
++                        !json_truthy(ident.value("type", json{})))
++                        ident["material"] = ptc_at("filament_type");
++                    if (!json_truthy(ident.value("brand", json{})) &&
++                        !json_truthy(ident.value("vendor", json{})))
++                        ident["brand"] = ptc_at("filament_vendor");
++                    if (!json_truthy(ident.value("subtype", json{})))
++                        ident["subtype"] = ptc_at("filament_sub_type");
++                }
++            }
 +            MultiAceLane lane;
 +            lane.head   = head;
 +            lane.feeder = true;
@@ -1381,13 +1443,12 @@ index ba0043ab..451ca241 100644
 +    // carry Moonraker's 7125 port, while multiACE is served on the same
 +    // host's web origin. Try the configured origin first, then the same
 +    // host on the default web ports. Read-only GET only.
-+    std::vector<std::string> candidates;
-+    auto add_candidate = [&](const std::string& base) {
-+        const std::string url = join_url(base, "/multiace/api/state");
-+        if (!url.empty() && std::find(candidates.begin(), candidates.end(), url) == candidates.end())
-+            candidates.push_back(url);
++    std::vector<std::string> origins;
++    auto add_origin = [&](const std::string& base) {
++        if (!base.empty() && std::find(origins.begin(), origins.end(), base) == origins.end())
++            origins.push_back(base);
 +    };
-+    add_candidate(device_info.base_url);
++    add_origin(device_info.base_url);
 +    {
 +        std::string host = device_info.dev_ip;
 +        const size_t scheme = host.find("://");
@@ -1401,40 +1462,71 @@ index ba0043ab..451ca241 100644
 +        if (std::count(host.begin(), host.end(), ':') == 1)
 +            host = host.substr(0, host.find(':'));
 +        if (!host.empty()) {
-+            add_candidate("http://" + host);
-+            add_candidate("https://" + host);
++            add_origin("http://" + host);
++            add_origin("https://" + host);
 +        }
 +    }
-+    if (candidates.empty())
++    if (origins.empty())
 +        return false;
 +
-+    std::string response_body;
-+    bool        success = false;
-+    for (const std::string& url : candidates) {
-+        auto http = Http::get(url);
-+        if (!device_info.api_key.empty())
-+            http.header("X-Api-Key", device_info.api_key);
-+        http.timeout_connect(3)
-+            .timeout_max(6)
-+            .on_complete([&](std::string body, unsigned status) {
-+                if (status == 200) {
-+                    response_body = std::move(body);
-+                    success       = true;
-+                }
-+            })
-+            .on_error([](std::string, std::string, unsigned) {})
-+            .perform_sync();
-+        if (success && !response_body.empty())
-+            break;
-+        success = false;
-+        response_body.clear();
++    // One read-only GET, first origin that answers 200 with a JSON object.
++    auto get_json = [&](const std::string& path) -> json {
++        for (const std::string& origin : origins) {
++            const std::string url = join_url(origin, path);
++            if (url.empty())
++                continue;
++            std::string body;
++            bool        ok = false;
++            auto        http = Http::get(url);
++            if (!device_info.api_key.empty())
++                http.header("X-Api-Key", device_info.api_key);
++            http.timeout_connect(3)
++                .timeout_max(6)
++                .on_complete([&](std::string response, unsigned status) {
++                    if (status == 200) {
++                        body = std::move(response);
++                        ok   = true;
++                    }
++                })
++                .on_error([](std::string, std::string, unsigned) {})
++                .perform_sync();
++            if (ok && !body.empty()) {
++                json parsed = json::parse(body, nullptr, false, true);
++                if (!parsed.is_discarded() && parsed.is_object())
++                    return parsed;
++            }
++        }
++        return json{};
++    };
++
++    json state = get_json("/multiace/api/state");
++    if (!state.is_object() || !state.contains("aces"))
++        return false;
++
++    // Head wiring (head_ace / ace_heads / feeders) is NOT in the
++    // dashboard state: per decay71 LOADOUT_API it lives in
++    // /preflight/livedata's head_ctx, the exact shape multiACE's own
++    // preflight consumes. Without it a Head install synced only its
++    // ACE lanes and dropped the stock-feeder heads (1 ACE = 4 colours
++    // instead of 7). Read-only, optional: older multiACE without the
++    // endpoint keeps the state-only behaviour.
++    const json livedata = get_json("/multiace/api/preflight/livedata");
++    if (livedata.is_object() && livedata.contains("head_ctx") &&
++        livedata["head_ctx"].is_object())
++        state["head_ctx"] = livedata["head_ctx"];
++
++    // Stock-feeder identity (colour/material per head) lives in the
++    // printer's print_task_config, not in multiACE. Merge it read-only
++    // so feeder lanes carry their real colour; failure just leaves
++    // feeder lanes empty placeholders, never invented.
++    if (multiace_mode_of(state) == "head") {
++        const json query = get_json("/printer/objects/query?print_task_config");
++        if (query.is_object() && query.contains("result") &&
++            query["result"].is_object() && query["result"].contains("status") &&
++            query["result"]["status"].is_object() &&
++            query["result"]["status"].contains("print_task_config"))
++            state["print_task_config"] = query["result"]["status"]["print_task_config"];
 +    }
-+    if (!success || response_body.empty())
-+        return false;
-+
-+    const json state = json::parse(response_body, nullptr, false, true);
-+    if (state.is_discarded() || !state.is_object() || !state.contains("aces"))
-+        return false;
 +
 +    const std::vector<MultiAceLane> lanes = sync_lanes(state);
 +    const bool any_filament = std::any_of(lanes.begin(), lanes.end(),
@@ -1489,7 +1581,7 @@ index ba0043ab..451ca241 100644
  SnapmakerPrinterAgent::SnapmakerPrinterAgent(std::string log_dir) : MoonrakerPrinterAgent(std::move(log_dir)) {}
  
  AgentInfo SnapmakerPrinterAgent::get_agent_info_static()
-@@ -112,6 +819,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
+@@ -112,6 +911,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
  
  bool SnapmakerPrinterAgent::fetch_filament_info(std::string dev_id, FilamentSyncMode /*sync_mode*/)
  {
@@ -1534,10 +1626,10 @@ index 39b64208..13435e7d 100644
  
  } // namespace Slic3r
 diff --git a/version.inc b/version.inc
-index 99630ca8..66fff5ee 100644
+index 99630ca8..f44196c2 100644
 --- a/version.inc
 +++ b/version.inc
-@@ -1,13 +1,19 @@
+@@ -1,20 +1,26 @@
  # Included by CMakeLists, edited by the build script
  # (the version numbers are generated by the build script from the git current label)
  
@@ -1556,7 +1648,15 @@ index 99630ca8..66fff5ee 100644
  set(BBL_INTERNAL_TESTING "0")
  endif()
 -set(SoftFever_VERSION "2.5.4")
-+set(SoftFever_VERSION "2.5.5")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.4)
++set(SoftFever_VERSION "2.5.6")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.4)
  string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)"
         SoftFever_VERSION_MATCH ${SoftFever_VERSION})
  set(ORCA_VERSION_MAJOR ${CMAKE_MATCH_1})
+ set(ORCA_VERSION_MINOR ${CMAKE_MATCH_2})
+ set(ORCA_VERSION_PATCH ${CMAKE_MATCH_3})
+ 
+-set(SLIC3R_VERSION "02.08.01.55")
++set(SLIC3R_VERSION "02.08.01.56")
+ 
+ if (NOT DEFINED ORCA_UPDATER_SIG_KEY)
+     set(ORCA_UPDATER_SIG_KEY "" CACHE STRING "Base64url encoded updater signature key")
