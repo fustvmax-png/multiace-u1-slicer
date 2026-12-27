@@ -131,6 +131,7 @@ jobs:
           retention-days: 14
           compression-level: 0
       - name: Attach assets to draft release v2.5.7
+        if: false
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
