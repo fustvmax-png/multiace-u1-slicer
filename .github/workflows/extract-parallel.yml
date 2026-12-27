@@ -1,6 +1,8 @@
 name: Extract parallel test
 on:
-  workflow_dispatch:
+  push:
+    branches: [test-parallele-20261227]
+    paths: [.github/workflows/extract-parallel.yml]
 permissions:
   contents: write
 concurrency:
