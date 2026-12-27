@@ -1,0 +1,10 @@
+{
+	"type": "machine",
+	"name": "Snapmaker U1 MultiACE (0.8 nozzle)",
+	"inherits": "Snapmaker U1 (0.8 nozzle)",
+	"setting_id": "QCUP2AAQqK0Xu1c7",
+	"instantiation": "true",
+	"printer_model": "Snapmaker U1",
+	"printer_variant": "0.8",
+	"printer_agent": "multiace_u1"
+}

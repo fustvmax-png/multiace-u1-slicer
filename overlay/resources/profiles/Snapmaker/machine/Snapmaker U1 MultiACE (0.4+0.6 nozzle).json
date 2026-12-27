@@ -1,0 +1,11 @@
+{
+	"type": "machine",
+	"name": "Snapmaker U1 MultiACE (0.4+0.6 nozzle)",
+	"inherits": "Snapmaker U1 (0.4+0.6 nozzle)",
+	"setting_id": "EA7VxG7s48a1O6te",
+	"instantiation": "true",
+	"printer_model": "Snapmaker U1",
+	"printer_variant": "0.4+0.6",
+	"printer_agent": "multiace_u1",
+	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.4+0.6 nozzle)"
+}

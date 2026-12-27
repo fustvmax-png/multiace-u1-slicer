@@ -21,13 +21,13 @@ index b55408d2..c25d47b4 100644
  
 -set (CPACK_PACKAGE_NAME "OrcaSlicer")
 -set (CPACK_PACKAGE_VENDOR "SoftFever")
-+set (CPACK_PACKAGE_NAME "MultiACE U1 Slicer")
++set (CPACK_PACKAGE_NAME "MultiACE U1 Slicer Test")
 +set (CPACK_PACKAGE_VENDOR "fustvmax-png (unofficial fork)")
  set (CPACK_PACKAGE_VERSION_MAJOR "${ORCA_VERSION_MAJOR}")
  set (CPACK_PACKAGE_VERSION_MINOR "${ORCA_VERSION_MINOR}")
  set (CPACK_PACKAGE_VERSION_PATCH "${ORCA_VERSION_PATCH}")
 -set (CPACK_PACKAGE_FILE_NAME "OrcaSlicer_Windows_Installer_V${SoftFever_VERSION}")
-+set (CPACK_PACKAGE_FILE_NAME "MultiACE-U1-Slicer_Windows_Installer_V${SoftFever_VERSION}")
++set (CPACK_PACKAGE_FILE_NAME "MultiACE-U1-Slicer-Test_Windows_Installer_V${SoftFever_VERSION}")
  # Suffix the Windows installer with its target arch so the x64 and arm64 builds
  # produce distinct filenames (matches ARCH_SUFFIX in build_orca.yml). Same
  # CMAKE_SYSTEM_PROCESSOR mapping used by orcaslicer_copy_dlls() above.
@@ -36,7 +36,7 @@ index b55408d2..c25d47b4 100644
      endif ()
  endif ()
 -set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "Orca Slicer is an open source slicer for FDM printers")
-+set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "MultiACE U1 Slicer is an unofficial OrcaSlicer fork for Snapmaker U1 MultiACE")
++set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "MultiACE U1 Slicer Test is an unofficial private test OrcaSlicer fork for Snapmaker U1 MultiACE")
  set (CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/OrcaSlicer/OrcaSlicer")
  set (CPACK_PACKAGE_INSTALL_DIRECTORY ${CPACK_PACKAGE_NAME})
  set (CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/resources/images\\\\OrcaSlicer.ico")
@@ -56,22 +56,22 @@ index b55408d2..c25d47b4 100644
 +# Recreate desktop + Start-menu shortcuts with the explicit new icon file
 +# (deleting the old .lnk first) and tell Explorer to refresh its icon cache.
 +set (CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
-+  Delete '$DESKTOP\\\\MultiACE U1 Slicer.lnk'
++  Delete '$DESKTOP\\\\MultiACE U1 Slicer Test.lnk'
 +  StrCmp $INSTALL_DESKTOP '1' 0 multiace_skip_desktop
-+  CreateShortCut '$DESKTOP\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  CreateShortCut '$DESKTOP\\\\MultiACE U1 Slicer Test.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer Test'
 +  multiace_skip_desktop:
-+  Delete '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk'
-+  CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer'
++  Delete '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer Test.lnk'
++  CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\MultiACE U1 Slicer Test.lnk' '$INSTDIR\\\\orca-slicer.exe' '' '$INSTDIR\\\\MultiACEU1Slicer.ico' 0 SW_SHOWNORMAL '' '$INSTDIR' 'MultiACE U1 Slicer Test'
 +  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 +")
  set (CPACK_PACKAGE_CHECKSUM SHA256)
 -set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "OrcaSlicer")
-+set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "MultiACEU1Slicer")
++set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "MultiACEU1SlicerTest")
  set (CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
  set (CPACK_NSIS_EXECUTABLES_DIRECTORY ".")
  # set (CPACK_NSIS_MODIFY_PATH "ON")
 -set(CPACK_PACKAGE_EXECUTABLES "orca-slicer;OrcaSlicer")
-+set(CPACK_PACKAGE_EXECUTABLES "orca-slicer;MultiACE U1 Slicer")
++set(CPACK_PACKAGE_EXECUTABLES "orca-slicer;MultiACE U1 Slicer Test")
  set(CPACK_CREATE_DESKTOP_LINKS "orca-slicer")
  set (CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE.txt) # must also include in install command
  
@@ -2631,8 +2631,8 @@ index b2dad99a..c4390e14 100644
 -    maybe_attach_updater_signature(http, query_string, version_check_url);
 -
 -    http.header("accept", "application/vnd.github.v3+json")
-+    // MultiACE U1 Slicer fork: automatic update check against OUR GitHub
-+    // releases only. Never offer a stock OrcaSlicer update (it would
++    // MultiACE U1 Slicer Test: private parallel build, auto-update OFF.
++    if (true) return; // never offer any update from the test build
 +    // replace this fork and its MultiACE integration), never touch any
 +    // multiACE setting, and stay silent on any network failure.
 +    // Called at startup (by_user == 0) and from Help > Check for Updates.
@@ -2849,7 +2849,7 @@ index 311bce65..664e4cbe 100644
  
  UpdateVersionDialog::UpdateVersionDialog(wxWindow *parent)
 -    : DPIDialog(parent, wxID_ANY, _L("New version of Orca Slicer"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX | wxRESIZE_BORDER)
-+    : DPIDialog(parent, wxID_ANY, _L("New version of MultiACE U1 Slicer"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX | wxRESIZE_BORDER)
++    : DPIDialog(parent, wxID_ANY, _L("New version of MultiACE U1 Slicer Test"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX | wxRESIZE_BORDER)
  {
      SetBackgroundColour(*wxWHITE);
  
@@ -2882,7 +2882,7 @@ index 311bce65..664e4cbe 100644
 -        m_text_up_info->SetLabel(wxString::Format(_L("New version available: %s. Please update OrcaSlicer from the Microsoft Store."), version));
 -    else
 -        m_text_up_info->SetLabel(wxString::Format(_L("Click to download new version in default browser: %s"), version));
-+    m_text_up_info->SetLabel(wxString::Format(_L("New MultiACE U1 Slicer version available: %s (you have %s). Click Download to open the release page."), version, wxString(SoftFever_VERSION)));
++    m_text_up_info->SetLabel(wxString::Format(_L("New MultiACE U1 Slicer Test version available: %s (you have %s). Click Download to open the release page."), version, wxString(SoftFever_VERSION)));
      auto data_buf_in = release_note.utf8_str();
      auto bg_color = StateColor::darkModeColorFor(wxColour("#FFFFFF")).GetAsString();
      auto fg_color = StateColor::darkModeColorFor(wxColour("#262E30")).GetAsString();
@@ -3903,20 +3903,20 @@ index 99630ca8..2a1bae90 100644
  
 -set(SLIC3R_APP_NAME "OrcaSlicer")
 -set(SLIC3R_APP_KEY "OrcaSlicer")
-+# MultiACE U1 Slicer fork (unofficial, based on OrcaSlicer 2.5.4):
++# MultiACE U1 Slicer fork (unofficial, based on OrcaSlicer 2.5.5):
 +# APP_NAME is the displayed name; APP_KEY is the technical key, so the
-+# config folder (%APPDATA%\MultiACEU1Slicer on Windows) and the .conf file
++# config folder (%APPDATA%\MultiACEU1SlicerTest on Windows) and the .conf file
 +# stay separate from a stock OrcaSlicer install and never overwrite it.
 +# Translation catalogs keep the upstream "OrcaSlicer" domain name; the few
 +# call sites that used APP_KEY as catalog domain are pinned to it.
-+set(SLIC3R_APP_NAME "MultiACE U1 Slicer")
-+set(SLIC3R_APP_KEY "MultiACEU1Slicer")
++set(SLIC3R_APP_NAME "MultiACE U1 Slicer Test")
++set(SLIC3R_APP_KEY "MultiACEU1SlicerTest")
  
  if(NOT DEFINED BBL_INTERNAL_TESTING)
  set(BBL_INTERNAL_TESTING "0")
  endif()
--set(SoftFever_VERSION "2.5.4")
-+set(SoftFever_VERSION "2.5.8")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.4)
+-set(SoftFever_VERSION "2.5.5")
++set(SoftFever_VERSION "2.5.9")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.5)
  string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)"
         SoftFever_VERSION_MATCH ${SoftFever_VERSION})
  set(ORCA_VERSION_MAJOR ${CMAKE_MATCH_1})
