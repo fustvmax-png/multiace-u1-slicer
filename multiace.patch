@@ -1518,6 +1518,89 @@ index e39053ad..66e2fa8f 100644
  	"machine_pause_gcode": "M600",
  	"layer_change_gcode": ";AFTER_LAYER_CHANGE\n;[layer_z]\nSET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count} CURRENT_LAYER={layer_num+1}",
  	"nozzle_volume": [
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json
+new file mode 100644
+index 00000000..8214641e
+--- /dev/null
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json	
+@@ -0,0 +1,10 @@
++{
++	"type": "machine",
++	"name": "Snapmaker U1 MultiACE (0.2 nozzle)",
++	"inherits": "Snapmaker U1 (0.2 nozzle)",
++	"setting_id": "qOnmb8XnzegbEinG",
++	"instantiation": "true",
++	"printer_model": "Snapmaker U1",
++	"printer_variant": "0.2",
++	"printer_agent": "multiace_u1"
++}
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json
+new file mode 100644
+index 00000000..43312ee6
+--- /dev/null
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json	
+@@ -0,0 +1,11 @@
++{
++	"type": "machine",
++	"name": "Snapmaker U1 MultiACE (0.4 nozzle)",
++	"inherits": "Snapmaker U1 (0.4 nozzle)",
++	"setting_id": "VzJDJTEcUM2WUALx",
++	"instantiation": "true",
++	"printer_model": "Snapmaker U1",
++	"printer_variant": "0.4",
++	"printer_agent": "multiace_u1",
++	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.4 nozzle)"
++}
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json
+new file mode 100644
+index 00000000..4ea5a371
+--- /dev/null
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json	
+@@ -0,0 +1,11 @@
++{
++	"type": "machine",
++	"name": "Snapmaker U1 MultiACE (0.4+0.6 nozzle)",
++	"inherits": "Snapmaker U1 (0.4+0.6 nozzle)",
++	"setting_id": "EA7VxG7s48a1O6te",
++	"instantiation": "true",
++	"printer_model": "Snapmaker U1",
++	"printer_variant": "0.4+0.6",
++	"printer_agent": "multiace_u1",
++	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.4+0.6 nozzle)"
++}
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json
+new file mode 100644
+index 00000000..4d9d6b53
+--- /dev/null
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json	
+@@ -0,0 +1,11 @@
++{
++	"type": "machine",
++	"name": "Snapmaker U1 MultiACE (0.6 nozzle)",
++	"inherits": "Snapmaker U1 (0.6 nozzle)",
++	"setting_id": "12KXnk7cZYQQfNNg",
++	"instantiation": "true",
++	"printer_model": "Snapmaker U1",
++	"printer_variant": "0.6",
++	"printer_agent": "multiace_u1",
++	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.6 nozzle)"
++}
+diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json
+new file mode 100644
+index 00000000..e25a724f
+--- /dev/null
++++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json	
+@@ -0,0 +1,10 @@
++{
++	"type": "machine",
++	"name": "Snapmaker U1 MultiACE (0.8 nozzle)",
++	"inherits": "Snapmaker U1 (0.8 nozzle)",
++	"setting_id": "QCUP2AAQqK0Xu1c7",
++	"instantiation": "true",
++	"printer_model": "Snapmaker U1",
++	"printer_variant": "0.8",
++	"printer_agent": "multiace_u1"
++}
 diff --git a/resources/profiles/Snapmaker/machine/fdm_U1.json b/resources/profiles/Snapmaker/machine/fdm_U1.json
 index f720538a..699be21e 100644
 --- a/resources/profiles/Snapmaker/machine/fdm_U1.json
