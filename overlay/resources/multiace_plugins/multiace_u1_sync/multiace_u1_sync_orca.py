@@ -5,7 +5,7 @@
 # name = "MultiACE U1 Sync pour OrcaSlicer (Snapmaker U1) - test"
 # description = "MultiACE U1 printer agent by fustvmax-png: ACE spools in OrcaSlicer native filament AMS synchronisation (Prepare sync icon), in addition to MultiACE U1 Pro. / Agent imprimante MultiACE U1 par fustvmax-png : les bobines ACE dans la synchronisation filament AMS native d'OrcaSlicer (icone synchro de Preparer), en plus de MultiACE U1 Pro."
 # author = "fustvmax-png"
-# version = "0.3.10"
+# version = "0.3.11"
 # ///
 """MultiACE U1 Sync 0.3.9-test : synchronisation comme la video.
 
@@ -230,7 +230,7 @@ import uuid
 
 import orca
 
-VERSION = "0.3.10-test"
+VERSION = "0.3.11-test"
 TAB_NAME = "MultiACE Sync"
 TIMEOUT = 8
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -1422,6 +1422,30 @@ def fetch_state(host):
             raise SyncError("Klipper n'est pas pret sur la U1 : "
                             "attends puis reessaie.")
         raise SyncError("Etat multiACE absent dans la reponse de la U1.")
+    # Head wiring (head_ace / ace_heads / feeders) is NOT in /state:
+    # per decay71 LOADOUT_API it lives in /preflight/livedata head_ctx.
+    # Without this merge a Head install synced only its ACE lanes and
+    # dropped the stock-feeder heads (1 ACE = 4 instead of 7), even
+    # though the native agent was fixed: this Python agent is the one
+    # answering when the profile selects multiace_u1. Read-only,
+    # optional on older multiACE.
+    def _get_json(path):
+        try:
+            req = urllib.request.Request(origin_of(host) + path,
+                                         method="GET")
+            with _OPENER.open(req, timeout=TIMEOUT) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+    live = _get_json("/multiace/api/preflight/livedata")
+    if isinstance(live.get("head_ctx"), dict):
+        state["head_ctx"] = live["head_ctx"]
+    if mode_of(state) == "head":
+        query = _get_json("/printer/objects/query?print_task_config")
+        status = ((query.get("result") or {}).get("status") or {})
+        if isinstance(status.get("print_task_config"), dict):
+            state["print_task_config"] = status["print_task_config"]
     return state
 
 
@@ -1692,6 +1716,38 @@ def sync_lanes(state):
             out.extend(x for x in lanes if x.get("ace") == head_ace[head])
         elif head in feeders:
             ident = _identity_of(heads.get(head) or {})
+            # Identity may live only in manual_heads or in the
+            # printer print_task_config parallel arrays (index=head).
+            for src in (state, state.get("head_ctx") or {}):
+                manual = src.get("manual_heads") if isinstance(src, dict) else None
+                if isinstance(manual, dict):
+                    manual = [manual.get(str(i), manual.get(i))
+                              for i in range(4)]
+                if isinstance(manual, list):
+                    for i, item in enumerate(manual[:4]):
+                        if not isinstance(item, dict):
+                            continue
+                        mh = _int_or_none(item.get("head",
+                                                   item.get("idx", i)))
+                        if mh == head:
+                            for k, v in _identity_of(item).items():
+                                if v and not ident.get(k):
+                                    ident[k] = v
+            ptc = state.get("print_task_config")
+            if isinstance(ptc, dict):
+                def _at(key):
+                    arr = ptc.get(key)
+                    return arr[head] if isinstance(arr, list) \
+                        and head < len(arr) else None
+                if _at("filament_exist") is not False:
+                    if not (ident.get("color") or ident.get("colour")):
+                        ident["color"] = _at("filament_color_rgba")
+                    if not (ident.get("material") or ident.get("type")):
+                        ident["material"] = _at("filament_type")
+                    if not (ident.get("brand") or ident.get("vendor")):
+                        ident["brand"] = _at("filament_vendor")
+                    if not ident.get("subtype"):
+                        ident["subtype"] = _at("filament_sub_type")
             colour = norm_colour(ident.get("color")
                                  or ident.get("colour") or "")
             material = str(ident.get("material")
@@ -2998,22 +3054,29 @@ def _restart_note_for_host(host):
 
 PAGE = r"""<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
 <style>
-body{font-family:system-ui,sans-serif;background:#06281f;color:#e9ecef;
-margin:0;padding:18px}h1{font-size:20px;margin:0 0 6px}
-.card{background:#0b3d2e;border:1px solid #10b98155;border-radius:14px;
-padding:14px;margin:12px 0}ol{margin:6px 0;padding-left:22px;line-height:1.55}
-input{width:260px;padding:9px;border-radius:9px;border:1px solid #10b981;
-background:#04231a;color:#fff;font-size:15px}
-button{background:#10b981;color:#04231a;border:0;border-radius:999px;
-padding:10px 18px;font-weight:700;cursor:pointer;font-size:15px}
+:root{color-scheme:dark!important}
+*{box-sizing:border-box}
+html,body{background:#06281f!important;color:#ffffff!important}
+body{font-family:system-ui,sans-serif;margin:0;padding:18px;font-size:15px;line-height:1.5}
+h1,h2,h3,p,li,div,span,b,strong,label{color:#ffffff!important}
+h1{font-size:20px;margin:0 0 6px}
+.card{background:#0b3d2e!important;color:#ffffff!important;border:1px solid #34d399;border-radius:14px;padding:14px;margin:12px 0}
+ol{margin:6px 0;padding-left:22px;line-height:1.55}
+a{color:#a7f3d0!important}
+input:not([type=color]):not([type=checkbox]):not([type=radio]){width:260px;max-width:100%;padding:9px;border-radius:9px;border:1px solid #34d399;background:#021a13!important;color:#ffffff!important;font-size:15px}
+input::placeholder{color:#d1fae5!important;opacity:1!important}
+button{background:#10b981!important;color:#021a13!important;border:0;border-radius:999px;padding:10px 18px;font-weight:800;cursor:pointer;font-size:15px}
+button:hover,button:focus-visible{outline:3px solid #a7f3d0;outline-offset:2px}
+button:disabled{opacity:.78!important;cursor:default}
 .lanes{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.lane{border:1px solid #ffffff33;border-radius:10px;padding:8px 10px;
-min-width:118px}.dot{display:inline-block;width:14px;height:14px;
-border-radius:50%;border:1px solid #fff8;vertical-align:-2px;margin-right:6px}
-#msg{white-space:pre-wrap;line-height:1.45}.small{opacity:.85;font-size:13px}
+.lane{background:#06281f!important;color:#ffffff!important;border:1px solid #a7f3d0;border-radius:10px;padding:8px 10px;min-width:118px}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid #fff;vertical-align:-2px;margin-right:6px}
+#msg,#setup{color:#ffffff!important;white-space:pre-wrap;line-height:1.5}
+.small{color:#eafff3!important;opacity:1!important;font-size:13.5px}
+::selection{background:#2563eb!important;color:#ffffff!important}
 </style></head><body>
 <h1>MultiACE U1 — synchronisation native</h1>
-<div style="font-size:22px;font-weight:800;color:#7CFC9B">Version 0.3.10-test</div>
+<div style="font-size:22px;font-weight:800;color:#7CFC9B">Version 0.3.11-test</div>
 <div class="small">Plugin intégré à MultiACE U1 Slicer, rien à installer.</div>
 <div class="small">Les ACE arrivent dans la fenêtre d'Orca
 « Synchroniser les informations de filament AMS », comme dans ta vidéo.
