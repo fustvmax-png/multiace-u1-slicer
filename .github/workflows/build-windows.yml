@@ -1,4 +1,4 @@
-name: MultiACE Windows Build (Test parallèle)
+name: MultiACE U1 Slicer Test Windows Build
 on:
   workflow_dispatch:
 permissions:
@@ -31,65 +31,127 @@ jobs:
         run: |
           git -C orca-src apply --check ../overlay-repo/multiace.patch
           git -C orca-src apply ../overlay-repo/multiace.patch
-          foreach ($dir in @('overlay-repo/overlay/resources/multiace_plugins/multiace_u1_pro','overlay-repo/overlay/resources/profiles')) {
+          foreach ($dir in @('overlay-repo/overlay/resources/multiace_plugins/multiace_u1_pro','overlay-repo/overlay/resources/multiace_plugins/multiace_u1_sync')) {
             $parts = Get-ChildItem "$dir/*.b64part*" | Sort-Object Name
             if ($parts) {
-              $b64 = ($parts | ForEach-Object { Get-Content -Raw $_.FullName }) -join ''
-              $zipPath = Join-Path $dir 'decoded.zip'
-              [IO.File]::WriteAllBytes($zipPath, [Convert]::FromBase64String($b64))
-              Expand-Archive -Force $zipPath $dir
-              Remove-Item $zipPath
+              $b64 = ($parts | ForEach-Object { Get-Content $_.FullName -Raw }) -join ''
+              $target = Join-Path $dir (($parts[0].Name -replace '\.b64part\d+$',''))
+              $decoded = [Convert]::FromBase64String($b64)
+              if (Test-Path $target) {
+                # The committed .py is authoritative: stale b64 parts must
+                # never silently overwrite it (2026-12-27: Pro 2.0.30
+                # committed alone, old parts restored 2.0.29 in the build
+                # and the windows stayed unreadable).
+                $current = [IO.File]::ReadAllBytes((Join-Path (Get-Location) $target))
+                if ([Convert]::ToBase64String($current) -ne [Convert]::ToBase64String($decoded)) {
+                  Write-Host "::warning::$target differs from its b64 parts; keeping the committed .py"
+                }
+              } else {
+                [IO.File]::WriteAllBytes((Join-Path (Get-Location) $target), $decoded)
+                Write-Host "Reassembled $target"
+              }
               $parts | Remove-Item
             }
           }
           Copy-Item -Recurse -Force overlay-repo/overlay/* orca-src/
-      - name: Cache dependencies
-        uses: actions/cache@v6
+          Copy-Item overlay-repo/README-MULTIACE.md,overlay-repo/NOTICE-MULTIACE.md orca-src/
+          git -C orca-src status --short
+      - uses: lukka/get-cmake@latest
         with:
-          path: orca-src/deps/build
-          key: orca255-${{ hashFiles('orca-src/deps/**') }}
+          cmakeVersion: '~4.3.0'
+          useLocalCache: true
+          useCloudCache: true
+      - uses: microsoft/setup-msbuild@v3
+      - name: Restore deps cache
+        id: deps-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: orca-src/deps/build/OrcaSlicer_dep
+          key: windows-x64-clang-deps-orca255-${{ hashFiles('orca-src/deps/**') }}
+      - name: Build dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        working-directory: orca-src
+        run: |
+          choco install strawberryperl -y --no-progress
+          New-Item -ItemType Directory -Force deps/build | Out-Null
+          $deps = (Resolve-Path deps/build).Path.Replace('\','/')
+          .\build_win.bat -d --arch x64 --deps-dir $deps -l -x
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Save deps cache
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: orca-src/deps/build/OrcaSlicer_dep
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
+      - name: Prune deps build tree
+        shell: pwsh
+        run: |
+          Get-ChildItem orca-src/deps/build -Exclude OrcaSlicer_dep -ErrorAction SilentlyContinue |
+            Remove-Item -Recurse -Force
+          Remove-Item -Recurse -Force orca-src/deps/DL_CACHE -ErrorAction SilentlyContinue
+          Get-PSDrive D | Format-List Used,Free
       - name: Install NSIS
         shell: pwsh
         run: |
-          $zip = "$env:RUNNER_TEMP\nsis.zip"
-          Invoke-WebRequest "https://downloads.sourceforge.net/project/nsis/NSIS%203/$env:NSIS_VERSION/nsis-$env:NSIS_VERSION.zip" -OutFile $zip
-          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:NSIS_SHA256) { throw 'NSIS hash mismatch' }
-          Expand-Archive $zip "$env:RUNNER_TEMP\nsis"
-          $exe = Get-ChildItem "$env:RUNNER_TEMP\nsis" -Recurse -Filter makensis.exe | Select-Object -First 1
-          Split-Path $exe.FullName | Out-File $env:GITHUB_PATH -Append
-      - name: Build dependencies
-        shell: cmd
-        working-directory: orca-src
-        run: build_release_vs2022.bat deps
+          $zip = Join-Path $env:RUNNER_TEMP "nsis-$env:NSIS_VERSION.zip"
+          curl.exe -fsSL --retry 5 --retry-all-errors --retry-delay 15 -o $zip "https://downloads.sourceforge.net/project/nsis/NSIS%203/$env:NSIS_VERSION/nsis-$env:NSIS_VERSION.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS download failed' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:NSIS_SHA256) { throw 'NSIS SHA256 mismatch' }
+          Expand-Archive $zip $env:RUNNER_TEMP
+          $nsisDir = Join-Path $env:RUNNER_TEMP "nsis-$env:NSIS_VERSION"
+          & (Join-Path $nsisDir 'makensis.exe') /VERSION
+          $nsisDir | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
       - name: Build slicer
+        shell: pwsh
+        working-directory: orca-src
+        run: |
+          $deps = (Resolve-Path deps/build).Path.Replace('\','/')
+          .\build_win.bat -s -i --arch x64 --build-dir build --deps-dir $deps -l -x
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build preset cache
         shell: cmd
         working-directory: orca-src
-        run: build_release_vs2022.bat slicer
-      - name: Package installer and portable
+        run: scripts\build_preset_cache.bat --prune-source "build" "resources\profiles" "build\OrcaSlicer\resources\profiles"
+      - name: Create installer
         shell: pwsh
+        working-directory: orca-src/build
         run: |
-          $installer = Get-ChildItem orca-src/build -Recurse -Filter 'MultiACE-U1-Slicer-Test_Windows_Installer_*.exe' | Select-Object -First 1
-          if (-not $installer) { throw 'Installer not found' }
-          Copy-Item $installer.FullName .
-          $portableDir = Get-ChildItem orca-src/build -Directory -Filter '*_win64_portable' | Select-Object -First 1
-          if (-not $portableDir) { throw 'Portable directory not found' }
-          Compress-Archive -Path "$($portableDir.FullName)\*" -DestinationPath 'MultiACE-U1-Slicer-Test-Windows-portable.zip'
+          cpack -G NSIS
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content _CPack_Packages/*/NSIS/NSISOutput.log -Tail 80 -ErrorAction SilentlyContinue
+            exit 1
+          }
+      - name: Package portable and hashes
+        shell: pwsh
+        working-directory: orca-src/build
+        run: |
+          & 'C:/Program Files/7-Zip/7z.exe' a -tzip MultiACE-U1-Slicer-Test-Windows-x64-portable.zip OrcaSlicer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $files = Get-ChildItem MultiACE-U1-Slicer-Test_Windows_Installer_*.exe,MultiACE-U1-Slicer-Test-Windows-x64-portable.zip
+          $files | ForEach-Object { "$(Get-FileHash $_.FullName -Algorithm SHA256 | Select-Object -ExpandProperty Hash)  $($_.Name)" } | Set-Content SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
           name: MultiACE-U1-Slicer-Test-Windows-x64
           path: |
-            MultiACE-U1-Slicer-Test_Windows_Installer_*.exe
-            MultiACE-U1-Slicer-Test-Windows-portable.zip
+            orca-src/build/MultiACE-U1-Slicer-Test_Windows_Installer_*.exe
+            orca-src/build/MultiACE-U1-Slicer-Test-Windows-x64-portable.zip
+            orca-src/build/SHA256SUMS.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
+          compression-level: 0
+
       - name: Upload failure logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: windows-build-logs-${{ github.run_number }}
+          name: failure-logs
           path: |
-            orca-src/build/**/*.log
-            orca-src/deps/build/**/*.log
+            orca-src/deps/build/**/*-err.log
+            orca-src/deps/build/**/*-out.log
+            orca-src/build/CMakeFiles/CMake*.log
+            orca-src/build/_CPack_Packages/*/NSIS/NSISOutput.log
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
