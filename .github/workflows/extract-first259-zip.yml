@@ -29,13 +29,22 @@ jobs:
           rm -rf /tmp/extracted-first259
           mkdir -p /tmp/extracted-first259
           unzip -q parallel-first259-direct-build-repo.zip -d /tmp/extracted-first259
+          echo "Zip contents:"
+          find /tmp/extracted-first259 -maxdepth 4 | sort | head -n 200
           root="/tmp/extracted-first259"
-          if [ ! -f "$root/overlay/version.txt" ]; then
-            candidate=$(find "$root" -maxdepth 3 -type f -path '*/overlay/version.txt' -print -quit)
-            test -n "$candidate"
-            root=$(dirname "$(dirname "$candidate")")
+          if [ ! -d "$root/overlay" ]; then
+            candidate=$(find "$root" -type d -name overlay -print -quit)
+            if [ -n "$candidate" ]; then
+              root=$(dirname "$candidate")
+            else
+              patch=$(find "$root" -type f -name '*.patch' -print -quit)
+              if [ -n "$patch" ]; then
+                root=$(dirname "$patch")
+              fi
+            fi
           fi
           echo "Extract root: $root"
+          ls -la "$root"
           cp .github/workflows/build-windows.yml /tmp/build-windows.yml
           cp -a "$root"/. .
           mkdir -p .github/workflows
