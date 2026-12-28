@@ -6,9 +6,16 @@ séparés, mise à jour automatique coupée. Base OrcaSlicer **2.5.5**,
 version affichée **2.5.9** (test).
 
 Contenu : Multi inchangé (2 ACE = 8), fenêtres lisibles Pro **2.0.31**,
-correctif Head + chargeurs origine Sync **0.3.14** (sans ACE 4, Head
-1 ACE 7, 2 ACE 10, 3 ACE 13, 4 ACE 16), Full Spectrum (Ratio, Cycle,
-Match 15 %, Gradient, Subdivide/Full domain, peinture couleurs mélangées).
+correctif Head + chargeurs origine Sync **0.3.15** (sans ACE 4, Head
+1 ACE 7, 2 ACE 10, 3 ACE 13, 4 ACE 16), Full Spectrum complet type Snapmaker Orca, en natif : dialogue
+Color Mixing avec **Ratio** 2-3 filaments, **Cycle** séquence couche par
+couche (`1224`, ou `1/12/12/4` au-delà de 9 filaments, jamais subdivisé),
+**Match** couleur cible parmi les seuls filaments synchronisés, minimum
+15 % réglable, **Gradient** 2 couleurs + courbe, peinture et sauvegarde du
+mélange ; Process > Multimaterial > Color Mixing : **Subdivide Mix Layer**,
+**Full domain**, **Apply Subdivision to Infill**. Même matière seulement,
+résultat approximatif, petite pièce surveillée, couche fine 0,08-0,10 mm
+conseillée.
 Références Snorca-MultiAce et Snapmaker Orca en texte seulement, code
 propre, aucun logo repris. Non officiel, non affilié Snapmaker / Anycubic /
 OrcaSlicer. Licences : voir `NOTICE-MULTIACE.md`.
@@ -26,9 +33,15 @@ version: name, folder, shortcuts and `MultiACEU1SlicerTest` config kept
 apart, auto-update off. OrcaSlicer **2.5.5** base, displayed **2.5.9** (test).
 
 Includes unchanged Multi (2 ACE = 8), readable windows Pro **2.0.31**,
-Head + stock feeders fix Sync **0.3.14** (no ACE 4, Head 1 ACE 7, 2 ACE 10,
-3 ACE 13, 4 ACE 16), Full Spectrum (Ratio, Cycle, Match 15 %, Gradient,
-Subdivide/Full domain, mixed-colour painting). Snorca-MultiAce and
+Head + stock feeders fix Sync **0.3.15** (no ACE 4, Head 1 ACE 7, 2 ACE 10,
+3 ACE 13, 4 ACE 16), Full Spectrum, Snapmaker Orca style, native: Color Mixing dialog with
+**Ratio** (2-3 filaments), **Cycle** layer sequence (`1224`, or `1/12/12/4`
+beyond 9 filaments, never subdivided), **Match** target colour from the
+synchronized filaments only, adjustable 15% minimum, **Gradient** (2 colours
++ curve), mixed-colour painting and saving; Process > Multimaterial >
+Color Mixing: **Subdivide Mix Layer**, **Full domain**, **Apply Subdivision
+to Infill**. Same material only, approximate result, small supervised part,
+0.08-0.10 mm layer height recommended. Snorca-MultiAce and
 Snapmaker Orca referenced in text only, own code, no borrowed logos.
 Unofficial, not affiliated with Snapmaker / Anycubic / OrcaSlicer.
 Licences: see `NOTICE-MULTIACE.md`.

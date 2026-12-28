@@ -107,28 +107,43 @@ def match_color(target, palette, step=5, min_ratio=15):
 
 
 # ------------------------------------------------------------------- Cycle
+def parse_cycle_pattern(pattern: str):
+    """Motif Cycle -> numéros de filament (1-based), comme le natif C++."""
+    trimmed = "".join(pattern.split()) if pattern else ""
+    if not trimmed:
+        raise ValueError("Cycle : motif vide, ex. 1224")
+    if "," in trimmed or "/" in trimmed:
+        seq = []
+        for tok in trimmed.replace("/", ",").split(","):
+            if not tok.isdigit() or int(tok) == 0:
+                raise ValueError("Cycle : numéros séparés par / , ex. 1/12/12/4")
+            seq.append(int(tok))
+        return seq
+    if any(not ch.isdigit() or ch == "0" for ch in trimmed):
+        raise ValueError("Cycle : chiffres 1-9 seulement, ex. 1224")
+    return [int(ch) for ch in trimmed]
+
+
 def cycle_sequence(pattern: str, layers: int):
     """Cycle : séquence de filaments couche par couche.
 
-    `pattern` = chiffres 1-9 (numéros de filament), ex. "1224".
+    `pattern` = numéros de filament, ex. "1224", ou "1/12/12/4"
+    (séparateur / ou ,) pour les installations de plus de 9 filaments.
     Retourne la liste des numéros pour `layers` couches.
     """
-    if not pattern or any(not ch.isdigit() or ch == "0" for ch in pattern):
-        raise ValueError("Cycle : chiffres 1-9 seulement, ex. 1224")
+    seq = parse_cycle_pattern(pattern)
     if layers < 0:
         raise ValueError("layers négatif")
-    seq = [int(ch) for ch in pattern]
     return [seq[i % len(seq)] for i in range(layers)]
 
 
 def cycle_ratios(pattern: str):
     """Proportions réelles d'un motif Cycle, en % par filament."""
-    if not pattern or any(not ch.isdigit() or ch == "0" for ch in pattern):
-        raise ValueError("Cycle : chiffres 1-9 seulement")
+    seq = parse_cycle_pattern(pattern)
     counts = {}
-    for ch in pattern:
-        counts[int(ch)] = counts.get(int(ch), 0) + 1
-    return {k: round(100 * v / len(pattern), 1) for k, v in sorted(counts.items())}
+    for v in seq:
+        counts[v] = counts.get(v, 0) + 1
+    return {k: round(100 * v / len(seq), 1) for k, v in sorted(counts.items())}
 
 
 # ---------------------------------------------------------------- Gradient

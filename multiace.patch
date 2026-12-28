@@ -1518,89 +1518,6 @@ index e39053ad..66e2fa8f 100644
  	"machine_pause_gcode": "M600",
  	"layer_change_gcode": ";AFTER_LAYER_CHANGE\n;[layer_z]\nSET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count} CURRENT_LAYER={layer_num+1}",
  	"nozzle_volume": [
-diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json
-new file mode 100644
-index 00000000..8214641e
---- /dev/null
-+++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json	
-@@ -0,0 +1,10 @@
-+{
-+	"type": "machine",
-+	"name": "Snapmaker U1 MultiACE (0.2 nozzle)",
-+	"inherits": "Snapmaker U1 (0.2 nozzle)",
-+	"setting_id": "qOnmb8XnzegbEinG",
-+	"instantiation": "true",
-+	"printer_model": "Snapmaker U1",
-+	"printer_variant": "0.2",
-+	"printer_agent": "multiace_u1"
-+}
-diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json
-new file mode 100644
-index 00000000..43312ee6
---- /dev/null
-+++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json	
-@@ -0,0 +1,11 @@
-+{
-+	"type": "machine",
-+	"name": "Snapmaker U1 MultiACE (0.4 nozzle)",
-+	"inherits": "Snapmaker U1 (0.4 nozzle)",
-+	"setting_id": "VzJDJTEcUM2WUALx",
-+	"instantiation": "true",
-+	"printer_model": "Snapmaker U1",
-+	"printer_variant": "0.4",
-+	"printer_agent": "multiace_u1",
-+	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.4 nozzle)"
-+}
-diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json
-new file mode 100644
-index 00000000..4ea5a371
---- /dev/null
-+++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json	
-@@ -0,0 +1,11 @@
-+{
-+	"type": "machine",
-+	"name": "Snapmaker U1 MultiACE (0.4+0.6 nozzle)",
-+	"inherits": "Snapmaker U1 (0.4+0.6 nozzle)",
-+	"setting_id": "EA7VxG7s48a1O6te",
-+	"instantiation": "true",
-+	"printer_model": "Snapmaker U1",
-+	"printer_variant": "0.4+0.6",
-+	"printer_agent": "multiace_u1",
-+	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.4+0.6 nozzle)"
-+}
-diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json
-new file mode 100644
-index 00000000..4d9d6b53
---- /dev/null
-+++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json	
-@@ -0,0 +1,11 @@
-+{
-+	"type": "machine",
-+	"name": "Snapmaker U1 MultiACE (0.6 nozzle)",
-+	"inherits": "Snapmaker U1 (0.6 nozzle)",
-+	"setting_id": "12KXnk7cZYQQfNNg",
-+	"instantiation": "true",
-+	"printer_model": "Snapmaker U1",
-+	"printer_variant": "0.6",
-+	"printer_agent": "multiace_u1",
-+	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.6 nozzle)"
-+}
-diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json
-new file mode 100644
-index 00000000..e25a724f
---- /dev/null
-+++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json	
-@@ -0,0 +1,10 @@
-+{
-+	"type": "machine",
-+	"name": "Snapmaker U1 MultiACE (0.8 nozzle)",
-+	"inherits": "Snapmaker U1 (0.8 nozzle)",
-+	"setting_id": "QCUP2AAQqK0Xu1c7",
-+	"instantiation": "true",
-+	"printer_model": "Snapmaker U1",
-+	"printer_variant": "0.8",
-+	"printer_agent": "multiace_u1"
-+}
 diff --git a/resources/profiles/Snapmaker/machine/fdm_U1.json b/resources/profiles/Snapmaker/machine/fdm_U1.json
 index f720538a..699be21e 100644
 --- a/resources/profiles/Snapmaker/machine/fdm_U1.json
@@ -2146,11 +2063,375 @@ index 592192a1..14c8d18e 100644
  static const std::string PROFILE_UPDATE_URL = "https://check-version.orcaslicer.com/profile";
  
  constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
+diff --git a/src/libslic3r/FilamentMixer.cpp b/src/libslic3r/FilamentMixer.cpp
+index 48bd1982..20d30a94 100644
+--- a/src/libslic3r/FilamentMixer.cpp
++++ b/src/libslic3r/FilamentMixer.cpp
+@@ -797,6 +797,151 @@ static void check_mixed_array_size_required(std::map<std::string, std::string> &
+     }
+ }
+ 
++// ---------------------------------------------------------- Full Spectrum
++std::vector<unsigned int> parse_cycle_pattern(const std::string &pattern)
++{
++    std::vector<unsigned int> seq;
++    std::string trimmed;
++    for (char c : pattern)
++        if (!std::isspace(static_cast<unsigned char>(c)))
++            trimmed += c;
++    if (trimmed.empty())
++        return seq;
++    if (trimmed.find(',') != std::string::npos || trimmed.find('/') != std::string::npos) {
++        std::replace(trimmed.begin(), trimmed.end(), '/', ',');
++        std::istringstream ss(trimmed);
++        std::string token;
++        while (std::getline(ss, token, ',')) {
++            if (token.empty())
++                return {};
++            for (char c : token)
++                if (!std::isdigit(static_cast<unsigned char>(c)))
++                    return {};
++            const unsigned int v = static_cast<unsigned int>(std::stoul(token));
++            if (v == 0)
++                return {};
++            seq.push_back(v);
++        }
++        return seq;
++    }
++    for (char c : trimmed) {
++        if (!std::isdigit(static_cast<unsigned char>(c)) || c == '0')
++            return {};
++        seq.push_back(static_cast<unsigned int>(c - '0'));
++    }
++    return seq;
++}
++
++bool cycle_components_ratios(const std::string &pattern,
++                             std::vector<unsigned int> &components,
++                             std::vector<int> &ratios)
++{
++    const std::vector<unsigned int> seq = parse_cycle_pattern(pattern);
++    components.clear();
++    ratios.clear();
++    if (seq.size() < 2)
++        return false;
++    std::map<unsigned int, int> counts;
++    for (unsigned int v : seq) {
++        if (counts.find(v) == counts.end())
++            components.push_back(v);
++        counts[v]++;
++    }
++    if (components.size() < 2)
++        return false;
++    int assigned = 0;
++    for (size_t i = 0; i < components.size(); ++i) {
++        int pct = static_cast<int>(std::lround(100.0 * counts[components[i]] / seq.size()));
++        if (i + 1 == components.size())
++            pct = 100 - assigned;
++        ratios.push_back(pct);
++        assigned += pct;
++    }
++    return true;
++}
++
++namespace {
++void rgb_to_lab(unsigned char r8, unsigned char g8, unsigned char b8,
++                double &l, double &a, double &b)
++{
++    const double r = srgb_to_linear(r8 / 255.0f);
++    const double g = srgb_to_linear(g8 / 255.0f);
++    const double bl = srgb_to_linear(b8 / 255.0f);
++    const double x = (r * 0.4124 + g * 0.3576 + bl * 0.1805) / 0.95047;
++    const double y = (r * 0.2126 + g * 0.7152 + bl * 0.0722) / 1.00000;
++    const double z = (r * 0.0193 + g * 0.1192 + bl * 0.9505) / 1.08883;
++    auto f = [](double t) { return t > 0.008856 ? std::cbrt(t) : 7.787 * t + 16.0 / 116.0; };
++    const double fx = f(x), fy = f(y), fz = f(z);
++    l = 116.0 * fy - 16.0;
++    a = 500.0 * (fx - fy);
++    b = 200.0 * (fy - fz);
++}
++double lab_distance(const std::string &hex_a, const std::string &hex_b)
++{
++    unsigned char r1 = 0, g1 = 0, b1 = 0, r2 = 0, g2 = 0, b2 = 0;
++    if (!parse_hex(hex_a, r1, g1, b1) || !parse_hex(hex_b, r2, g2, b2))
++        return 1e9;
++    double l1, a1, bb1, l2, a2, bb2;
++    rgb_to_lab(r1, g1, b1, l1, a1, bb1);
++    rgb_to_lab(r2, g2, b2, l2, a2, bb2);
++    return std::sqrt((l1 - l2) * (l1 - l2) + (a1 - a2) * (a1 - a2) + (bb1 - bb2) * (bb1 - bb2));
++}
++} // namespace
++
++bool match_mixed_color(const std::string &target_hex,
++                       const std::vector<std::string> &palette_hex,
++                       int min_ratio,
++                       MixedColorMatch &out)
++{
++    unsigned char tr = 0, tg = 0, tb = 0;
++    if (!parse_hex(target_hex, tr, tg, tb) || palette_hex.size() < 2)
++        return false;
++    min_ratio = std::max(0, std::min(45, min_ratio));
++    const int step = 5;
++    bool found = false;
++    double best = 1e18;
++    const size_t n = palette_hex.size();
++    auto consider = [&](const std::vector<size_t> &idx, const std::vector<int> &ratios) {
++        std::vector<std::string> colors;
++        for (size_t i : idx)
++            colors.push_back(palette_hex[i]);
++        const std::string preview = blend_color_multi(colors, ratios);
++        const double dist = lab_distance(target_hex, preview);
++        if (!found || dist < best) {
++            found = true;
++            best = dist;
++            out.components.clear();
++            for (size_t i : idx)
++                out.components.push_back(static_cast<unsigned int>(i + 1));
++            out.ratios = ratios;
++            out.preview = preview;
++            out.distance = dist;
++        }
++    };
++    for (size_t i = 0; i < n; ++i)
++        for (size_t j = i + 1; j < n; ++j)
++            for (int a = min_ratio; a <= 100 - min_ratio; a += step) {
++                const int ra = (a / step) * step;
++                if (ra < min_ratio || 100 - ra < min_ratio)
++                    continue;
++                consider({i, j}, {ra, 100 - ra});
++            }
++    if (n >= 3)
++        for (size_t i = 0; i < n; ++i)
++            for (size_t j = i + 1; j < n; ++j)
++                for (size_t k = j + 1; k < n; ++k)
++                    for (int a = min_ratio; a <= 100 - 2 * min_ratio; a += step)
++                        for (int b = min_ratio; b <= 100 - a - min_ratio; b += step) {
++                            const int ra = (a / step) * step;
++                            const int rb = (b / step) * step;
++                            const int rc = 100 - ra - rb;
++                            if (ra < min_ratio || rb < min_ratio || rc < min_ratio)
++                                continue;
++                            consider({i, j, k}, {ra, rb, rc});
++                        }
++    return found;
++}
++
+ std::map<std::string, std::string> validate_mixed_filament_params(
+     const std::vector<unsigned char> &is_mixed,
+     const std::vector<std::string>   &comp_strs,
+diff --git a/src/libslic3r/FilamentMixer.hpp b/src/libslic3r/FilamentMixer.hpp
+index 39707aec..7fcaa7a8 100644
+--- a/src/libslic3r/FilamentMixer.hpp
++++ b/src/libslic3r/FilamentMixer.hpp
+@@ -172,6 +172,34 @@ void expand_mixed_slots_in_unprintables(
+ // "curve needs >= 2 points" check. Clearing them falls back to the linear range.
+ void sanitize_mixed_gradient_curve_array(std::vector<std::string>& vals);
+ 
++// Full Spectrum (Snapmaker Orca style) helpers.
++// Cycle pattern: filament numbers in layer order, either compact digits
++// ("1224" = filaments 1,2,2,4) or comma/space separated numbers for
++// installations with more than 9 filaments ("1,12,12,4"). Returns 1-based
++// physical filament indices, empty when the pattern is invalid.
++std::vector<unsigned int> parse_cycle_pattern(const std::string &pattern);
++
++// Components (unique, first-seen order) and integer percentage ratios of a
++// cycle pattern, e.g. "1224" -> components {1,2,4}, ratios {25,50,25}.
++bool cycle_components_ratios(const std::string &pattern,
++                             std::vector<unsigned int> &components,
++                             std::vector<int> &ratios);
++
++struct MixedColorMatch {
++    std::vector<unsigned int> components; // 1-based physical filament indices
++    std::vector<int>          ratios;     // percentages, sum = 100
++    std::string               preview;    // "#RRGGBB" approximate mixed color
++    double                    distance = 0.0; // perceptual distance to target
++};
++
++// Match mode: best 2-3 filament blend for a target hex color, searching only
++// the given palette (the synchronized ACE + stock feeder filaments), each
++// component at least min_ratio percent (Snapmaker default 15).
++bool match_mixed_color(const std::string &target_hex,
++                       const std::vector<std::string> &palette_hex,
++                       int min_ratio,
++                       MixedColorMatch &out);
++
+ // Validate mixed-color (混色) parameters. Returns error messages keyed by option name.
+ // Slot details are included in the message text (1-based slot index).
+ std::map<std::string, std::string> validate_mixed_filament_params(
+diff --git a/src/libslic3r/GCode.cpp b/src/libslic3r/GCode.cpp
+index 54b79507..cdb46ca0 100644
+--- a/src/libslic3r/GCode.cpp
++++ b/src/libslic3r/GCode.cpp
+@@ -8120,7 +8120,25 @@ LayerResult GCode::process_layer(
+                             gcode += insert_timelapse_gcode();
+                             has_insert_timelapse_gcode = true;
+                         }
+-                        gcode += this->extrude_infill(print, by_region_specific, false);
++                        // Full Spectrum: with Apply Subdivision to Infill off, infill
++                        // prints once at the normal layer height (last sub-layer),
++                        // walls keep their subdivided heights.
++                        if (print.config().mixed_color_subdivide_infill.value) {
++                            gcode += this->extrude_infill(print, by_region_specific, false);
++                        } else if (sub_idx == static_cast<int>(grp.components_0based.size()) - 1) {
++                            const double saved_ratio = m_sub_layer_flow_ratio;
++                            const double saved_h = m_sub_layer_height;
++                            const double saved_z = m_nominal_z;
++                            m_sub_layer_flow_ratio = 1.0;
++                            m_sub_layer_height = lh;
++                            m_nominal_z = print_z;
++                            m_need_change_layer_lift_z = true;
++                            gcode += this->extrude_infill(print, by_region_specific, false);
++                            m_sub_layer_flow_ratio = saved_ratio;
++                            m_sub_layer_height = saved_h;
++                            m_nominal_z = saved_z;
++                            m_need_change_layer_lift_z = true;
++                        }
+                         gcode += this->extrude_perimeters(print, by_region_specific, first_layer, false, true);
+                         gcode += this->extrude_perimeters(print, by_region_specific, first_layer, true);
+                         // ironing
+diff --git a/src/libslic3r/GCode/ToolOrdering.cpp b/src/libslic3r/GCode/ToolOrdering.cpp
+index 5e12226f..6a8808ae 100644
+--- a/src/libslic3r/GCode/ToolOrdering.cpp
++++ b/src/libslic3r/GCode/ToolOrdering.cpp
+@@ -827,6 +827,19 @@ void ToolOrdering::collect_extruders(const PrintObject &object, const std::vecto
+         }
+     }
+ 
++    // Full Spectrum Full domain: remember mixed slots assigned to the whole
++    // object or a whole volume (Change Filament), as opposed to painted areas.
++    if (object.model_object()) {
++        const int obj_ext = object.model_object()->config.extruder();
++        if (obj_ext > 0 && mixed_slots_1based.count(static_cast<unsigned int>(obj_ext)))
++            m_whole_object_mixed_slots.insert(static_cast<unsigned int>(obj_ext - 1));
++        for (const ModelVolume *v : object.model_object()->volumes) {
++            const int vol_ext = v->config.extruder();
++            if (vol_ext > 0 && mixed_slots_1based.count(static_cast<unsigned int>(vol_ext)))
++                m_whole_object_mixed_slots.insert(static_cast<unsigned int>(vol_ext - 1));
++        }
++    }
++
+     // BBS: collect first layer extruders of an object's wall, which will be used by brim generator
+     int layerCount = 0;
+     std::vector<int> firstLayerExtruders;
+@@ -2357,6 +2370,8 @@ void ToolOrdering::resolve_mixed_filaments(const PrintConfig &config)
+         std::vector<unsigned int> components; // 1-based
+         std::vector<double>       ratios;
+         std::vector<long long>    accum;     // deficit accumulator (integer, unit: 1e-6 mm)
++        std::vector<unsigned int> cycle;     // Full Spectrum Cycle sequence, 1-based; empty = not cycle
++        size_t                    cycle_pos = 0;
+     };
+     std::vector<SlotInfo> slots(is_mixed.size());
+     for (size_t i = 0; i < is_mixed.size(); ++i) {
+@@ -2378,6 +2393,28 @@ void ToolOrdering::resolve_mixed_filaments(const PrintConfig &config)
+             continue;
+         slots[i].ratios = parse_mixed_ratios(
+             i < ratio_strs.size() ? ratio_strs[i] : "", slots[i].components.size());
++        // Full Spectrum Cycle: exact layer sequence, e.g. "1224". The pattern
++        // is authoritative for the component list; Subdivide Mix Layer does
++        // not apply in Cycle mode (Snapmaker semantics).
++        if (i < config.filament_mixed_mode.values.size() &&
++            config.filament_mixed_mode.values[i] == "cycle" &&
++            i < config.filament_mixed_cycle.values.size()) {
++            std::vector<unsigned int> seq = parse_cycle_pattern(config.filament_mixed_cycle.values[i]);
++            std::vector<unsigned int> uniq;
++            bool valid = seq.size() >= 2;
++            for (unsigned int cid : seq) {
++                const unsigned int idx0 = cid - 1;
++                if (idx0 >= is_mixed.size() || is_mixed[idx0])
++                    valid = false;
++                if (std::find(uniq.begin(), uniq.end(), cid) == uniq.end())
++                    uniq.push_back(cid);
++            }
++            if (valid && uniq.size() >= 2) {
++                slots[i].cycle = std::move(seq);
++                slots[i].components = uniq;
++                slots[i].ratios.assign(uniq.size(), 1.0 / uniq.size());
++            }
++        }
+         if (!sublayer_enabled) {
+             for (double &r : slots[i].ratios)
+                 r = snap_to_simple_fraction(r);
+@@ -2619,7 +2656,10 @@ void ToolOrdering::resolve_mixed_filaments(const PrintConfig &config)
+             auto &s = slots[ext];
+ 
+             // Skip sublayer splitting for the first layer to preserve bed adhesion.
+-            if (sublayer_enabled && layer_idx > 0) {
++            // Cycle mode keeps its defined full-layer sequence: never subdivided.
++            const bool full_domain_ok = config.mixed_color_full_domain.value ||
++                                        m_whole_object_mixed_slots.count(ext) == 0;
++            if (sublayer_enabled && layer_idx > 0 && s.cycle.empty() && full_domain_ok) {
+                 double lh = calc_slot_lh(ext, lt.print_z);
+                 size_t n = s.components.size();
+ 
+@@ -2800,6 +2840,13 @@ void ToolOrdering::resolve_mixed_filaments(const PrintConfig &config)
+                     for (size_t k = 0; k < s.ratios.size(); ++k)
+                         s.accum[k] += std::llround(s.ratios[k] * lh_i);
+                 }
++                if (!s.cycle.empty()) {
++                    const unsigned int resolved = s.cycle[s.cycle_pos++ % s.cycle.size()] - 1;
++                    lt.mixed_filament_resolution[ext] = resolved;
++                    new_extruders.push_back(resolved);
++                    prev_print_z_for_slot[ext] = lt.print_z;
++                    continue;
++                }
+                 size_t sel = 0;
+                 for (size_t k = 1; k < s.accum.size(); ++k)
+                     if (s.accum[k] > s.accum[sel])
+diff --git a/src/libslic3r/GCode/ToolOrdering.hpp b/src/libslic3r/GCode/ToolOrdering.hpp
+index e38cae4f..7ee4b8f0 100644
+--- a/src/libslic3r/GCode/ToolOrdering.hpp
++++ b/src/libslic3r/GCode/ToolOrdering.hpp
+@@ -408,6 +408,9 @@ private:
+     // Per-object gradient tracking: slot(0-based) -> PrintObject* -> list of layer indices
+     // where that object uses the slot. Populated by collect_extruders, consumed by resolve_mixed_filaments.
+     std::map<unsigned int, std::map<const PrintObject*, std::vector<size_t>>> m_mixed_object_layers;
++    // Mixed slots assigned to a whole object/volume (Change Filament), 0-based.
++    // Full Spectrum Full domain gates their subdivision.
++    std::set<unsigned int> m_whole_object_mixed_slots;
+ 
+     // All layer indices (in m_layer_tools) where each object has any layer.
+     // Used by gradient run detection to distinguish real gaps (object has a layer
+diff --git a/src/libslic3r/Preset.cpp b/src/libslic3r/Preset.cpp
+index 53d81ee7..4642df92 100644
+--- a/src/libslic3r/Preset.cpp
++++ b/src/libslic3r/Preset.cpp
+@@ -1341,6 +1341,8 @@ static std::vector<std::string> s_Preset_print_options{
+     "flush_into_objects",
+     "flush_into_support",
+     "enable_mixed_color_sublayer",
++    "mixed_color_full_domain",
++    "mixed_color_subdivide_infill",
+     "tree_support_branch_angle",
+     "tree_support_angle_slow",
+     "tree_support_wall_count",
 diff --git a/src/libslic3r/PresetBundle.cpp b/src/libslic3r/PresetBundle.cpp
-index 792b099f..fe97a688 100644
+index 792b099f..d739f569 100644
 --- a/src/libslic3r/PresetBundle.cpp
 +++ b/src/libslic3r/PresetBundle.cpp
-@@ -4275,7 +4275,60 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
+@@ -368,7 +368,11 @@ static std::vector<std::string> s_project_options {
+     "filament_mixed_gradient",
+     "filament_mixed_gradient_range",
+     "filament_mixed_gradient_curve",
+-    "filament_mixed_gradient_per_part"
++    "filament_mixed_gradient_per_part",
++    "filament_mixed_mode",
++    "filament_mixed_cycle",
++    "filament_mixed_match_target",
++    "filament_mixed_match_min_ratio"
+ };
+ 
+ // Project options applied when loading a "published" 3MF project: s_project_options minus the
+@@ -4124,6 +4128,9 @@ static void load_mixed_filament_settings(DynamicPrintConfig &project_config, App
+     load_bools("filament_mixed_gradient");
+     load_strings("filament_mixed_gradient_range");
+     load_bools("filament_mixed_gradient_per_part");
++    load_strings("filament_mixed_mode");
++    load_strings("filament_mixed_cycle");
++    load_strings("filament_mixed_match_target");
+ 
+     // The gradient curve is the one array whose values contain '|' themselves (it separates the
+     // control points), so it is stored C-style escaped rather than '|'-joined.
+@@ -4275,7 +4282,60 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
      const Preset *initial_printer = printers.find_preset(initial_printer_profile_name);
      // If executed due to a Config Wizard update, preferred_printer contains the first newly installed printer, otherwise nullptr.
      const Preset *preferred_printer = printers.find_system_preset_by_model_and_variant(preferred_selection.printer_model_id, preferred_selection.printer_variant);
@@ -2212,6 +2493,264 @@ index 792b099f..fe97a688 100644
      Preset &selected_printer = printers.get_edited_preset();
      if (selected_printer.printer_technology() == ptFFF) {
          BedType bed_type = selected_printer.get_default_bed_type(this);
+@@ -4549,6 +4609,12 @@ void PresetBundle::export_selections(AppConfig &config)
+         config.set_printer_setting(printer_name, "filament_mixed_gradient_curve", escape_strings_cstyle(opt->values));
+     if (auto *opt = project_config.option<ConfigOptionBools>("filament_mixed_gradient_per_part"))
+         config.set_printer_setting(printer_name, "filament_mixed_gradient_per_part", join_bools(opt->values));
++    if (auto *opt = project_config.option<ConfigOptionStrings>("filament_mixed_mode"))
++        config.set_printer_setting(printer_name, "filament_mixed_mode", boost::algorithm::join(opt->values, "|"));
++    if (auto *opt = project_config.option<ConfigOptionStrings>("filament_mixed_cycle"))
++        config.set_printer_setting(printer_name, "filament_mixed_cycle", boost::algorithm::join(opt->values, "|"));
++    if (auto *opt = project_config.option<ConfigOptionStrings>("filament_mixed_match_target"))
++        config.set_printer_setting(printer_name, "filament_mixed_match_target", boost::algorithm::join(opt->values, "|"));
+ 
+     // BBS
+     //config.set("presets", "sla_print",    sla_prints.get_selected_preset_name());
+@@ -4696,6 +4762,14 @@ void PresetBundle::update_num_filaments(unsigned int to_del_flament_id)
+         erase_or_resize(opt->values);
+     if (auto *opt = project_config.option<ConfigOptionBools>("filament_mixed_gradient_per_part"))
+         erase_or_resize(opt->values);
++    if (auto *opt = project_config.option<ConfigOptionStrings>("filament_mixed_mode"))
++        erase_or_resize(opt->values);
++    if (auto *opt = project_config.option<ConfigOptionStrings>("filament_mixed_cycle"))
++        erase_or_resize(opt->values);
++    if (auto *opt = project_config.option<ConfigOptionStrings>("filament_mixed_match_target"))
++        erase_or_resize(opt->values);
++    if (auto *opt = project_config.option<ConfigOptionInts>("filament_mixed_match_min_ratio"))
++        erase_or_resize(opt->values);
+ 
+     update_multi_material_filament_presets(to_del_flament_id);
+ }
+@@ -4971,6 +5045,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+         std::string mixed_gradient_range;
+         std::string mixed_gradient_curve;
+         bool        mixed_gradient_per_part = false;
++        std::string mixed_mode;
++        std::string mixed_cycle;
++        std::string mixed_match_target;
++        int         mixed_match_min_ratio = 15;
+     };
+     std::vector<MixedSlotSnapshot> mixed_snapshots;
+     auto* is_mixed_opt         = project_config.option<ConfigOptionBools>("filament_is_mixed");
+@@ -4980,6 +5058,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+     auto* mixed_grad_range_opt = project_config.option<ConfigOptionStrings>("filament_mixed_gradient_range");
+     auto* mixed_grad_curve_opt = project_config.option<ConfigOptionStrings>("filament_mixed_gradient_curve");
+     auto* mixed_per_part_opt   = project_config.option<ConfigOptionBools>("filament_mixed_gradient_per_part");
++    auto* mixed_mode_opt       = project_config.option<ConfigOptionStrings>("filament_mixed_mode");
++    auto* mixed_cycle_opt      = project_config.option<ConfigOptionStrings>("filament_mixed_cycle");
++    auto* mixed_match_opt      = project_config.option<ConfigOptionStrings>("filament_mixed_match_target");
++    auto* mixed_min_ratio_opt  = project_config.option<ConfigOptionInts>("filament_mixed_match_min_ratio");
+     if (is_mixed_opt) {
+         for (size_t i = 0; i < is_mixed_opt->values.size() && i < this->filament_presets.size(); ++i) {
+             if (!is_mixed_opt->values[i])
+@@ -4994,6 +5076,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+             if (mixed_grad_range_opt && i < mixed_grad_range_opt->values.size()) snap.mixed_gradient_range = mixed_grad_range_opt->values[i];
+             if (mixed_grad_curve_opt && i < mixed_grad_curve_opt->values.size()) snap.mixed_gradient_curve = mixed_grad_curve_opt->values[i];
+             if (mixed_per_part_opt && i < mixed_per_part_opt->values.size()) snap.mixed_gradient_per_part = mixed_per_part_opt->values[i];
++            if (mixed_mode_opt && i < mixed_mode_opt->values.size()) snap.mixed_mode = mixed_mode_opt->values[i];
++            if (mixed_cycle_opt && i < mixed_cycle_opt->values.size()) snap.mixed_cycle = mixed_cycle_opt->values[i];
++            if (mixed_match_opt && i < mixed_match_opt->values.size()) snap.mixed_match_target = mixed_match_opt->values[i];
++            if (mixed_min_ratio_opt && i < mixed_min_ratio_opt->values.size()) snap.mixed_match_min_ratio = mixed_min_ratio_opt->values[i];
+             mixed_snapshots.push_back(snap);
+         }
+         if (!mixed_snapshots.empty()) {
+@@ -5010,6 +5096,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+             if (mixed_grad_range_opt) mixed_grad_range_opt->values.resize(phys_count);
+             if (mixed_grad_curve_opt) mixed_grad_curve_opt->values.resize(phys_count);
+             if (mixed_per_part_opt)   mixed_per_part_opt->values.resize(phys_count);
++            if (mixed_mode_opt)       mixed_mode_opt->values.resize(phys_count);
++            if (mixed_cycle_opt)      mixed_cycle_opt->values.resize(phys_count);
++            if (mixed_match_opt)      mixed_match_opt->values.resize(phys_count);
++            if (mixed_min_ratio_opt)  mixed_min_ratio_opt->values.resize(phys_count);
+         }
+     }
+ 
+@@ -5298,6 +5388,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+         if (mixed_grad_range_opt) mixed_grad_range_opt->values.resize(new_phys_count);
+         if (mixed_grad_curve_opt) mixed_grad_curve_opt->values.resize(new_phys_count);
+         if (mixed_per_part_opt)   mixed_per_part_opt->values.resize(new_phys_count, (unsigned char)false);
++        if (mixed_mode_opt)       mixed_mode_opt->values.resize(new_phys_count);
++        if (mixed_cycle_opt)      mixed_cycle_opt->values.resize(new_phys_count);
++        if (mixed_match_opt)      mixed_match_opt->values.resize(new_phys_count);
++        if (mixed_min_ratio_opt)  mixed_min_ratio_opt->values.resize(new_phys_count, 15);
+ 
+         for (auto& snap : mixed_snapshots) {
+             this->filament_presets.push_back(snap.preset);
+@@ -5312,6 +5406,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+             if (mixed_grad_range_opt) mixed_grad_range_opt->values.push_back(snap.mixed_gradient_range);
+             if (mixed_grad_curve_opt) mixed_grad_curve_opt->values.push_back(snap.mixed_gradient_curve);
+             if (mixed_per_part_opt)   mixed_per_part_opt->values.push_back((unsigned char)snap.mixed_gradient_per_part);
++            if (mixed_mode_opt)       mixed_mode_opt->values.push_back(snap.mixed_mode);
++            if (mixed_cycle_opt)      mixed_cycle_opt->values.push_back(snap.mixed_cycle);
++            if (mixed_match_opt)      mixed_match_opt->values.push_back(snap.mixed_match_target);
++            if (mixed_min_ratio_opt)  mixed_min_ratio_opt->values.push_back(snap.mixed_match_min_ratio);
+         }
+     }
+ 
+@@ -6435,6 +6533,10 @@ static void apply_receiver_mix_relocations(DynamicPrintConfig&
+     move_strings("filament_mixed_gradient_range", true);
+     move_strings("filament_mixed_gradient_curve", true);
+     move_bools("filament_mixed_gradient_per_part", true);
++    move_strings("filament_mixed_mode", true);
++    move_strings("filament_mixed_cycle", true);
++    move_strings("filament_mixed_match_target", true);
++    move_ints("filament_mixed_match_min_ratio");
+     // Swatch colour and mapping travel with the definition; the source colour is left for the
+     // incoming real's publish_color (or the slot's resolved preset) to fill in.
+     move_strings("filament_colour", false);
+@@ -7410,6 +7512,18 @@ void PresetBundle::load_config_file_config(const std::string &name_or_path, bool
+                 if (auto* opt = this->project_config.opt<ConfigOptionBools>("filament_mixed_gradient_per_part"))
+                     if (opt->values.size() < target_slots)
+                         opt->values.resize(target_slots, false);
++                if (auto* opt = this->project_config.opt<ConfigOptionStrings>("filament_mixed_mode"))
++                    if (opt->values.size() < target_slots)
++                        opt->values.resize(target_slots, std::string{});
++                if (auto* opt = this->project_config.opt<ConfigOptionStrings>("filament_mixed_cycle"))
++                    if (opt->values.size() < target_slots)
++                        opt->values.resize(target_slots, std::string{});
++                if (auto* opt = this->project_config.opt<ConfigOptionStrings>("filament_mixed_match_target"))
++                    if (opt->values.size() < target_slots)
++                        opt->values.resize(target_slots, std::string{});
++                if (auto* opt = this->project_config.opt<ConfigOptionInts>("filament_mixed_match_min_ratio"))
++                    if (opt->values.size() < target_slots)
++                        opt->values.resize(target_slots, 15);
+                 if (this->ams_multi_color_filment.size() < target_slots)
+                     this->ams_multi_color_filment.resize(target_slots);
+                 for (size_t slot = old_colour_count; slot < target_slots; ++slot) {
+diff --git a/src/libslic3r/Print.cpp b/src/libslic3r/Print.cpp
+index e81b8dab..e97f7a81 100644
+--- a/src/libslic3r/Print.cpp
++++ b/src/libslic3r/Print.cpp
+@@ -2334,7 +2334,7 @@ StringObjectException Print::validate(std::vector<StringObjectException> *warnin
+         const auto &gradient = m_config.filament_mixed_gradient.values;
+         if (std::any_of(extruders.begin(), extruders.end(), [&](unsigned int e) {
+                 return e < is_mixed.size() && is_mixed[e] && e < gradient.size() && gradient[e]; }))
+-            warn(L("A gradient mixed filament is used, but 'Mixed color sublayer' is disabled. The gradient will not be printed."),
++            warn(L("A gradient mixed filament is used, but 'Subdivide Mix Layer' is disabled (Process > Multimaterial > Color Mixing). The gradient will not be printed."),
+                  "enable_mixed_color_sublayer");
+     }
+ 
+diff --git a/src/libslic3r/PrintConfig.cpp b/src/libslic3r/PrintConfig.cpp
+index a114bf9f..088c17b9 100644
+--- a/src/libslic3r/PrintConfig.cpp
++++ b/src/libslic3r/PrintConfig.cpp
+@@ -3623,6 +3623,31 @@ void PrintConfigDef::init_fff_params()
+     def->mode    = comDevelop;
+     def->set_default_value(new ConfigOptionBools{false});
+ 
++    // Full Spectrum mode of a mixed slot: "ratio", "cycle", "match" or "gradient".
++    def          = this->add("filament_mixed_mode", coStrings);
++    def->label   = L("Mixed filament mode");
++    def->tooltip = L("Full Spectrum color mixing mode: ratio, cycle, match or gradient");
++    def->mode    = comDevelop;
++    def->set_default_value(new ConfigOptionStrings{"ratio"});
++
++    def          = this->add("filament_mixed_cycle", coStrings);
++    def->label   = L("Mixed filament cycle");
++    def->tooltip = L("Cycle mode layer sequence of filament numbers, e.g. \"1224\" or \"1,12,12,4\"");
++    def->mode    = comDevelop;
++    def->set_default_value(new ConfigOptionStrings{""});
++
++    def          = this->add("filament_mixed_match_target", coStrings);
++    def->label   = L("Mixed filament match target");
++    def->tooltip = L("Match mode target color, e.g. \"#7A4FD0\"");
++    def->mode    = comDevelop;
++    def->set_default_value(new ConfigOptionStrings{""});
++
++    def          = this->add("filament_mixed_match_min_ratio", coInts);
++    def->label   = L("Mixed filament match minimum ratio");
++    def->tooltip = L("Match mode minimum percentage of each component filament");
++    def->mode    = comDevelop;
++    def->set_default_value(new ConfigOptionInts{15});
++
+     // defined in bits
+     // 0 means cannot support, 1 means support
+     // 0 bit: can support in left extruder
+@@ -8280,13 +8305,29 @@ void PrintConfigDef::init_fff_params()
+     def->set_default_value(new ConfigOptionFloats { 1. });
+ 
+     def = this->add("enable_mixed_color_sublayer", coBool);
+-    def->label = L("Mixed color sublayer");
+-    def->tooltip = L("Enable mixed color sublayer splitting. When enabled, layers containing mixed color "
+-                     "filaments will be split into sub-layers to achieve color mixing effects.");
++    def->label = L("Subdivide Mix Layer");
++    def->tooltip = L("Full Spectrum: subdivide the layer height of mixed-color areas for smoother "
++                     "color mixing. Cycle mode keeps its defined layer sequence and is not subdivided.");
+     def->category = L("Quality");
+     def->mode = comSimple;
+     def->set_default_value(new ConfigOptionBool(false));
+ 
++    def = this->add("mixed_color_full_domain", coBool);
++    def->label = L("Full domain");
++    def->tooltip = L("Full Spectrum: apply Subdivide Mix Layer to every mixed-color region on the "
++                     "outer walls, whether painted or assigned to the whole model with Change Filament.");
++    def->category = L("Quality");
++    def->mode = comSimple;
++    def->set_default_value(new ConfigOptionBool(true));
++
++    def = this->add("mixed_color_subdivide_infill", coBool);
++    def->label = L("Apply Subdivision to Infill");
++    def->tooltip = L("Full Spectrum: subdivide the infill inside mixed-color areas with the same "
++                     "sub-layer heights as the outer walls.");
++    def->category = L("Quality");
++    def->mode = comSimple;
++    def->set_default_value(new ConfigOptionBool(true));
++
+     def = this->add("enable_prime_tower", coBool);
+     def->label = L("Enable");
+     def->tooltip = L("The wiping tower can be used to clean up residue on the nozzle and stabilize the chamber pressure inside the nozzle in order to avoid appearance defects when printing objects.");
+@@ -11526,6 +11567,10 @@ void resize_mixed_filament_metadata(DynamicPrintConfig &config, size_t old_slot_
+     resize(config.option<ConfigOptionStrings>("filament_mixed_gradient_range", true));
+     resize(config.option<ConfigOptionStrings>("filament_mixed_gradient_curve", true));
+     resize(config.option<ConfigOptionBools>("filament_mixed_gradient_per_part", true));
++    resize(config.option<ConfigOptionStrings>("filament_mixed_mode", true));
++    resize(config.option<ConfigOptionStrings>("filament_mixed_cycle", true));
++    resize(config.option<ConfigOptionStrings>("filament_mixed_match_target", true));
++    resize(config.option<ConfigOptionInts>("filament_mixed_match_min_ratio", true));
+ }
+ 
+ 
+diff --git a/src/libslic3r/PrintConfig.hpp b/src/libslic3r/PrintConfig.hpp
+index 003c0534..13f82e68 100644
+--- a/src/libslic3r/PrintConfig.hpp
++++ b/src/libslic3r/PrintConfig.hpp
+@@ -1760,6 +1760,10 @@ PRINT_CONFIG_CLASS_DEFINE(
+     ((ConfigOptionStrings,             filament_mixed_gradient_range))
+     ((ConfigOptionStrings,             filament_mixed_gradient_curve))
+     ((ConfigOptionBools,               filament_mixed_gradient_per_part))
++    ((ConfigOptionStrings,             filament_mixed_mode))
++    ((ConfigOptionStrings,             filament_mixed_cycle))
++    ((ConfigOptionStrings,             filament_mixed_match_target))
++    ((ConfigOptionInts,                filament_mixed_match_min_ratio))
+     ((ConfigOptionInts,                filament_printable))
+     ((ConfigOptionInts,                filament_extruder_compatibility))
+     ((ConfigOptionFloats,              filament_change_length))
+@@ -2108,6 +2112,8 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
+     ((ConfigOptionInts,               nozzle_temperature_range_high))
+     ((ConfigOptionFloats,             wipe_distance))
+     ((ConfigOptionBool,               enable_mixed_color_sublayer))
++    ((ConfigOptionBool,               mixed_color_full_domain))
++    ((ConfigOptionBool,               mixed_color_subdivide_infill))
+     ((ConfigOptionBool,               enable_prime_tower))
+     ((ConfigOptionBool,               prime_tower_enable_framework))
+     // BBS: change wipe_tower_x and wipe_tower_y data type to floats to add partplate logic
+diff --git a/src/libslic3r/PublishSettings.cpp b/src/libslic3r/PublishSettings.cpp
+index 97a8097e..ae86cd11 100644
+--- a/src/libslic3r/PublishSettings.cpp
++++ b/src/libslic3r/PublishSettings.cpp
+@@ -297,7 +297,11 @@ const std::set<std::string>& publish_mixed_keys()
+         "filament_mixed_gradient",
+         "filament_mixed_gradient_range",
+         "filament_mixed_gradient_curve",
+-        "filament_mixed_gradient_per_part"
++        "filament_mixed_gradient_per_part",
++        "filament_mixed_mode",
++        "filament_mixed_cycle",
++        "filament_mixed_match_target",
++        "filament_mixed_match_min_ratio"
+     };
+     return mixed_keys;
+ }
 diff --git a/src/slic3r/CMakeLists.txt b/src/slic3r/CMakeLists.txt
 index 9194682b..3ccec636 100644
 --- a/src/slic3r/CMakeLists.txt
@@ -2838,6 +3377,251 @@ index 0ae16325..f8b77e0f 100644
      m_active_language_code = requested_language_code;
      m_imgui->set_language(into_u8(requested_language_code));
  
+diff --git a/src/slic3r/GUI/MixedFilamentDialog.cpp b/src/slic3r/GUI/MixedFilamentDialog.cpp
+index d15d14c7..bdfcd7bd 100644
+--- a/src/slic3r/GUI/MixedFilamentDialog.cpp
++++ b/src/slic3r/GUI/MixedFilamentDialog.cpp
+@@ -628,6 +628,7 @@ void MixedFilamentDialog::build_ui()
+     top_sizer->Add(create_preview_panel(), 0, wxALL, FromDIP(20));
+ 
+     m_right_sizer = new wxBoxSizer(wxVERTICAL);
++    m_right_sizer->Add(create_full_spectrum_section(), 0, wxEXPAND | wxBOTTOM, FromDIP(7));
+     m_right_sizer->Add(create_material_selection(), 0, wxEXPAND);
+     m_right_sizer->Add(create_gradient_section(), 0, wxEXPAND | wxTOP, FromDIP(7));
+ 
+@@ -661,6 +662,7 @@ void MixedFilamentDialog::build_ui()
+     update_component_count_ui();
+     update_preview();
+     update_ok_button_state();
++    apply_mode_visibility();
+ 
+     Layout();
+     CentreOnParent();
+@@ -1066,6 +1068,146 @@ wxBoxSizer* MixedFilamentDialog::create_triangle_picker()
+     return sizer;
+ }
+ 
++wxBoxSizer* MixedFilamentDialog::create_full_spectrum_section()
++{
++    auto* outer = new wxBoxSizer(wxVERTICAL);
++
++    auto* mode_row = new wxBoxSizer(wxHORIZONTAL);
++    auto* mode_label = new wxStaticText(this, wxID_ANY, _L("Full Spectrum"));
++    mode_label->SetFont(::Label::Body_13);
++    mode_row->Add(mode_label, 0, wxALIGN_CENTER_VERTICAL);
++    m_combo_mode = new ComboBox(this, wxID_ANY, wxEmptyString, wxDefaultPosition,
++                                wxSize(FromDIP(150), FromDIP(24)), 0, nullptr, wxCB_READONLY);
++    m_combo_mode->SetKeepDropArrow(true);
++    m_combo_mode->Append(_L("Ratio"));
++    m_combo_mode->Append(_L("Cycle"));
++    m_combo_mode->Append(_L("Match"));
++    m_combo_mode->Append(_L("Gradient"));
++    int sel = 0;
++    if (m_result.mode == "cycle") sel = 1;
++    else if (m_result.mode == "match") sel = 2;
++    else if (m_result.mode == "gradient" || m_result.gradient_enabled) sel = 3;
++    m_combo_mode->SetSelection(sel);
++    m_combo_mode->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) { on_mode_changed(); });
++    mode_row->Add(m_combo_mode, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(8));
++    outer->Add(mode_row, 0, wxEXPAND);
++
++    m_cycle_sizer = new wxBoxSizer(wxHORIZONTAL);
++    auto* cycle_label = new wxStaticText(this, wxID_ANY, _L("Cycle sequence"));
++    cycle_label->SetFont(::Label::Body_13);
++    m_cycle_sizer->Add(cycle_label, 0, wxALIGN_CENTER_VERTICAL);
++    m_txt_cycle = new wxTextCtrl(this, wxID_ANY,
++        wxString::FromUTF8(m_result.cycle_pattern.empty() ? "1224" : m_result.cycle_pattern),
++        wxDefaultPosition, wxSize(FromDIP(110), FromDIP(24)), wxTE_PROCESS_ENTER);
++    m_txt_cycle->SetToolTip(_L("Filament numbers in layer order, e.g. 1224. Use / between numbers above 9, e.g. 1/12/12/4."));
++    m_txt_cycle->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { on_cycle_changed(); });
++    m_txt_cycle->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { on_cycle_changed(); });
++    m_cycle_sizer->Add(m_txt_cycle, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(8));
++    outer->Add(m_cycle_sizer, 0, wxEXPAND | wxTOP, FromDIP(6));
++
++    m_match_sizer = new wxBoxSizer(wxHORIZONTAL);
++    auto* match_label = new wxStaticText(this, wxID_ANY, _L("Target color"));
++    match_label->SetFont(::Label::Body_13);
++    m_match_sizer->Add(match_label, 0, wxALIGN_CENTER_VERTICAL);
++    m_txt_match_target = new wxTextCtrl(this, wxID_ANY,
++        wxString::FromUTF8(m_result.match_target.empty() ? "#7A4FD0" : m_result.match_target),
++        wxDefaultPosition, wxSize(FromDIP(80), FromDIP(24)), wxTE_PROCESS_ENTER);
++    m_txt_match_target->SetToolTip(_L("Target color as hex, e.g. #7A4FD0. Only synchronized filaments are used."));
++    m_txt_match_target->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { on_match_changed(); });
++    m_txt_match_target->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { on_match_changed(); });
++    m_match_sizer->Add(m_txt_match_target, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(8));
++    auto* min_label = new wxStaticText(this, wxID_ANY, _L("Min %"));
++    min_label->SetFont(::Label::Body_13);
++    m_match_sizer->Add(min_label, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(8));
++    m_txt_match_min = new wxTextCtrl(this, wxID_ANY,
++        wxString::Format("%d", m_result.match_min_ratio),
++        wxDefaultPosition, wxSize(FromDIP(45), FromDIP(24)), wxTE_PROCESS_ENTER);
++    m_txt_match_min->SetToolTip(_L("Minimum mixing ratio of each filament, in percent (default 15)."));
++    m_txt_match_min->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { on_match_changed(); });
++    m_txt_match_min->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { on_match_changed(); });
++    m_match_sizer->Add(m_txt_match_min, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(4));
++    outer->Add(m_match_sizer, 0, wxEXPAND | wxTOP, FromDIP(6));
++
++    return outer;
++}
++
++void MixedFilamentDialog::apply_mode_visibility()
++{
++    if (m_cycle_sizer)
++        m_cycle_sizer->ShowItems(m_result.mode == "cycle");
++    if (m_match_sizer)
++        m_match_sizer->ShowItems(m_result.mode == "match");
++    Layout();
++    Refresh();
++}
++
++void MixedFilamentDialog::on_mode_changed()
++{
++    if (!m_combo_mode)
++        return;
++    static const char* modes[] = {"ratio", "cycle", "match", "gradient"};
++    const int sel = m_combo_mode->GetSelection();
++    m_result.mode = (sel >= 0 && sel < 4) ? modes[sel] : "ratio";
++    const bool gradient = m_result.mode == "gradient";
++    if (gradient != m_result.gradient_enabled) {
++        m_result.gradient_enabled = gradient;
++        if (m_chk_gradient)
++            m_chk_gradient->SetValue(gradient);
++        on_gradient_toggled();
++    }
++    if (m_result.mode == "cycle")
++        on_cycle_changed();
++    else if (m_result.mode == "match")
++        on_match_changed();
++    apply_mode_visibility();
++    update_preview();
++    update_ok_button_state();
++}
++
++void MixedFilamentDialog::on_cycle_changed()
++{
++    if (!m_txt_cycle)
++        return;
++    m_result.cycle_pattern = m_txt_cycle->GetValue().ToUTF8().data();
++    std::vector<unsigned int> components;
++    std::vector<int> ratios;
++    if (cycle_components_ratios(m_result.cycle_pattern, components, ratios) &&
++        components.size() <= (size_t)MAX_COMPONENTS) {
++        bool in_range = true;
++        for (unsigned int c : components)
++            if (c < 1 || c > m_physical_colors.size())
++                in_range = false;
++        if (in_range) {
++            m_result.components = components;
++            m_result.ratios = ratios;
++            rebuild_all_combos();
++            update_component_count_ui();
++        }
++    }
++    update_preview();
++    update_ok_button_state();
++}
++
++void MixedFilamentDialog::on_match_changed()
++{
++    if (!m_txt_match_target || !m_txt_match_min)
++        return;
++    m_result.match_target = m_txt_match_target->GetValue().ToUTF8().data();
++    long min_ratio = 15;
++    if (m_txt_match_min->GetValue().ToLong(&min_ratio))
++        m_result.match_min_ratio = static_cast<int>(std::max(0L, std::min(45L, min_ratio)));
++    MixedColorMatch match;
++    if (match_mixed_color(m_result.match_target, m_physical_colors,
++                          m_result.match_min_ratio, match)) {
++        m_result.components = match.components;
++        m_result.ratios = match.ratios;
++        rebuild_all_combos();
++        update_component_count_ui();
++    }
++    update_preview();
++    update_ok_button_state();
++}
++
+ wxBoxSizer* MixedFilamentDialog::create_gradient_section()
+ {
+     m_gradient_sizer = new wxBoxSizer(wxHORIZONTAL);
+@@ -1380,6 +1522,14 @@ void MixedFilamentDialog::on_gradient_toggled()
+ {
+ 
+     m_result.gradient_enabled = m_chk_gradient->GetValue();
++    if (m_result.gradient_enabled)
++        m_result.mode = "gradient";
++    else if (m_result.mode == "gradient")
++        m_result.mode = "ratio";
++    if (m_combo_mode)
++        m_combo_mode->SetSelection(m_result.mode == "cycle" ? 1 :
++                                   m_result.mode == "match" ? 2 :
++                                   m_result.mode == "gradient" ? 3 : 0);
+ 
+     if (m_ratio_sizer)
+         m_ratio_sizer->ShowItems(!m_result.gradient_enabled && num_components() == 2);
+@@ -1691,7 +1841,20 @@ void MixedFilamentDialog::update_ok_button_state()
+         if (c == 0) { has_unselected = true; break; }
+     }
+ 
+-    bool can_confirm = !has_type_mismatch && !has_unselected;
++    bool mode_valid = true;
++    if (m_result.mode == "cycle") {
++        std::vector<unsigned int> c; std::vector<int> r;
++        mode_valid = cycle_components_ratios(m_result.cycle_pattern, c, r) &&
++                     c.size() <= (size_t)MAX_COMPONENTS;
++        for (unsigned int v : c)
++            if (v < 1 || v > m_physical_colors.size())
++                mode_valid = false;
++    } else if (m_result.mode == "match") {
++        MixedColorMatch m;
++        mode_valid = match_mixed_color(m_result.match_target, m_physical_colors,
++                                       m_result.match_min_ratio, m);
++    }
++    bool can_confirm = !has_type_mismatch && !has_unselected && mode_valid;
+     // Enable() alone repaints the button: its StateColor carries the disabled grey.
+     m_btn_ok->Enable(can_confirm);
+     if (has_unselected)
+diff --git a/src/slic3r/GUI/MixedFilamentDialog.hpp b/src/slic3r/GUI/MixedFilamentDialog.hpp
+index 7d275a5c..f6cbaaf5 100644
+--- a/src/slic3r/GUI/MixedFilamentDialog.hpp
++++ b/src/slic3r/GUI/MixedFilamentDialog.hpp
+@@ -36,6 +36,11 @@ class RatioLabelPanel;
+ struct MixedFilamentResult {
+     std::vector<unsigned int> components;   // 1-based physical filament indices
+     std::vector<int>          ratios;       // percentages, sum = 100
++    // Full Spectrum mode: "ratio", "cycle", "match" or "gradient".
++    std::string mode = "ratio";
++    std::string cycle_pattern;          // e.g. "1224" or "1/12/12/4"
++    std::string match_target;           // "#RRGGBB"
++    int         match_min_ratio = 15;   // percent, Snapmaker default
+     bool gradient_enabled   = false;
+     int  gradient_direction = 0;            // 0 = A→B, 1 = B→A  (only for 2-color)
+     bool per_part_gradient  = false;        // valid only when gradient_enabled == true
+@@ -73,6 +78,11 @@ private:
+     wxBoxSizer* create_ratio_slider();
+     wxBoxSizer* create_triangle_picker();
+     wxBoxSizer* create_gradient_section();
++    wxBoxSizer* create_full_spectrum_section();
++    void on_mode_changed();
++    void on_cycle_changed();
++    void on_match_changed();
++    void apply_mode_visibility();
+     wxBoxSizer* create_recommendation_grid();
+     wxBoxSizer* create_button_panel();
+ 
+@@ -142,6 +152,12 @@ private:
+     RatioLabelPanel*            m_label_ratio_b{nullptr};
+     wxPanel*                    m_ratio_editor_panel{nullptr};
+     wxTextCtrl*                 m_ratio_editor{nullptr};
++    ComboBox*                   m_combo_mode{nullptr};
++    wxTextCtrl*                 m_txt_cycle{nullptr};
++    wxTextCtrl*                 m_txt_match_target{nullptr};
++    wxTextCtrl*                 m_txt_match_min{nullptr};
++    wxBoxSizer*                 m_cycle_sizer{nullptr};
++    wxBoxSizer*                 m_match_sizer{nullptr};
+     CheckBox*                   m_chk_gradient{nullptr};
+     wxStaticText*               m_label_gradient{nullptr};
+     ComboBox*                   m_combo_gradient_dir{nullptr};
 diff --git a/src/slic3r/GUI/NativeCommands.cpp b/src/slic3r/GUI/NativeCommands.cpp
 index d396bda3..34eb1117 100644
 --- a/src/slic3r/GUI/NativeCommands.cpp
@@ -2852,10 +3636,127 @@ index d396bda3..34eb1117 100644
          return AppActionRunResult{AppActionRunResult::Level::Success};
      });
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index 7eb28cda..534da708 100644
+index 7eb28cda..b46ad81b 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
-@@ -6325,6 +6325,12 @@ void Sidebar::load_ams_list(MachineObject* obj)
+@@ -3449,7 +3449,7 @@ Sidebar::Sidebar(Plater *parent)
+         auto* btn_sizer = new wxBoxSizer(wxHORIZONTAL);
+         auto* icon_add  = new ScalableButton(p->m_btn_add_mixed_filament, wxID_ANY, "add_filament", wxEmptyString,
+                                              wxDefaultSize, wxDefaultPosition, wxBU_EXACTFIT | wxNO_BORDER, false, 16);
+-        auto* add_label = new wxStaticText(p->m_btn_add_mixed_filament, wxID_ANY, _L("Add Mixed Filament"),
++        auto* add_label = new wxStaticText(p->m_btn_add_mixed_filament, wxID_ANY, _L("Add Mixed Color (Full Spectrum)"),
+                                            wxDefaultPosition, wxDefaultSize, 0);
+         add_label->SetFont(::Label::Body_13);
+         btn_sizer->AddStretchSpacer();
+@@ -3471,7 +3471,7 @@ Sidebar::Sidebar(Plater *parent)
+     p->m_panel_mixed_title->SetBackgroundColour(StateColor::darkModeColorFor(*wxWHITE));
+     {
+         auto* title_sizer = new wxBoxSizer(wxHORIZONTAL);
+-        p->m_text_mixed_title = new StaticLine(p->m_panel_mixed_title, false, _L("Mixed Filament"));
++        p->m_text_mixed_title = new StaticLine(p->m_panel_mixed_title, false, _L("Color Mixing (Full Spectrum)"));
+         p->m_text_mixed_title->SetFont(::Label::Head_14);
+         p->m_text_mixed_title->SetForegroundColour(StateColor::darkModeColorFor(wxColour("#363636")));
+         title_sizer->Add(p->m_text_mixed_title, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(SidebarProps::TitlebarMargin()));
+@@ -5050,6 +5050,41 @@ static std::string serialize_mixed_gradient_curve_if_custom(const MixedFilamentR
+     return Slic3r::serialize_gradient_curve(gc);
+ }
+ 
++
++// Full Spectrum mode fields (ratio/cycle/match/gradient) for a mixed slot.
++static void write_mixed_mode_fields(DynamicPrintConfig& project_config, size_t idx,
++                                    const MixedFilamentResult& result)
++{
++    if (!project_config.option("filament_mixed_mode"))
++        project_config.set_key_value("filament_mixed_mode", new ConfigOptionStrings({"ratio"}));
++    if (!project_config.option("filament_mixed_cycle"))
++        project_config.set_key_value("filament_mixed_cycle", new ConfigOptionStrings({""}));
++    if (!project_config.option("filament_mixed_match_target"))
++        project_config.set_key_value("filament_mixed_match_target", new ConfigOptionStrings({""}));
++    if (!project_config.option("filament_mixed_match_min_ratio"))
++        project_config.set_key_value("filament_mixed_match_min_ratio", new ConfigOptionInts({15}));
++    {
++        auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_mode");
++        while (opt->values.size() <= idx) opt->values.push_back("ratio");
++        opt->values[idx] = result.gradient_enabled ? "gradient" : result.mode;
++    }
++    {
++        auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_cycle");
++        while (opt->values.size() <= idx) opt->values.push_back("");
++        opt->values[idx] = result.cycle_pattern;
++    }
++    {
++        auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_match_target");
++        while (opt->values.size() <= idx) opt->values.push_back("");
++        opt->values[idx] = result.match_target;
++    }
++    {
++        auto* opt = project_config.option<ConfigOptionInts>("filament_mixed_match_min_ratio");
++        while (opt->values.size() <= idx) opt->values.push_back(15);
++        opt->values[idx] = result.match_min_ratio;
++    }
++}
++
+ static bool create_mixed_filament_from_result(
+     Sidebar* sidebar,
+     const MixedFilamentResult& result,
+@@ -5132,6 +5167,7 @@ static bool create_mixed_filament_from_result(
+         while (per_part_opt->values.size() <= new_idx) per_part_opt->values.push_back(false);
+         per_part_opt->values[new_idx] = result.gradient_enabled && result.per_part_gradient;
+     }
++    write_mixed_mode_fields(project_config, new_idx, result);
+ 
+     auto& presets = wxGetApp().preset_bundle->filament_presets;
+     if (result.components[0] >= 1 && result.components[0] <= num_physical && presets.size() > new_idx)
+@@ -5271,6 +5307,20 @@ void Sidebar::edit_mixed_filament(size_t panel_idx)
+     auto* per_part_opt = project_config.option<ConfigOptionBools>("filament_mixed_gradient_per_part");
+     if (existing.gradient_enabled && per_part_opt && cfg_idx < per_part_opt->values.size())
+         existing.per_part_gradient = per_part_opt->values[cfg_idx];
++    if (auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_mode");
++        opt && cfg_idx < opt->values.size() && !opt->values[cfg_idx].empty())
++        existing.mode = opt->values[cfg_idx];
++    else if (existing.gradient_enabled)
++        existing.mode = "gradient";
++    if (auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_cycle");
++        opt && cfg_idx < opt->values.size())
++        existing.cycle_pattern = opt->values[cfg_idx];
++    if (auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_match_target");
++        opt && cfg_idx < opt->values.size())
++        existing.match_target = opt->values[cfg_idx];
++    if (auto* opt = project_config.option<ConfigOptionInts>("filament_mixed_match_min_ratio");
++        opt && cfg_idx < opt->values.size())
++        existing.match_min_ratio = opt->values[cfg_idx];
+ 
+     MixedFilamentDialog dlg(this, existing, color_strs, names, types);
+     if (dlg.ShowModal() == wxID_OK) {
+@@ -5337,6 +5387,7 @@ void Sidebar::edit_mixed_filament(size_t panel_idx)
+             while (per_part_opt->values.size() <= cfg_idx) per_part_opt->values.push_back(false);
+             per_part_opt->values[cfg_idx] = result.gradient_enabled && result.per_part_gradient;
+         }
++        write_mixed_mode_fields(project_config, cfg_idx, result);
+ 
+         // Compute blended color
+         std::string blended = blend_mixed_color(result.components, result.ratios, color_strs);
+@@ -5370,7 +5421,7 @@ void Sidebar::remove_all_mixed_filaments()
+ 
+     // Worth a confirmation: this drops filament slots the model may be painted with, and anything
+     // painted in one falls back to a plain filament.
+-    MessageDialog dlg(this, format_wxstr(_L_PLURAL("Remove %1% mixed filament?", "Remove all %1% mixed filaments?", count), count), _L("Mixed Filament"),
++    MessageDialog dlg(this, format_wxstr(_L_PLURAL("Remove %1% mixed filament?", "Remove all %1% mixed filaments?", count), count), _L("Color Mixing (Full Spectrum)"),
+                       wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION);
+     if (dlg.ShowModal() != wxID_YES)
+         return;
+@@ -6008,6 +6059,10 @@ void Sidebar::add_custom_filament(wxColour new_col, const std::string& preset_na
+         rotate_strings("filament_mixed_gradient_range");
+         rotate_strings("filament_mixed_gradient_curve");
+         rotate_bools("filament_mixed_gradient_per_part");
++        rotate_strings("filament_mixed_mode");
++        rotate_strings("filament_mixed_cycle");
++        rotate_strings("filament_mixed_match_target");
++        rotate_ints("filament_mixed_match_min_ratio");
+ 
+         if (ams_mc.size() > total)
+             std::rotate(ams_mc.begin() + insert_pos, ams_mc.begin() + total, ams_mc.end());
+@@ -6325,6 +6380,12 @@ void Sidebar::load_ams_list(MachineObject* obj)
  void Sidebar::sync_ams_list(bool is_from_big_sync_btn)
  {
      wxBusyCursor cursor;
@@ -2927,6 +3828,30 @@ index e7f895db..3c8a1e94 100644
      auto data_buf_in = release_note.utf8_str();
      auto bg_color = StateColor::darkModeColorFor(wxColour("#FFFFFF")).GetAsString();
      auto fg_color = StateColor::darkModeColorFor(wxColour("#262E30")).GetAsString();
+diff --git a/src/slic3r/GUI/Tab.cpp b/src/slic3r/GUI/Tab.cpp
+index 7201cf56..857b648b 100644
+--- a/src/slic3r/GUI/Tab.cpp
++++ b/src/slic3r/GUI/Tab.cpp
+@@ -3043,7 +3043,6 @@ void TabPrint::build()
+         auto optgroup = page->new_optgroup(L("Layer height"), L"param_layer_height");
+         optgroup->append_single_option_line("layer_height","quality_settings_layer_height");
+         optgroup->append_single_option_line("initial_layer_print_height","quality_settings_layer_height");
+-        optgroup->append_single_option_line("enable_mixed_color_sublayer");
+ 
+         optgroup = page->new_optgroup(L("Line width"), L"param_line_width");
+         optgroup->append_single_option_line("line_width","quality_settings_line_width");
+@@ -3438,6 +3437,11 @@ void TabPrint::build()
+         optgroup->append_single_option_line("flush_into_infill", "multimaterial_settings_flush_options#flush-into-objects-infill");
+         optgroup->append_single_option_line("flush_into_objects", "multimaterial_settings_flush_options#flush-into-this-object");
+         optgroup->append_single_option_line("flush_into_support", "multimaterial_settings_flush_options#flush-into-objects-support");
++        optgroup = page->new_optgroup(L("Color Mixing (Full Spectrum)"), L"param_color_mixing");
++        optgroup->append_single_option_line("enable_mixed_color_sublayer");
++        optgroup->append_single_option_line("mixed_color_full_domain");
++        optgroup->append_single_option_line("mixed_color_subdivide_infill");
++
+         optgroup = page->new_optgroup(L("Advanced"), L"advanced");
+         optgroup->append_single_option_line("interlocking_beam", "multimaterial_settings_advanced#interlocking-beam");
+         optgroup->append_single_option_line("toolchange_ordering", "multimaterial_settings_advanced#toolchange-ordering");
 diff --git a/src/slic3r/GUI/TroubleshootDialog.cpp b/src/slic3r/GUI/TroubleshootDialog.cpp
 index 240fcde4..3b3cd82e 100644
 --- a/src/slic3r/GUI/TroubleshootDialog.cpp
