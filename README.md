@@ -11,10 +11,10 @@
 Le slicer de ta **Snapmaker U1** avec **toutes tes bobines ACE + les chargeurs d'origine**, dans le même logiciel.
 
 > ⚠️ Logiciel **non officiel**, non affilié à Snapmaker, Anycubic, OrcaSlicer ni Bambu Lab.
-> Base : OrcaSlicer 2.5.4, avec MultiACE U1 Pro intégré.
+> Base : OrcaSlicer 2.5.5, avec MultiACE U1 Pro intégré.
 
 > 🧪 **État des tests, en toute honnêteté**
-> - ✅ **Mode Multi testé en vrai** : 2 ACE = **8 couleurs** synchronisées dans Préparer, fenêtres lisibles (plugin Pro 2.0.31).
+> - ✅ **Mode Multi testé en vrai** : 2 ACE = **8 couleurs** synchronisées dans Préparer, fenêtres lisibles (plugin Pro 2.0.35).
 > - ✅ **Mode Head testé en vrai et fonctionnel** : les chargeurs d'origine + ACE fonctionnent (voir comptes ci-dessous).
 
 ### ✨ Fonctions
@@ -56,7 +56,7 @@ Le slicer de ta **Snapmaker U1** avec **toutes tes bobines ACE + les chargeurs d
 
 ### 📦 Code source
 
-Le zip source de la Release contient nos modifications : `multiace.patch` (à appliquer sur OrcaSlicer officiel v2.5.4) + `overlay/` (plugins, logo, images) + le workflow GitHub Actions qui reconstruit le Windows x64.
+Le zip source de la Release contient nos modifications : `multiace.patch` (à appliquer sur OrcaSlicer officiel v2.5.5) + `overlay/` (plugins, logo, images) + le workflow GitHub Actions qui reconstruit le Windows x64.
 
 ### 📜 Licences et crédits
 
@@ -71,10 +71,10 @@ Merci à **decay71** (multiACE) et **paxx12** (firmware U1 étendu). Détail : `
 The slicer for your **Snapmaker U1** with **all your ACE spools + the original feeders**, in one app.
 
 > ⚠️ **Unofficial** software, not affiliated with Snapmaker, Anycubic, OrcaSlicer or Bambu Lab.
-> Based on OrcaSlicer 2.5.4, with MultiACE U1 Pro built in.
+> Based on OrcaSlicer 2.5.5, with MultiACE U1 Pro built in.
 
 > 🧪 **Test status, honestly**
-> - ✅ **Multi mode tested for real**: 2 ACE = **8 colours** synced in Prepare, readable windows (Pro plugin 2.0.31).
+> - ✅ **Multi mode tested for real**: 2 ACE = **8 colours** synced in Prepare, readable windows (Pro plugin 2.0.35).
 > - ✅ **Head mode tested for real and working**: original feeders + ACE work (counts below).
 
 ### ✨ Features
@@ -111,7 +111,7 @@ The slicer for your **Snapmaker U1** with **all your ACE spools + the original f
 
 ### 📦 Source code
 
-The Release source zip contains our changes: `multiace.patch` (apply to official OrcaSlicer v2.5.4) + `overlay/` (plugins, logo, images) + the GitHub Actions workflow that rebuilds Windows x64.
+The Release source zip contains our changes: `multiace.patch` (apply to official OrcaSlicer v2.5.5) + `overlay/` (plugins, logo, images) + the GitHub Actions workflow that rebuilds Windows x64.
 
 ### 📜 Licences and credits
 

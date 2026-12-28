@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index b55408d2..c25d47b4 100644
+index b55408d2..e16825ba 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -75,6 +75,12 @@ set(CMAKE_USER_MAKE_RULES_OVERRIDE "${CMAKE_CURRENT_LIST_DIR}/cmake/modules/Clan
@@ -76,14 +76,14 @@ index b55408d2..c25d47b4 100644
  set (CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE.txt) # must also include in install command
  
 diff --git a/resources/profiles/Snapmaker.json b/resources/profiles/Snapmaker.json
-index 25444ec8..28ac25e4 100644
+index 60e7be41..eb52ff0c 100644
 --- a/resources/profiles/Snapmaker.json
 +++ b/resources/profiles/Snapmaker.json
 @@ -1,6 +1,6 @@
  {
  	"name": "Snapmaker",
--	"version": "02.04.00.23",
-+	"version": "02.04.00.25",
+-	"version": "02.04.00.25",
++	"version": "02.04.00.26",
  	"force_update": "0",
  	"description": "Snapmaker configurations",
  	"machine_model_list": [
@@ -1518,89 +1518,6 @@ index e39053ad..66e2fa8f 100644
  	"machine_pause_gcode": "M600",
  	"layer_change_gcode": ";AFTER_LAYER_CHANGE\n;[layer_z]\nSET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count} CURRENT_LAYER={layer_num+1}",
  	"nozzle_volume": [
-diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json
-new file mode 100644
-index 00000000..8214641e
---- /dev/null
-+++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.2 nozzle).json	
-@@ -0,0 +1,10 @@
-+{
-+	"type": "machine",
-+	"name": "Snapmaker U1 MultiACE (0.2 nozzle)",
-+	"inherits": "Snapmaker U1 (0.2 nozzle)",
-+	"setting_id": "qOnmb8XnzegbEinG",
-+	"instantiation": "true",
-+	"printer_model": "Snapmaker U1",
-+	"printer_variant": "0.2",
-+	"printer_agent": "multiace_u1"
-+}
-diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json
-new file mode 100644
-index 00000000..43312ee6
---- /dev/null
-+++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4 nozzle).json	
-@@ -0,0 +1,11 @@
-+{
-+	"type": "machine",
-+	"name": "Snapmaker U1 MultiACE (0.4 nozzle)",
-+	"inherits": "Snapmaker U1 (0.4 nozzle)",
-+	"setting_id": "VzJDJTEcUM2WUALx",
-+	"instantiation": "true",
-+	"printer_model": "Snapmaker U1",
-+	"printer_variant": "0.4",
-+	"printer_agent": "multiace_u1",
-+	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.4 nozzle)"
-+}
-diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json
-new file mode 100644
-index 00000000..4ea5a371
---- /dev/null
-+++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.4+0.6 nozzle).json	
-@@ -0,0 +1,11 @@
-+{
-+	"type": "machine",
-+	"name": "Snapmaker U1 MultiACE (0.4+0.6 nozzle)",
-+	"inherits": "Snapmaker U1 (0.4+0.6 nozzle)",
-+	"setting_id": "EA7VxG7s48a1O6te",
-+	"instantiation": "true",
-+	"printer_model": "Snapmaker U1",
-+	"printer_variant": "0.4+0.6",
-+	"printer_agent": "multiace_u1",
-+	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.4+0.6 nozzle)"
-+}
-diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json
-new file mode 100644
-index 00000000..4d9d6b53
---- /dev/null
-+++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.6 nozzle).json	
-@@ -0,0 +1,11 @@
-+{
-+	"type": "machine",
-+	"name": "Snapmaker U1 MultiACE (0.6 nozzle)",
-+	"inherits": "Snapmaker U1 (0.6 nozzle)",
-+	"setting_id": "12KXnk7cZYQQfNNg",
-+	"instantiation": "true",
-+	"printer_model": "Snapmaker U1",
-+	"printer_variant": "0.6",
-+	"printer_agent": "multiace_u1",
-+	"default_print_profile": "0.20 Standard @Snapmaker U1 (0.6 nozzle)"
-+}
-diff --git a/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json
-new file mode 100644
-index 00000000..e25a724f
---- /dev/null
-+++ b/resources/profiles/Snapmaker/machine/Snapmaker U1 MultiACE (0.8 nozzle).json	
-@@ -0,0 +1,10 @@
-+{
-+	"type": "machine",
-+	"name": "Snapmaker U1 MultiACE (0.8 nozzle)",
-+	"inherits": "Snapmaker U1 (0.8 nozzle)",
-+	"setting_id": "QCUP2AAQqK0Xu1c7",
-+	"instantiation": "true",
-+	"printer_model": "Snapmaker U1",
-+	"printer_variant": "0.8",
-+	"printer_agent": "multiace_u1"
-+}
 diff --git a/resources/profiles/Snapmaker/machine/fdm_U1.json b/resources/profiles/Snapmaker/machine/fdm_U1.json
 index f720538a..699be21e 100644
 --- a/resources/profiles/Snapmaker/machine/fdm_U1.json
@@ -2134,7 +2051,7 @@ index aea4a4b7..6a876cc0 100644
  	"filter_out_gap_fill": "1",
  	"gap_fill_target": "topbottom",
 diff --git a/src/libslic3r/AppConfig.cpp b/src/libslic3r/AppConfig.cpp
-index 8fcddae1..ebc5c2f0 100644
+index 592192a1..14c8d18e 100644
 --- a/src/libslic3r/AppConfig.cpp
 +++ b/src/libslic3r/AppConfig.cpp
 @@ -58,7 +58,7 @@ using namespace nlohmann;
@@ -2147,10 +2064,10 @@ index 8fcddae1..ebc5c2f0 100644
  
  constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
 diff --git a/src/libslic3r/PresetBundle.cpp b/src/libslic3r/PresetBundle.cpp
-index 3c06ad11..6bdd7e62 100644
+index 792b099f..d739f569 100644
 --- a/src/libslic3r/PresetBundle.cpp
 +++ b/src/libslic3r/PresetBundle.cpp
-@@ -4247,7 +4247,60 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
+@@ -4275,7 +4275,70 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
      const Preset *initial_printer = printers.find_preset(initial_printer_profile_name);
      // If executed due to a Config Wizard update, preferred_printer contains the first newly installed printer, otherwise nullptr.
      const Preset *preferred_printer = printers.find_system_preset_by_model_and_variant(preferred_selection.printer_model_id, preferred_selection.printer_variant);
@@ -2188,16 +2105,26 @@ index 3c06ad11..6bdd7e62 100644
 +            }
 +        }
 +    }
++    // Snapshot the source profile before selecting: select_preset_by_name
++    // rebuilds the edited preset, so a pointer into the collection must
++    // never be dereferenced afterwards (fresh-config first launch).
++    const std::string source_printer_name = source_printer ? source_printer->name : std::string();
++    std::vector<std::pair<std::string, std::unique_ptr<ConfigOption>>> source_connection;
++    if (source_printer) {
++        for (const char *key : {"print_host", "print_host_webui", "printhost_apikey", "host_type"}) {
++            if (const ConfigOption *opt = source_printer->config.option(key))
++                source_connection.emplace_back(key, opt->clone());
++        }
++    }
 +    printers.select_preset_by_name(selected_printer_name, true);
 +    // Carry the connection settings over from the previous U1 profile.
-+    if (source_printer && source_printer->name != selected_printer_name) {
++    if (!source_printer_name.empty() && source_printer_name != selected_printer_name) {
 +        Preset &edited = printers.get_edited_preset();
 +        // Clone each option with its real type: host_type is an enum,
 +        // the others are strings. Never read/write them as strings.
-+        for (const char *key : {"print_host", "print_host_webui", "printhost_apikey", "host_type"}) {
-+            const ConfigOption *source_opt = source_printer->config.option(key);
-+            if (source_opt == nullptr)
-+                continue;
++        for (const auto &kv : source_connection) {
++            const char *key = kv.first.c_str();
++            const ConfigOption *source_opt = kv.second.get();
 +            if (const ConfigOptionString *str = dynamic_cast<const ConfigOptionString *>(source_opt);
 +                str != nullptr && str->value.empty())
 +                continue;
@@ -2267,7 +2194,7 @@ index 566749bf..5319f1cb 100644
      }, base, base + 499);   // 499: the mate section starts at base + 500 (see mate_base)
      menu.Bind(wxEVT_MENU, [this, &bound](wxCommandEvent& e) {
 diff --git a/src/slic3r/GUI/DeviceManager.cpp b/src/slic3r/GUI/DeviceManager.cpp
-index 9fe22c8c..77396ff5 100644
+index 99326ed6..f56b4eb7 100644
 --- a/src/slic3r/GUI/DeviceManager.cpp
 +++ b/src/slic3r/GUI/DeviceManager.cpp
 @@ -2697,7 +2697,8 @@ void MachineObject::update_print_progress(const json& value)
@@ -2279,9 +2206,9 @@ index 9fe22c8c..77396ff5 100644
 +           agent_id == CREALITYPRINT_PRINTER_AGENT_ID;
  }
  
- int MachineObject::connect()
+ std::string MachineObject::get_web_ui_host() const
 diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
-index b2dad99a..9ed3d8a6 100644
+index 0ae16325..f8b77e0f 100644
 --- a/src/slic3r/GUI/GUI_App.cpp
 +++ b/src/slic3r/GUI/GUI_App.cpp
 @@ -191,6 +191,7 @@
@@ -2292,7 +2219,7 @@ index b2dad99a..9ed3d8a6 100644
  #include "slic3r/plugin/host/PluginHostUi.hpp"
  #include "slic3r/plugin/PythonInterpreter.hpp"
  
-@@ -496,8 +497,14 @@ public:
+@@ -498,8 +499,14 @@ public:
          m_progress_h = FromDIP(6);
          bool dark_mode = m_fg_color != wxColour("#6B6A6A");
          wxSize sz  = m_window->GetClientSize();
@@ -2309,7 +2236,7 @@ index b2dad99a..9ed3d8a6 100644
  
          m_window->Bind(wxEVT_PAINT, &SplashScreen::OnPaint, this);
          m_window->Refresh();
-@@ -512,7 +519,8 @@ public:
+@@ -514,7 +521,8 @@ public:
          dc.SetBackground(wxBrush(m_bg_color));
          dc.Clear();
          if (m_logo_bmp.IsOk())
@@ -2319,7 +2246,7 @@ index b2dad99a..9ed3d8a6 100644
  
          wxRect rc = wxRect(0, 0, c_sz.GetWidth(), 0);
          dc.SetTextForeground(m_fg_color);
-@@ -3518,7 +3526,9 @@ bool GUI_App::on_init_inner()
+@@ -3527,7 +3535,9 @@ bool GUI_App::on_init_inner()
                  bool skip_this_version = false;
                  if (!skip_version_str.empty()) {
                      BOOST_LOG_TRIVIAL(info) << "new version = " << version_info.version_str << ", skip version = " << skip_version_str;
@@ -2330,7 +2257,7 @@ index b2dad99a..9ed3d8a6 100644
                          skip_this_version = true;
                      } else {
                          app_config->set("skip_version", "");
-@@ -3537,11 +3547,8 @@ bool GUI_App::on_init_inner()
+@@ -3546,11 +3556,8 @@ bool GUI_App::on_init_inner()
                      switch (dialog.ShowModal())
                      {
                      case wxID_YES:
@@ -2344,7 +2271,7 @@ index b2dad99a..9ed3d8a6 100644
                          break;
                      case wxID_NO:
                          break;
-@@ -3652,6 +3659,10 @@ bool GUI_App::on_init_inner()
+@@ -3661,6 +3668,10 @@ bool GUI_App::on_init_inner()
          plugin_mgr.set_cloud_user(preset_folder);
      }
  
@@ -2355,7 +2282,7 @@ index b2dad99a..9ed3d8a6 100644
      plugin_mgr.discover_plugins(false, true);
  
      init_plugin_gui_wiring();
-@@ -4347,6 +4358,23 @@ void GUI_App::set_live_printer_agent(std::shared_ptr<IPrinterAgent> agent)
+@@ -4356,6 +4367,23 @@ void GUI_App::set_live_printer_agent(std::shared_ptr<IPrinterAgent> agent)
  
  std::string GUI_App::resolve_printer_agent_id(const std::string& stored_id) const
  {
@@ -2379,7 +2306,7 @@ index b2dad99a..9ed3d8a6 100644
      if (!stored_id.empty())
          return stored_id;
      return (preset_bundle && preset_bundle->is_bbl_vendor()) ? BBL_PRINTER_AGENT_ID : ORCA_PRINTER_AGENT_ID;
-@@ -6381,392 +6409,72 @@ void GUI_App::check_new_version(bool show_tips, int by_user)
+@@ -6406,392 +6434,72 @@ void GUI_App::check_new_version(bool show_tips, int by_user)
      }).perform();
  }
  
@@ -2655,8 +2582,6 @@ index b2dad99a..9ed3d8a6 100644
 -    maybe_attach_updater_signature(http, query_string, version_check_url);
 -
 -    http.header("accept", "application/vnd.github.v3+json")
-+    // MultiACE U1 Slicer fork: automatic update check against OUR GitHub
-+    // releases only. Never offer a stock OrcaSlicer update (it would
 +    // replace this fork and its MultiACE integration), never touch any
 +    // multiACE setting, and stay silent on any network failure.
 +    // Called at startup (by_user == 0) and from Help > Check for Updates.
@@ -2819,7 +2744,7 @@ index b2dad99a..9ed3d8a6 100644
      http.perform();
  }
  
-@@ -8606,7 +8314,8 @@ bool GUI_App::load_language(wxString language, bool initial)
+@@ -8631,7 +8339,8 @@ bool GUI_App::load_language(wxString language, bool initial)
                      // There seems to be a support for that on Windows and OSX, while on Linuxes the code just returns wxLocale::GetSystemLanguage().
                      // The last parameter gets added to the list of detected dictionaries. This is a workaround
                      // for not having the English dictionary. Let's hope wxWidgets of various versions process this call the same way.
@@ -2829,7 +2754,7 @@ index b2dad99a..9ed3d8a6 100644
                      if (!best_language.IsEmpty()) {
                          m_language_info_best = wxLocale::FindLanguageInfo(best_language);
                          BOOST_LOG_TRIVIAL(info) << boost::format("Best translation language detected (may be different from user locales): %1%") %
-@@ -8789,7 +8498,7 @@ bool GUI_App::load_language(wxString language, bool initial)
+@@ -8814,7 +8523,7 @@ bool GUI_App::load_language(wxString language, bool initial)
      // to load possibly different dictionary, for example, load Czech dictionary for Slovak language.
      wxTranslations::Get()->SetLanguage(language_dict);
      wxTranslations::Get()->AddStdCatalog();
@@ -2852,10 +2777,10 @@ index d396bda3..34eb1117 100644
          return AppActionRunResult{AppActionRunResult::Level::Success};
      });
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index 37a3ff1e..6855e968 100644
+index 7eb28cda..b46ad81b 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
-@@ -6314,6 +6314,12 @@ void Sidebar::load_ams_list(MachineObject* obj)
+@@ -6325,6 +6325,12 @@ void Sidebar::load_ams_list(MachineObject* obj)
  void Sidebar::sync_ams_list(bool is_from_big_sync_btn)
  {
      wxBusyCursor cursor;
@@ -2869,7 +2794,7 @@ index 37a3ff1e..6855e968 100644
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
      if (!obj)
 diff --git a/src/slic3r/GUI/Preferences.cpp b/src/slic3r/GUI/Preferences.cpp
-index 93ee4c6f..89ccba42 100644
+index ff52c99d..c605c454 100644
 --- a/src/slic3r/GUI/Preferences.cpp
 +++ b/src/slic3r/GUI/Preferences.cpp
 @@ -424,7 +424,7 @@ wxBoxSizer *PreferencesDialog::create_item_language_combobox(wxString title, wxS
@@ -2882,7 +2807,7 @@ index 93ee4c6f..89ccba42 100644
      language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
      for (size_t i = 0; i < translations.GetCount(); ++i) {
 diff --git a/src/slic3r/GUI/ReleaseNote.cpp b/src/slic3r/GUI/ReleaseNote.cpp
-index 311bce65..664e4cbe 100644
+index e7f895db..3c8a1e94 100644
 --- a/src/slic3r/GUI/ReleaseNote.cpp
 +++ b/src/slic3r/GUI/ReleaseNote.cpp
 @@ -299,7 +299,7 @@ void UpdatePluginDialog::update_info(std::string json_path)
@@ -2927,6 +2852,68 @@ index 311bce65..664e4cbe 100644
      auto data_buf_in = release_note.utf8_str();
      auto bg_color = StateColor::darkModeColorFor(wxColour("#FFFFFF")).GetAsString();
      auto fg_color = StateColor::darkModeColorFor(wxColour("#262E30")).GetAsString();
+diff --git a/src/slic3r/GUI/SelectMachine.cpp b/src/slic3r/GUI/SelectMachine.cpp
+index ce100a22..5b2c66d7 100644
+--- a/src/slic3r/GUI/SelectMachine.cpp
++++ b/src/slic3r/GUI/SelectMachine.cpp
+@@ -68,6 +68,7 @@
+ #include <cstdlib>
+ #include <map>
+ #include <ctime>
++#include <fstream>
+ #include <set>
+ #include "slic3r/GUI/DeviceManager.hpp"
+ #include <optional>
+@@ -699,7 +700,7 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
+         ops_auto, "bed_leveling");
+ 
+     auto option_flow_dynamics_cali =
+-        new PrintOption(m_options_other, _L("Flow Dynamics Calibration"),
++        new PrintOption(m_options_other, _L("Dynamic flow"),
+                         _L("This process determines the dynamic flow values to improve overall print quality.\n*Automatic mode: Skip if the filament was calibrated recently."),
+                         ops_auto, "flow_cali");
+ 
+@@ -3609,6 +3610,40 @@ void SelectMachineDialog::on_send_print()
+     assert(obj_->get_dev_id() == m_printer_last_select);
+     if (obj_ == nullptr) { return; }
+ 
++    // MultiACE fork, direct print from this original page: hand the
++    // colour assignment (every synchronized filament) and the
++    // Nivellement / Dynamic flow / Timelapse choices to the Pro plugin,
++    // which prepares with the multiACE code (automatic ACE swaps) and
++    // starts the print, without the Preflight window. Written before
++    // the G-code export below, whose pipeline step reads it. Only for
++    // a Snapmaker U1; other printers keep the stock behaviour.
++    if (obj_->printer_type.find("Snapmaker U1") != std::string::npos ||
++        obj_->get_show_printer_type().find("Snapmaker U1") != std::string::npos) {
++        nlohmann::json mapping = nlohmann::json::object();
++        for (const auto& item : m_ams_mapping_result) {
++            if (item.id >= 0 && item.tray_id >= 0)
++                mapping[std::to_string(item.id)] = item.tray_id;
++        }
++        auto checkbox_on = [this](const char* key) {
++            auto it = m_checkbox_list.find(key);
++            return it != m_checkbox_list.end() && it->second &&
++                   it->second->getValue() == "on";
++        };
++        const nlohmann::json choices = {
++            {"ts", static_cast<long long>(std::time(nullptr))},
++            {"mapping", mapping},
++            {"bed", checkbox_on("bed_leveling")},
++            {"flow", checkbox_on("flow_cali")},
++            {"cam", checkbox_on("timelapse")}};
++        const boost::filesystem::path dir =
++            boost::filesystem::path(Slic3r::data_dir()) / "multiace_u1_orca";
++        boost::system::error_code ec;
++        boost::filesystem::create_directories(dir, ec);
++        std::ofstream out((dir / "direct_print.json").string(), std::ios::trunc);
++        if (out)
++            out << choices.dump();
++    }
++
+     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ", print_job: for send task, current printer id =  " << m_printer_last_select << std::endl;
+     show_status(PrintDialogStatus::PrintStatusSending);
+ 
 diff --git a/src/slic3r/GUI/TroubleshootDialog.cpp b/src/slic3r/GUI/TroubleshootDialog.cpp
 index 240fcde4..3b3cd82e 100644
 --- a/src/slic3r/GUI/TroubleshootDialog.cpp
@@ -2941,6 +2928,35 @@ index 240fcde4..3b3cd82e 100644
      m_header_logo     = new wxStaticBitmap(this, wxID_ANY, m_logo.bmp());
      auto logo_line    = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(2)));
      logo_line->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#009687")));
+diff --git a/src/slic3r/Utils/MoonrakerPrinterAgent.cpp b/src/slic3r/Utils/MoonrakerPrinterAgent.cpp
+index 46b5ee8c..a45ac00c 100644
+--- a/src/slic3r/Utils/MoonrakerPrinterAgent.cpp
++++ b/src/slic3r/Utils/MoonrakerPrinterAgent.cpp
+@@ -2266,7 +2266,9 @@ nlohmann::json MoonrakerPrinterAgent::build_print_payload_locked() const
+     // Detect bed_leveling support from available objects (bed_mesh or probe)
+     // Default to 0 (not supported) if neither object exists
+     bool has_bed_leveling                    = (available_objects.count("bed_mesh") != 0 || available_objects.count("probe") != 0);
+-    payload["print"]["support_bed_leveling"] = has_bed_leveling ? 1 : 0;
++    payload["print"]["support_bed_leveling"] = (has_bed_leveling || supports_dynamic_flow()) ? 1 : 0;
++    payload["print"]["support_flow_calibration"] = supports_dynamic_flow();
++    payload["print"]["support_timelapse"] = supports_dynamic_flow();
+ 
+     const nlohmann::json* extruder = nullptr;
+     if (status_cache.contains("extruder") && status_cache["extruder"].is_object()) {
+diff --git a/src/slic3r/Utils/MoonrakerPrinterAgent.hpp b/src/slic3r/Utils/MoonrakerPrinterAgent.hpp
+index 2baa9444..4468dd34 100644
+--- a/src/slic3r/Utils/MoonrakerPrinterAgent.hpp
++++ b/src/slic3r/Utils/MoonrakerPrinterAgent.hpp
+@@ -129,6 +129,9 @@ protected:
+                            const AmsTrayData* external_spool = nullptr);
+     // Name shown for a filament unit, or empty for the AMS Lite name
+     virtual std::string ams_unit_name(int /*ams_id*/) const { return {}; }
++    // MultiACE fork: Snapmaker U1 reports bed leveling + Dynamic flow
++    // (flow calibration) so the original print page shows both options.
++    virtual bool supports_dynamic_flow() const { return false; }
+     // Whether the printer answers Moonraker's /server/files/directory for the gcodes root.
+     // A printer that accepts uploads without implementing the directory listing cannot
+     // report free space, and must not be published as having no storage at all.
 diff --git a/src/slic3r/Utils/NetworkAgentFactory.cpp b/src/slic3r/Utils/NetworkAgentFactory.cpp
 index 7f59dc75..6e5a1c27 100644
 --- a/src/slic3r/Utils/NetworkAgentFactory.cpp
@@ -2966,10 +2982,10 @@ index 7f59dc75..6e5a1c27 100644
                                              // CrealityPrintAgent extends Moonraker behaviour
                                              // for K-series boards with CFS support.
 diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
-index ba0043ab..d0525e0b 100644
+index ba0043ab..a319e322 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 +++ b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
-@@ -8,6 +8,10 @@
+@@ -8,9 +8,17 @@
  
  #include "nlohmann/json.hpp"
  #include <boost/log/trivial.hpp>
@@ -2980,7 +2996,14 @@ index ba0043ab..d0525e0b 100644
  #include <vector>
  #include <string>
  #include "libslic3r/Preset.hpp"
-@@ -71,8 +75,1000 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
++#include "libslic3r/Utils.hpp"
++#include <boost/filesystem.hpp>
++#include <fstream>
++#include <ctime>
+ #include <cstddef>
+ #include <utility>
+ 
+@@ -71,8 +79,1019 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
      return best_match_id;
  }
  
@@ -3972,6 +3995,25 @@ index ba0043ab..d0525e0b 100644
 +    BOOST_LOG_TRIVIAL(info) << "SnapmakerPrinterAgent: multiACE sync, " << lanes.size()
 +                            << " lanes in " << ams_count << " unit(s), mode "
 +                            << multiace_mode_of(state);
++    // Direct print from the original page: record which real lane each
++    // tray is (ACE slot or stock feeder head), so the Pro plugin can
++    // apply the dialog's colour assignment exactly. Local file only.
++    {
++        json lanes_json = json::array();
++        for (int i = 0; i < static_cast<int>(lanes.size()); ++i) {
++            const MultiAceLane& lane = lanes[i];
++            lanes_json.push_back({{"tray", i}, {"ace", lane.ace}, {"slot", lane.slot},
++                                  {"head", lane.head}, {"feeder", lane.feeder}});
++        }
++        const boost::filesystem::path dir =
++            boost::filesystem::path(Slic3r::data_dir()) / "multiace_u1_orca";
++        boost::system::error_code ec;
++        boost::filesystem::create_directories(dir, ec);
++        std::ofstream out((dir / "direct_lanes.json").string(), std::ios::trunc);
++        if (out)
++            out << json{{"lanes", lanes_json}}.dump();
++    }
++
 +    m_multiace_payload = true;
 +    build_ams_payload(ams_count, max_slot, trays);
 +    m_multiace_payload = false;
@@ -3981,7 +4023,7 @@ index ba0043ab..d0525e0b 100644
  SnapmakerPrinterAgent::SnapmakerPrinterAgent(std::string log_dir) : MoonrakerPrinterAgent(std::move(log_dir)) {}
  
  AgentInfo SnapmakerPrinterAgent::get_agent_info_static()
-@@ -112,6 +1108,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
+@@ -112,6 +1131,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
  
  bool SnapmakerPrinterAgent::fetch_filament_info(std::string dev_id, FilamentSyncMode /*sync_mode*/)
  {
@@ -3997,10 +4039,10 @@ index ba0043ab..d0525e0b 100644
  
      std::string response_body;
 diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp b/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
-index 39b64208..13435e7d 100644
+index 39b64208..6d2ca0c4 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
 +++ b/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
-@@ -18,9 +18,24 @@ public:
+@@ -18,9 +18,26 @@ public:
  
      bool fetch_filament_info(std::string dev_id, FilamentSyncMode sync_mode = FilamentSyncMode::pull) override;
  
@@ -4021,12 +4063,14 @@ index 39b64208..13435e7d 100644
 +    // lane; the caller then runs the stock print_task_config path.
 +    bool fetch_multiace_filament_info();
 +
++    bool supports_dynamic_flow() const override { return true; }
++
 +    bool m_multiace_payload = false;
  };
  
  } // namespace Slic3r
 diff --git a/version.inc b/version.inc
-index 99630ca8..2a1bae90 100644
+index a8d47337..cea85fe6 100644
 --- a/version.inc
 +++ b/version.inc
 @@ -1,20 +1,26 @@
@@ -4035,7 +4079,7 @@ index 99630ca8..2a1bae90 100644
  
 -set(SLIC3R_APP_NAME "OrcaSlicer")
 -set(SLIC3R_APP_KEY "OrcaSlicer")
-+# MultiACE U1 Slicer fork (unofficial, based on OrcaSlicer 2.5.4):
++# MultiACE U1 Slicer fork (unofficial, based on OrcaSlicer 2.5.5):
 +# APP_NAME is the displayed name; APP_KEY is the technical key, so the
 +# config folder (%APPDATA%\MultiACEU1Slicer on Windows) and the .conf file
 +# stay separate from a stock OrcaSlicer install and never overwrite it.
@@ -4047,8 +4091,8 @@ index 99630ca8..2a1bae90 100644
  if(NOT DEFINED BBL_INTERNAL_TESTING)
  set(BBL_INTERNAL_TESTING "0")
  endif()
--set(SoftFever_VERSION "2.5.4")
-+set(SoftFever_VERSION "2.5.8")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.4)
+-set(SoftFever_VERSION "2.5.5")
++set(SoftFever_VERSION "2.5.9")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.5)
  string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)"
         SoftFever_VERSION_MATCH ${SoftFever_VERSION})
  set(ORCA_VERSION_MAJOR ${CMAKE_MATCH_1})
@@ -4060,3 +4104,22 @@ index 99630ca8..2a1bae90 100644
  
  if (NOT DEFINED ORCA_UPDATER_SIG_KEY)
      set(ORCA_UPDATER_SIG_KEY "" CACHE STRING "Base64url encoded updater signature key")
+diff --git a/src/libslic3r/utils.cpp b/src/libslic3r/utils.cpp
+--- a/src/libslic3r/utils.cpp
++++ b/src/libslic3r/utils.cpp
+@@ -1542,7 +1542,14 @@
+ 
+ std::string header_slic3r_generated()
+ {
+-	return std::string(SLIC3R_APP_NAME " " SoftFever_VERSION);
++	// MultiACE U1 Slicer fork: the identity written into files must stay
++	// a slicer type printers recognise. With the fork display name here,
++	// the G-code header said "generated by MultiACE U1 Slicer ...",
++	// Moonraker on the U1 classified the file as an unknown slicer and
++	// the stock screen showed no thumbnail even though the thumbnail
++	// blocks were present. The file format really is OrcaSlicer's, so
++	// say so; the application display name is unchanged.
++	return std::string("OrcaSlicer " SoftFever_VERSION);
+ }
+ 
+ std::string header_gcodeviewer_generated()

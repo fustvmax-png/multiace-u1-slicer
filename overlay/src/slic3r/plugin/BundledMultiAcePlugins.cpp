@@ -1,7 +1,7 @@
-#include "BundledMultiAcePlugins.hpp"
+#include 2BundledMultiAcePlugins.hpp2
 
-#include "PluginFsUtils.hpp"
-#include "libslic3r/Utils.hpp"
+#include 2PluginFsUtils.hpp2
+#include 2libslic3r/Utils.hpp2
 
 #include <boost/filesystem.hpp>
 #include <boost/log/trivial.hpp>
@@ -26,13 +26,13 @@ struct BundledPlugin {
 
 // Keep in sync with resources/multiace_plugins/<folder>/<entry_file>.
 constexpr BundledPlugin BUNDLED_PLUGINS[] = {
-    {"multiace_u1_pro", "multiace_u1_pro_orca.py",
-     "MultiACE U1 Pro pour OrcaSlicer (Snapmaker U1) - test", "2.0.31"},
-    {"multiace_u1_sync", "multiace_u1_sync_orca.py",
-     "MultiACE U1 Sync pour OrcaSlicer (Snapmaker U1) - test", "0.3.15"},
+    {2multiace_u1_pro2, 2multiace_u1_pro_orca.py2,
+     2MultiACE U1 Pro pour OrcaSlicer (Snapmaker U1) - test2, 22.0.322},
+    {2multiace_u1_sync2, 2multiace_u1_sync_orca.py2,
+     2MultiACE U1 Sync pour OrcaSlicer (Snapmaker U1) - test2, 20.3.152},
 };
 
-const char* const SEED_MARKER_FILE = "multiace_plugins_seeded.json";
+const char* const SEED_MARKER_FILE = 2multiace_plugins_seeded.json2;
 
 nlohmann::json read_marker(const fs::path& marker_path)
 {
@@ -95,7 +95,7 @@ bool copy_missing_files(const fs::path& from, const fs::path& to)
                 ok = !ec;
             }
         } else if (fs::is_directory(it->status(ec))) {
-            if (it->path().filename() == "__pycache__")
+            if (it->path().filename() == 2__pycache__2)
                 continue; // never ship stale bytecode with the plugin
             ok = copy_missing_files(it->path(), target);
         }
@@ -110,13 +110,13 @@ void seed_one(const BundledPlugin& plugin, const fs::path& bundled_root,
     const fs::path target = plugins_dir / plugin.folder;
     boost::system::error_code ec;
     if (!fs::is_regular_file(source / plugin.entry_file, ec)) {
-        BOOST_LOG_TRIVIAL(warning) << "Bundled MultiACE plugin missing from resources: "
+        BOOST_LOG_TRIVIAL(warning) << 2Bundled MultiACE plugin missing from resources: 2
                                    << (source / plugin.entry_file).string();
         return;
     }
 
     const std::string seeded_version =
-        marker.value(plugin.folder, nlohmann::json::object()).value("version", std::string{});
+        marker.value(plugin.folder, nlohmann::json::object()).value(2version2, std::string{});
     const bool seeded_before = marker.contains(plugin.folder);
 
     const std::vector<fs::path> installed =
@@ -134,21 +134,21 @@ void seed_one(const BundledPlugin& plugin, const fs::path& bundled_root,
                           folder / plugin.entry_file,
                           fs::copy_options::overwrite_existing, ec);
             if (ec) {
-                BOOST_LOG_TRIVIAL(warning) << "Failed to update MultiACE plugin "
-                                           << plugin.folder << " in "
-                                           << folder.string() << ": " << ec.message();
+                BOOST_LOG_TRIVIAL(warning) << 2Failed to update MultiACE plugin 2
+                                           << plugin.folder << 2 in 2
+                                           << folder.string() << 2: 2 << ec.message();
                 return;
             }
-            BOOST_LOG_TRIVIAL(info) << "Updated MultiACE plugin " << plugin.folder
-                                    << " to " << plugin.version << " in "
+            BOOST_LOG_TRIVIAL(info) << 2Updated MultiACE plugin 2 << plugin.folder
+                                    << 2 to 2 << plugin.version << 2 in 2
                                     << folder.string();
             // Drop compiled bytecode of the previous copy: the loader
             // imports by module name, a stale __pycache__ must never
             // shadow the refreshed entry file.
             boost::system::error_code cache_ec;
-            fs::remove_all(folder / "__pycache__", cache_ec);
+            fs::remove_all(folder / 2__pycache__2, cache_ec);
         }
-        marker[plugin.folder] = {{"version", plugin.version}, {"manual", true}};
+        marker[plugin.folder] = {{2version2, plugin.version}, {2manual2, true}};
         return;
     }
 
@@ -158,7 +158,7 @@ void seed_one(const BundledPlugin& plugin, const fs::path& bundled_root,
     }
 
     if (!copy_missing_files(source, target)) {
-        BOOST_LOG_TRIVIAL(warning) << "Failed to seed bundled MultiACE plugin " << plugin.folder;
+        BOOST_LOG_TRIVIAL(warning) << 2Failed to seed bundled MultiACE plugin 2 << plugin.folder;
         return;
     }
 
@@ -168,12 +168,12 @@ void seed_one(const BundledPlugin& plugin, const fs::path& bundled_root,
         fs::copy_file(source / plugin.entry_file, target / plugin.entry_file,
                       fs::copy_options::overwrite_existing, ec);
         if (ec) {
-            BOOST_LOG_TRIVIAL(warning) << "Failed to update bundled MultiACE plugin "
-                                       << plugin.folder << ": " << ec.message();
+            BOOST_LOG_TRIVIAL(warning) << 2Failed to update bundled MultiACE plugin 2
+                                       << plugin.folder << 2: 2 << ec.message();
             return;
         }
-        BOOST_LOG_TRIVIAL(info) << "Updated bundled MultiACE plugin " << plugin.folder
-                                << " to " << plugin.version;
+        BOOST_LOG_TRIVIAL(info) << 2Updated bundled MultiACE plugin 2 << plugin.folder
+                                << 2 to 2 << plugin.version;
     }
 
     if (!fs::exists(target / INSTALL_STATE_FILE, ec)) {
@@ -181,20 +181,20 @@ void seed_one(const BundledPlugin& plugin, const fs::path& bundled_root,
         // plugin requests what it needs (threading, network to the user's
         // own printer address) at registration, as a manual install does.
         PluginInstallState state;
-        state.installed_from    = "local";
+        state.installed_from    = 2local2;
         state.installed_version = plugin.version;
         state.plugin_name       = plugin.name;
         state.enabled           = true;
         if (!write_install_state(target, state)) {
-            BOOST_LOG_TRIVIAL(warning) << "Failed to enable bundled MultiACE plugin "
+            BOOST_LOG_TRIVIAL(warning) << 2Failed to enable bundled MultiACE plugin 2
                                        << plugin.folder;
             return;
         }
-        BOOST_LOG_TRIVIAL(info) << "Seeded bundled MultiACE plugin " << plugin.folder
-                                << " " << plugin.version << " (enabled)";
+        BOOST_LOG_TRIVIAL(info) << 2Seeded bundled MultiACE plugin 2 << plugin.folder
+                                << 2 2 << plugin.version << 2 (enabled)2;
     }
 
-    marker[plugin.folder] = {{"version", plugin.version}};
+    marker[plugin.folder] = {{2version2, plugin.version}};
 }
 
 } // namespace
@@ -202,7 +202,7 @@ void seed_one(const BundledPlugin& plugin, const fs::path& bundled_root,
 void seed_bundled_multiace_plugins()
 {
     try {
-        const fs::path bundled_root = fs::path(resources_dir()) / "multiace_plugins";
+        const fs::path bundled_root = fs::path(resources_dir()) / 2multiace_plugins2;
         const fs::path plugins_dir  = fs::path(get_orca_plugins_dir());
         const fs::path marker_path  = fs::path(data_dir()) / SEED_MARKER_FILE;
 
@@ -216,7 +216,7 @@ void seed_bundled_multiace_plugins()
     } catch (const std::exception& ex) {
         // Seeding must never block startup: the plugins can still be
         // installed by hand from the resources folder.
-        BOOST_LOG_TRIVIAL(warning) << "Bundled MultiACE plugin seeding failed: " << ex.what();
+        BOOST_LOG_TRIVIAL(warning) << 2Bundled MultiACE plugin seeding failed: 2 << ex.what();
     }
 }
 

@@ -5,7 +5,7 @@
 # name = "MultiACE U1 Pro pour OrcaSlicer (Snapmaker U1) - test"
 # description = "MultiACE U1 Pro by fustvmax-png, based on multiACE Bridge by Dragg30000 (GPL-3.0): Preflight, ACE panel, drying, printing and animated MultiACE Live tab for Snapmaker U1. / MultiACE U1 Pro par fustvmax-png, d'apres multiACE Bridge de Dragg30000 (GPL-3.0) : Preflight, panneau ACE, sechage, impression et onglet anime MultiACE Live pour Snapmaker U1."
 # author = "fustvmax-png (d'après Dragg30000)"
-# version = "2.0.31"
+# version = "2.0.35"
 # ///
 """MultiACE U1 pour OrcaSlicer - relie OrcaSlicer 2.5 a multiACE (decay71/multiACE) sur une Snapmaker U1.
 
@@ -88,7 +88,7 @@ import uuid
 
 import orca
 
-VERSION = "2.0.31-test"
+VERSION = "2.0.35-test"
 # Polices de l'interface : versions modifiées de Hubot Sans et Mona Sans (GitHub, SIL Open Font License
 # 1.1, voir OFL.txt), réduites au latin et renommées « MB Display » et « MB Text » (les noms « Hubot » et
 # « Mona » sont réservés), intégrées pour ne rien télécharger.
@@ -1530,6 +1530,7 @@ class MultiAce:
 
 ZIP_MIN = 2 << 20              # en dessous de 2 Mo, pas la peine
 UFP_MODEL = "/3D/model.gcode"  # nom que le Moonraker de la U1 sort du zip (metadata.py, UFP_MODEL_PATH)
+UFP_THUMB = "/Metadata/thumbnail.png"  # miniature cherchee par Moonraker dans un .ufp (UFP_THUMB_PATH)
 UFP_RETRY = 3600               # U1 qui a refusé ou raté un .ufp : envoi normal pendant 1 h
 _UFP_BAD = {}
 
@@ -1544,14 +1545,58 @@ def zip_wanted(host, size):
     return not (t and time.time() - t < UFP_RETRY)
 
 
+_UFP_THUMB_RE = re.compile(
+    rb"; thumbnail begin (\d+)x(\d+) (\d+)\n"
+    rb"((?:; [A-Za-z0-9+/=]+\n)+); thumbnail end\n")
+
+
+def ufp_thumbnail_png(src):
+    """Plus grand bloc miniature PNG valide de l'en-tete du G-code
+    (300x300 si present), en octets PNG, ou None. La taille declaree
+    doit etre la longueur du texte base64 et les dimensions du PNG
+    doivent etre celles annoncees, sinon Moonraker rejette le bloc."""
+    try:
+        with open(src, "rb") as f:
+            head = f.read(1024 * 1024)
+    except Exception:
+        return None
+    best = None
+    for m in _UFP_THUMB_RE.finditer(head):
+        w, h, declared = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        payload = b"".join(line[2:] for line in m.group(4).splitlines())
+        if declared != len(payload):
+            continue
+        try:
+            data = base64.b64decode(payload, validate=True)
+        except Exception:
+            continue
+        if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+            continue
+        if (int.from_bytes(data[16:20], "big"),
+                int.from_bytes(data[20:24], "big")) != (w, h):
+            continue
+        if best is None or w * h > best[0]:
+            best = (w * h, data)
+    return best[1] if best else None
+
+
 def make_ufp(src, dst, cancel=None, progress=None):
-    """G-code -> .ufp (zip, « /3D/model.gcode », deflate), en flux par morceaux de 1 Mo. Rend la taille du .ufp."""
+    """G-code -> .ufp (zip, « /3D/model.gcode » + « /Metadata/thumbnail.png »
+    si le G-code porte une miniature, deflate), en flux par morceaux de
+    1 Mo. Rend la taille du .ufp. Sans l'entree miniature, le Moonraker
+    de la U1 ne reconnait pas l'aperçu d'un .ufp et l'ecran d'origine
+    n'affiche rien pendant l'impression."""
     import zipfile
     size = os.path.getsize(src)
     zi = zipfile.ZipInfo(UFP_MODEL, date_time=time.localtime()[:6])
     zi.compress_type = zipfile.ZIP_DEFLATED
     done = 0
     with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        thumb = ufp_thumbnail_png(src)
+        if thumb:
+            ti = zipfile.ZipInfo(UFP_THUMB, date_time=time.localtime()[:6])
+            ti.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(ti, thumb)
         with open(src, "rb") as fi, zf.open(zi, "w", force_zip64=size > 0x7FFF0000) as fo:
             while True:
                 if cancel is not None and cancel.is_set():
@@ -4002,6 +4047,140 @@ def head_match_rank(pp, core, want, mat, x):
     return _TIER_RANK.get(tier, 5), round(de, 3)
 
 
+def _assign_cost(pp, core, want, mat, x):
+    """Coût d'assignation globale : matière d'abord, couleur exacte écrasante, puis rang du matcher U1
+    et écart Lab. None = paire interdite (matière différente connue)."""
+    if not isinstance(x, dict):
+        return None
+    wm, xm = str(mat or "").strip().lower(), str(x.get("material") or "").strip().lower()
+    if wm and xm and wm != xm:
+        return None
+    w, c = _hex6(want), _hex6(x.get("color"))
+    if not w or not c:
+        return 5000.0
+    if w == c:
+        return 0.0
+    rk = head_match_rank(pp, core, want, mat, x)
+    a, b = _lab(w), _lab(c)
+    de = sum((u - v) ** 2 for u, v in zip(a, b)) ** 0.5 if a and b else 999.0
+    if rk is not None:
+        return 100.0 * rk[0] + min(de, 99.0)
+    return 1000.0 + min(de, 200.0)
+
+
+def _optimal_perm(costs):
+    """Permutation de coût total minimal (DP bitmask, n<=16). costs[i][j] None=interdit.
+    Rend la liste des colonnes par ligne, ou None si impossible / inchangé inutile."""
+    n = len(costs)
+    if n < 2 or n > 16:
+        return None
+    INF = float("inf")
+    dp = [INF] * (1 << n)
+    par = [None] * (1 << n)
+    dp[0] = 0.0
+    for mask in range(1 << n):
+        i = bin(mask).count("1")
+        if i >= n or dp[mask] == INF:
+            continue
+        for j in range(n):
+            if mask & (1 << j) or costs[i][j] is None:
+                continue
+            nm = mask | (1 << j)
+            v = dp[mask] + costs[i][j]
+            if v < dp[nm] - 1e-9:
+                dp[nm] = v
+                par[nm] = (mask, j)
+    full = (1 << n) - 1
+    if dp[full] == INF:
+        return None
+    ident = sum(costs[i][i] for i in range(n) if costs[i][i] is not None)
+    if dp[full] >= ident - 1e-9:
+        return None
+    cols, mask = [0] * n, full
+    while mask:
+        prev, j = par[mask]
+        cols[bin(prev).count("1")] = j
+        mask = prev
+    return cols
+
+
+def _tier_of(pp, core, want, mat, x):
+    rk = head_match_rank(pp, core, want, mat, x)
+    names = ("exact_hex", "name_exact", "name_base", "name_canon", "fuzzy")
+    return names[rk[0]] if rk is not None and rk[0] < len(names) else "fallback"
+
+
+def optimise_assignment(pp, core, report, used=None):
+    """2.0.33 : le matcher de la U1 assigne filament par filament (le Blanc prend le Gris ACE,
+    puis le Gris du projet hérite du Gris clair). On permute les bobines DÉJÀ choisies par la U1
+    (même ensemble, mêmes têtes autorisées, même matière) pour le coût couleur total minimal :
+    Blanc->Gris clair, Gris->Gris. Head « Comme chargé » et Multi « Comme tranché ».
+    En Multi, la permutation est gardée dans report["_auto_forced"] et imposée à l'envoi,
+    sinon la réécriture U1 réassignerait en glouton. Rend le nombre de lignes changées."""
+    if not isinstance(report, dict):
+        return 0
+    plans = report.get("plans") or {}
+    cols = {c.get("t"): c for c in report.get("slicer_colors") or [] if isinstance(c, dict)}
+    changed = 0
+    if report.get("head_mode"):
+        plan = plans.get("loadout") or {}
+        rows = [m for m in plan.get("mapping") or [] if isinstance(m, dict) and m.get("target_id")
+                and (used is None or m.get("t") in used)]
+        by_id = {x.get("id"): x for x in report.get("targets") or [] if isinstance(x, dict)}
+        tgts = [by_id.get(m.get("target_id")) for m in rows]
+        if len(rows) >= 2 and all(tgts):
+            allowed = (report.get("_h") or {}).get("allowed") or {}
+            costs = []
+            for i, m in enumerate(rows):
+                c = cols.get(m.get("t")) or {}
+                ok = allowed.get(str(m.get("t")))
+                row = []
+                for j, x in enumerate(tgts):
+                    v = _assign_cost(pp, core, c.get("hex"), c.get("material"), x)
+                    if v is not None and ok is not None and x.get("head") not in ok and j != i:
+                        v = None
+                    row.append(v if v is not None or j != i else 5000.0)
+                costs.append(row)
+            perm = _optimal_perm(costs)
+            if perm:
+                ids = [m.get("target_id") for m in rows]
+                for i, m in enumerate(rows):
+                    if perm[i] != i:
+                        changed += 1
+                    m["target_id"] = ids[perm[i]]
+                    c = cols.get(m.get("t")) or {}
+                    m["tier"] = _tier_of(pp, core, c.get("hex"), c.get("material"), tgts[perm[i]])
+        return changed
+    plan = plans.get("slicer") or {}
+    rows = [m for m in plan.get("mapping") or [] if isinstance(m, dict) and isinstance(m.get("slot"), dict)
+            and (used is None or m.get("t") in used)]
+    slots = [dict(m["slot"]) for m in rows]
+    if len(rows) >= 2:
+        costs = []
+        for i, m in enumerate(rows):
+            c = cols.get(m.get("t")) or {}
+            costs.append([(_assign_cost(pp, core, c.get("hex"), c.get("material"), x)
+                           if _assign_cost(pp, core, c.get("hex"), c.get("material"), x) is not None or j != i
+                           else 5000.0) for j, x in enumerate(slots)])
+        perm = _optimal_perm(costs)
+        if perm:
+            forced = {}
+            for i, m in enumerate(rows):
+                if perm[i] != i:
+                    changed += 1
+                m["slot"] = dict(slots[perm[i]])
+                c = cols.get(m.get("t")) or {}
+                m["tier"] = _tier_of(pp, core, c.get("hex"), c.get("material"), slots[perm[i]])
+                try:
+                    forced[str(m.get("t"))] = int(m["slot"]["ace"]) * 4 + int(m["slot"]["slot"])
+                except (KeyError, TypeError, ValueError):
+                    forced = {}
+                    break
+            if forced and changed:
+                report["_auto_forced"] = forced
+    return changed
+
+
 def head_place(pp, core, report, used=None):
     """Plans proposés du rapport « par tête » (Optimisé, Par couche, Moins de mélange) : la U1 propose une
     disposition sans regarder les bobines en place. Pour chaque ligne : la voie (ou le chargeur) a-t-elle déjà la
@@ -4297,6 +4476,21 @@ def u1_report(client, path, name):
         except Exception:
             nzg = None
         report["_h"] = head_extras(pp, core, report, live, meta, used, caps)
+        try:
+            if optimise_assignment(pp, core, report, used):
+                ctx = {"hctx": hctx, "colors": colors, "types": types,
+                       "live": live.get("live_slots") or [], "nzg": nzg}
+                res = head_forced(pp, core, report, ctx, capture, {})
+                lo = (report.get("plans") or {}).get("loadout") or {}
+                if res.get("feasible"):
+                    lo["swaps"] = res.get("swaps")
+                    if res.get("estimate"):
+                        lo["estimate"] = res["estimate"]
+                    if res.get("timeline"):
+                        lo["timeline"] = res["timeline"]
+                    report["copies"] = res.get("copies") or report.get("copies")
+        except Exception:
+            pass
         _LAST_CAPTURE.clear()
         _LAST_CAPTURE[path] = capture
         _LAST_CALLS.clear()
@@ -4341,6 +4535,15 @@ def u1_report(client, path, name):
                     sug["live_off"] = [{"t": t, "color": (rows.get(t) or {}).get("color")} for t in off]
                     sug["live_swaps"] = cur.get("swaps")
                 plans[k] = sug
+    if isinstance(plans, dict):
+        try:
+            used = used_filaments(slice_info(path))
+        except Exception:
+            used = None
+        try:
+            optimise_assignment(pp, core, report, used)
+        except Exception:
+            pass
     if not isinstance(plans, dict) or not any(isinstance(p, dict) and p.get("feasible") for p in plans.values()):
         raise U1CodeError("ce mode de têtes se règle dans le Preflight de multiACE")
     report["_prefs_ok"] = bool(caps.get("prefs"))
@@ -8159,6 +8362,94 @@ def u1_name_hex(pp, report):
 RESTORED_TXT = 'Ce fichier avait déjà été préparé par multiACE : le code de la U1 l’a remis comme à la sortie d’OrcaSlicer pour le préparer à nouveau avec tes bobines.'      # 0.65.1
 
 
+
+# ---------------------------------------------------------------------------
+# Impression directe depuis la page d'origine (parallèle Test, Fabrice
+# 2026-12-28) : découper -> touche Imprimer -> page d'origine (attribution
+# des couleurs parmi tous les filaments synchronisés, Nivellement,
+# Dynamic flow, Timelapse) -> Imprimer. La page native écrit ses choix
+# dans direct_print.json (dossier stable), l'agent natif y écrit aussi
+# l'identité de chaque voie synchronisée (direct_lanes.json) ; ici on
+# prépare avec le code multiACE de la U1 (échanges ACE automatiques)
+# et on lance, sans ouvrir la fenêtre Preflight.
+def _direct_dir():
+    return os.path.dirname(_settings_path())
+
+def direct_choices():
+    """Choix frais (< 10 min) de la page d'origine, consommés une fois."""
+    path = os.path.join(_direct_dir(), "direct_print.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    if not isinstance(data, dict):
+        return None
+    ts = data.get("ts")
+    if not isinstance(ts, (int, float)) or abs(time.time() - ts) > 600:
+        return None
+    mapping = {}
+    for k, v in (data.get("mapping") or {}).items():
+        try:
+            t, tray = int(k), int(v)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= t <= 31 and 0 <= tray <= 31:
+            mapping[t] = tray
+    return {"mapping": mapping,
+            "bed": data.get("bed") is True,
+            "flow": data.get("flow") is True,
+            "cam": data.get("cam") is True,
+            "save_only": data.get("save_only") is True}
+
+def direct_lanes():
+    """Identité des voies synchronisées écrite par l'agent natif :
+    [{tray, ace, slot, head, feeder}] (ace/slot -1 = chargeur origine)."""
+    path = os.path.join(_direct_dir(), "direct_lanes.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for row in (data.get("lanes") or []) if isinstance(data, dict) else []:
+        if isinstance(row, dict) and isinstance(row.get("tray"), int):
+            out[row["tray"]] = row
+    return out
+
+def direct_forced(report, choices, lanes):
+    """Attribution page d'origine -> bobines imposées du plan direct.
+    Multi : {t: ace*4+slot} ; Head : {t: target_id} (voie ACE ou
+    chargeur origine de la tête). Lève si une voie est inconnue."""
+    head_mode = bool((report or {}).get("head_mode"))
+    targets = [x for x in (report or {}).get("targets") or [] if isinstance(x, dict)]
+    forced = {}
+    for t, tray in sorted((choices or {}).get("mapping", {}).items()):
+        lane = lanes.get(tray)
+        if not lane:
+            raise MultiAceError("filament %d : voie choisie inconnue, resynchronise puis réessaie" % (t + 1))
+        if not head_mode:
+            ace, slot = lane.get("ace"), lane.get("slot")
+            if not (isinstance(ace, int) and isinstance(slot, int) and 0 <= ace <= 3 and 0 <= slot <= 3):
+                raise MultiAceError("filament %d : bobine hors ACE en mode Multi" % (t + 1))
+            forced[str(t)] = ace * 4 + slot
+        else:
+            found = None
+            for x in targets:
+                if lane.get("feeder"):
+                    if x.get("kind") == "pin" and x.get("head") == lane.get("head"):
+                        found = x.get("id"); break
+                elif x.get("kind") == "ace" and x.get("ace") == lane.get("ace") and x.get("slot") == lane.get("slot"):
+                    found = x.get("id"); break
+            if not found:
+                raise MultiAceError("filament %d : bobine choisie introuvable sur la U1" % (t + 1))
+            forced[str(t)] = found
+    return forced
+
 class U1PreflightWindow:
     """Proposition calculee par le code de la U1 ; verifie tout avant d'envoyer."""
 
@@ -8331,6 +8622,46 @@ class U1PreflightWindow:
             worker()                # sur le fil de la relecture : une seule à la fois
         else:
             threading.Thread(target=worker, daemon=True).start()
+
+    def start_direct(self, path, name, host, choices):
+        """Impression directe : même préparation multiACE que le Preflight
+        (échanges automatiques), choix de la page d'origine, aucune fenêtre."""
+        if self._busy or self._actions:
+            return False
+        with self._lock:
+            self.job = {"path": path, "name": name, "host": host, "id": time.time(),
+                        "kept": kept_stamp(path, name)}
+            job = self.job
+            self._busy = True
+            self._cancel.clear()
+            self._undo = []
+        def worker():
+            try:
+                client = MultiAce(host)
+                report, live, _sha = u1_report(client, path, name)
+                info = slice_info(path)
+                with self._lock:
+                    if self.job is not job:
+                        return
+                    self.report = report
+                    self.info = info
+                    self.live_sig = _signature(live)
+                    self._send_snap = {"job": job, "report": report, "info": info,
+                                       "live_sig": self.live_sig, "strip": None}
+                    self._strip = None
+                forced = direct_forced(report, choices, direct_lanes())
+                prefs = {"bed": choices["bed"], "zone": choices["bed"],
+                         "flow": choices["flow"], "cam": choices["cam"],
+                         "soft": True, "unload": None}
+                self.prefs = dict(prefs)
+                plan = "loadout" if report.get("head_mode") else "slicer"
+                how = "upload" if choices.get("save_only") else "print"
+                self._print_busy(plan, prefs, forced, how)
+            except Exception as e:
+                self._busy = False
+                self._reply_send(False, "Impression directe annulée : %s" % e)
+        threading.Thread(target=worker, daemon=True).start()
+        return True
 
     def _post_quiet(self, data):
         """Relecture : seulement dans la fenêtre déjà ouverte (jamais une nouvelle fenêtre)."""
@@ -9091,6 +9422,8 @@ class U1PreflightWindow:
                 ps = str(state.get("printer_state") or "").lower()
                 if ps in ("printing", "paused") or state.get("swap_in_progress"):
                     raise MultiAceError("la U1 est occupée (%s)" % (ps or "échange en cours"))
+            if not forced and plan_name == "slicer" and (report or {}).get("_auto_forced"):
+                forced = dict(report["_auto_forced"])   # 2.0.33 : permutation couleur optimale
             if forced and plan_name in ("optimize", "layer"):
                 _pp, core, _sha = u1_code(client)
                 fp = forced_plans(core, _LAST_CALLS.get(job["path"]), _LAST_CAPTURE.get(job["path"]), forced,
@@ -9400,6 +9733,11 @@ class SendToPreflight(orca.slicing.SlicingPipelineCapabilityBase):
             return _ok("MultiACE U1 : " + tr("fenêtre d’impression de MultiACE U1 ouverte") + " (%s)" % name)
         if u1code and kept:
             _recent_sends[key] = now
+            choices = direct_choices() if to_printer else None
+            if choices is not None and _U1PF.start_direct(last_gcode_paths()[0], name, host, choices):
+                return _fail_normal(
+                    "MultiACE U1 : impression directe lancée depuis la page d'origine "
+                    "(attribution + options appliquées, échanges ACE automatiques).")
             _U1PF.start(last_gcode_paths()[0], name, host, adopt=True, reopen=True)
             if to_printer:
                 return _fail_normal(
@@ -10291,7 +10629,7 @@ button:disabled{opacity:.85!important}
 </style><script>(function(){var busy=false;function f(){if(busy)return;busy=true;try{var e=document.getElementById("orca-plugin-defaults");if(e)e.remove();var h=document.documentElement;h.setAttribute("data-orca-theme","dark");h.style.setProperty("background","#0F2019","important");h.style.setProperty("color-scheme","dark","important");if(document.body){document.body.style.setProperty("background","#0F2019","important");document.body.style.setProperty("color","#ffffff","important");}}finally{busy=false}}f();document.addEventListener("DOMContentLoaded",f);var n=0,tm=setInterval(function(){f();if(++n>40)clearInterval(tm)},250);try{new MutationObserver(function(){f()}).observe(document.documentElement,{childList:true,subtree:true})}catch(e){}})();</script></head><body style="background:#0F2019!important;color:#ffffff!important">
 <div class="hdr">
   <b id="pname" title="Nom de la U1">U1</b>
-  <span title="Version du plugin" style="font-size:11px;color:#8ff0c8;background:#10251c;border:1px solid #2E4A3C;border-radius:999px;padding:2px 7px;white-space:nowrap">Pro 2.0.31</span>
+  <span title="Version du plugin" style="font-size:11px;color:#8ff0c8;background:#10251c;border:1px solid #2E4A3C;border-radius:999px;padding:2px 7px;white-space:nowrap">Pro 2.0.35</span>
   <span class="state"><i id="led" class="led"></i><span id="st">…</span></span>
   <span class="tools">
     <span id="ltg" class="ltg" role="group" aria-label="Mode d’affichage du panneau"><button type="button" data-lt="1" title="Mode simple : panneau allégé, tout regroupé">Simple</button><button type="button" data-lt="0" title="Mode complet : toutes les icônes et tous les détails">Complet</button></span>
@@ -17053,6 +17391,12 @@ def pipeline_status(force=False):
             if PIPELINE_NAME in current:
                 st = {"state": "present", "preset": name}
             elif not load_settings().get("auto_pipeline", True):
+                st = {"state": "missing", "preset": name}
+            elif not effective_host():
+                # Premier lancement (config neuve, aucune adresse) : ne pas
+                # ecrire dans le profil process par defaut depuis un thread
+                # avant que l'utilisateur ait configure son imprimante.
+                # Le controle periodique du panneau ajoutera l'etape ensuite.
                 st = {"state": "missing", "preset": name}
             else:
                 tx = orca.host.preset.process.begin_update()
