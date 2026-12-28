@@ -88,7 +88,7 @@ import uuid
 
 import orca
 
-VERSION = "2.0.32-test"
+VERSION = "2.0.33-test"
 # Polices de l'interface : versions modifiées de Hubot Sans et Mona Sans (GitHub, SIL Open Font License
 # 1.1, voir OFL.txt), réduites au latin et renommées « MB Display » et « MB Text » (les noms « Hubot » et
 # « Mona » sont réservés), intégrées pour ne rien télécharger.
@@ -4002,6 +4002,140 @@ def head_match_rank(pp, core, want, mat, x):
     return _TIER_RANK.get(tier, 5), round(de, 3)
 
 
+def _assign_cost(pp, core, want, mat, x):
+    """Coût d'assignation globale : matière d'abord, couleur exacte écrasante, puis rang du matcher U1
+    et écart Lab. None = paire interdite (matière différente connue)."""
+    if not isinstance(x, dict):
+        return None
+    wm, xm = str(mat or "").strip().lower(), str(x.get("material") or "").strip().lower()
+    if wm and xm and wm != xm:
+        return None
+    w, c = _hex6(want), _hex6(x.get("color"))
+    if not w or not c:
+        return 5000.0
+    if w == c:
+        return 0.0
+    rk = head_match_rank(pp, core, want, mat, x)
+    a, b = _lab(w), _lab(c)
+    de = sum((u - v) ** 2 for u, v in zip(a, b)) ** 0.5 if a and b else 999.0
+    if rk is not None:
+        return 100.0 * rk[0] + min(de, 99.0)
+    return 1000.0 + min(de, 200.0)
+
+
+def _optimal_perm(costs):
+    """Permutation de coût total minimal (DP bitmask, n<=16). costs[i][j] None=interdit.
+    Rend la liste des colonnes par ligne, ou None si impossible / inchangé inutile."""
+    n = len(costs)
+    if n < 2 or n > 16:
+        return None
+    INF = float("inf")
+    dp = [INF] * (1 << n)
+    par = [None] * (1 << n)
+    dp[0] = 0.0
+    for mask in range(1 << n):
+        i = bin(mask).count("1")
+        if i >= n or dp[mask] == INF:
+            continue
+        for j in range(n):
+            if mask & (1 << j) or costs[i][j] is None:
+                continue
+            nm = mask | (1 << j)
+            v = dp[mask] + costs[i][j]
+            if v < dp[nm] - 1e-9:
+                dp[nm] = v
+                par[nm] = (mask, j)
+    full = (1 << n) - 1
+    if dp[full] == INF:
+        return None
+    ident = sum(costs[i][i] for i in range(n) if costs[i][i] is not None)
+    if dp[full] >= ident - 1e-9:
+        return None
+    cols, mask = [0] * n, full
+    while mask:
+        prev, j = par[mask]
+        cols[bin(prev).count("1")] = j
+        mask = prev
+    return cols
+
+
+def _tier_of(pp, core, want, mat, x):
+    rk = head_match_rank(pp, core, want, mat, x)
+    names = ("exact_hex", "name_exact", "name_base", "name_canon", "fuzzy")
+    return names[rk[0]] if rk is not None and rk[0] < len(names) else "fallback"
+
+
+def optimise_assignment(pp, core, report, used=None):
+    """2.0.33 : le matcher de la U1 assigne filament par filament (le Blanc prend le Gris ACE,
+    puis le Gris du projet hérite du Gris clair). On permute les bobines DÉJÀ choisies par la U1
+    (même ensemble, mêmes têtes autorisées, même matière) pour le coût couleur total minimal :
+    Blanc->Gris clair, Gris->Gris. Head « Comme chargé » et Multi « Comme tranché ».
+    En Multi, la permutation est gardée dans report["_auto_forced"] et imposée à l'envoi,
+    sinon la réécriture U1 réassignerait en glouton. Rend le nombre de lignes changées."""
+    if not isinstance(report, dict):
+        return 0
+    plans = report.get("plans") or {}
+    cols = {c.get("t"): c for c in report.get("slicer_colors") or [] if isinstance(c, dict)}
+    changed = 0
+    if report.get("head_mode"):
+        plan = plans.get("loadout") or {}
+        rows = [m for m in plan.get("mapping") or [] if isinstance(m, dict) and m.get("target_id")
+                and (used is None or m.get("t") in used)]
+        by_id = {x.get("id"): x for x in report.get("targets") or [] if isinstance(x, dict)}
+        tgts = [by_id.get(m.get("target_id")) for m in rows]
+        if len(rows) >= 2 and all(tgts):
+            allowed = (report.get("_h") or {}).get("allowed") or {}
+            costs = []
+            for i, m in enumerate(rows):
+                c = cols.get(m.get("t")) or {}
+                ok = allowed.get(str(m.get("t")))
+                row = []
+                for j, x in enumerate(tgts):
+                    v = _assign_cost(pp, core, c.get("hex"), c.get("material"), x)
+                    if v is not None and ok is not None and x.get("head") not in ok and j != i:
+                        v = None
+                    row.append(v if v is not None or j != i else 5000.0)
+                costs.append(row)
+            perm = _optimal_perm(costs)
+            if perm:
+                ids = [m.get("target_id") for m in rows]
+                for i, m in enumerate(rows):
+                    if perm[i] != i:
+                        changed += 1
+                    m["target_id"] = ids[perm[i]]
+                    c = cols.get(m.get("t")) or {}
+                    m["tier"] = _tier_of(pp, core, c.get("hex"), c.get("material"), tgts[perm[i]])
+        return changed
+    plan = plans.get("slicer") or {}
+    rows = [m for m in plan.get("mapping") or [] if isinstance(m, dict) and isinstance(m.get("slot"), dict)
+            and (used is None or m.get("t") in used)]
+    slots = [dict(m["slot"]) for m in rows]
+    if len(rows) >= 2:
+        costs = []
+        for i, m in enumerate(rows):
+            c = cols.get(m.get("t")) or {}
+            costs.append([(_assign_cost(pp, core, c.get("hex"), c.get("material"), x)
+                           if _assign_cost(pp, core, c.get("hex"), c.get("material"), x) is not None or j != i
+                           else 5000.0) for j, x in enumerate(slots)])
+        perm = _optimal_perm(costs)
+        if perm:
+            forced = {}
+            for i, m in enumerate(rows):
+                if perm[i] != i:
+                    changed += 1
+                m["slot"] = dict(slots[perm[i]])
+                c = cols.get(m.get("t")) or {}
+                m["tier"] = _tier_of(pp, core, c.get("hex"), c.get("material"), slots[perm[i]])
+                try:
+                    forced[str(m.get("t"))] = int(m["slot"]["ace"]) * 4 + int(m["slot"]["slot"])
+                except (KeyError, TypeError, ValueError):
+                    forced = {}
+                    break
+            if forced and changed:
+                report["_auto_forced"] = forced
+    return changed
+
+
 def head_place(pp, core, report, used=None):
     """Plans proposés du rapport « par tête » (Optimisé, Par couche, Moins de mélange) : la U1 propose une
     disposition sans regarder les bobines en place. Pour chaque ligne : la voie (ou le chargeur) a-t-elle déjà la
@@ -4297,6 +4431,21 @@ def u1_report(client, path, name):
         except Exception:
             nzg = None
         report["_h"] = head_extras(pp, core, report, live, meta, used, caps)
+        try:
+            if optimise_assignment(pp, core, report, used):
+                ctx = {"hctx": hctx, "colors": colors, "types": types,
+                       "live": live.get("live_slots") or [], "nzg": nzg}
+                res = head_forced(pp, core, report, ctx, capture, {})
+                lo = (report.get("plans") or {}).get("loadout") or {}
+                if res.get("feasible"):
+                    lo["swaps"] = res.get("swaps")
+                    if res.get("estimate"):
+                        lo["estimate"] = res["estimate"]
+                    if res.get("timeline"):
+                        lo["timeline"] = res["timeline"]
+                    report["copies"] = res.get("copies") or report.get("copies")
+        except Exception:
+            pass
         _LAST_CAPTURE.clear()
         _LAST_CAPTURE[path] = capture
         _LAST_CALLS.clear()
@@ -4341,6 +4490,15 @@ def u1_report(client, path, name):
                     sug["live_off"] = [{"t": t, "color": (rows.get(t) or {}).get("color")} for t in off]
                     sug["live_swaps"] = cur.get("swaps")
                 plans[k] = sug
+    if isinstance(plans, dict):
+        try:
+            used = used_filaments(slice_info(path))
+        except Exception:
+            used = None
+        try:
+            optimise_assignment(pp, core, report, used)
+        except Exception:
+            pass
     if not isinstance(plans, dict) or not any(isinstance(p, dict) and p.get("feasible") for p in plans.values()):
         raise U1CodeError("ce mode de têtes se règle dans le Preflight de multiACE")
     report["_prefs_ok"] = bool(caps.get("prefs"))
@@ -9219,6 +9377,8 @@ class U1PreflightWindow:
                 ps = str(state.get("printer_state") or "").lower()
                 if ps in ("printing", "paused") or state.get("swap_in_progress"):
                     raise MultiAceError("la U1 est occupée (%s)" % (ps or "échange en cours"))
+            if not forced and plan_name == "slicer" and (report or {}).get("_auto_forced"):
+                forced = dict(report["_auto_forced"])   # 2.0.33 : permutation couleur optimale
             if forced and plan_name in ("optimize", "layer"):
                 _pp, core, _sha = u1_code(client)
                 fp = forced_plans(core, _LAST_CALLS.get(job["path"]), _LAST_CAPTURE.get(job["path"]), forced,
