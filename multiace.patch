@@ -76,13 +76,13 @@ index b55408d2..e16825ba 100644
  set (CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE.txt) # must also include in install command
  
 diff --git a/resources/profiles/Snapmaker.json b/resources/profiles/Snapmaker.json
-index 60e7be41..eb52ff0c 100644
+index 25444ec8..eb52ff0c 100644
 --- a/resources/profiles/Snapmaker.json
 +++ b/resources/profiles/Snapmaker.json
 @@ -1,6 +1,6 @@
  {
  	"name": "Snapmaker",
--	"version": "02.04.00.25",
+-	"version": "02.04.00.23",
 +	"version": "02.04.00.26",
  	"force_update": "0",
  	"description": "Snapmaker configurations",
@@ -2051,7 +2051,7 @@ index aea4a4b7..6a876cc0 100644
  	"filter_out_gap_fill": "1",
  	"gap_fill_target": "topbottom",
 diff --git a/src/libslic3r/AppConfig.cpp b/src/libslic3r/AppConfig.cpp
-index 592192a1..14c8d18e 100644
+index 8fcddae1..ebc5c2f0 100644
 --- a/src/libslic3r/AppConfig.cpp
 +++ b/src/libslic3r/AppConfig.cpp
 @@ -58,7 +58,7 @@ using namespace nlohmann;
@@ -2064,7 +2064,7 @@ index 592192a1..14c8d18e 100644
  
  constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
 diff --git a/src/libslic3r/FilamentMixer.cpp b/src/libslic3r/FilamentMixer.cpp
-index 48bd1982..20d30a94 100644
+index 48bd1982..75054c3f 100644
 --- a/src/libslic3r/FilamentMixer.cpp
 +++ b/src/libslic3r/FilamentMixer.cpp
 @@ -797,6 +797,153 @@ static void check_mixed_array_size_required(std::map<std::string, std::string> &
@@ -2261,10 +2261,10 @@ index 39707aec..7fcaa7a8 100644
  // Slot details are included in the message text (1-based slot index).
  std::map<std::string, std::string> validate_mixed_filament_params(
 diff --git a/src/libslic3r/GCode.cpp b/src/libslic3r/GCode.cpp
-index 54b79507..cdb46ca0 100644
+index f1793396..a3767d2f 100644
 --- a/src/libslic3r/GCode.cpp
 +++ b/src/libslic3r/GCode.cpp
-@@ -8120,7 +8120,25 @@ LayerResult GCode::process_layer(
+@@ -8109,7 +8109,25 @@ LayerResult GCode::process_layer(
                              gcode += insert_timelapse_gcode();
                              has_insert_timelapse_gcode = true;
                          }
@@ -2291,6 +2291,21 @@ index 54b79507..cdb46ca0 100644
                          gcode += this->extrude_perimeters(print, by_region_specific, first_layer, false, true);
                          gcode += this->extrude_perimeters(print, by_region_specific, first_layer, true);
                          // ironing
+diff --git a/src/libslic3r/GCode/GCodeProcessor.cpp b/src/libslic3r/GCode/GCodeProcessor.cpp
+index 45ee49f6..5c084450 100644
+--- a/src/libslic3r/GCode/GCodeProcessor.cpp
++++ b/src/libslic3r/GCode/GCodeProcessor.cpp
+@@ -1239,7 +1239,9 @@ void GCodeProcessor::run_post_process()
+         return Slic3r::float_to_string_decimal_point(time, 2);
+     };
+ 
+-    auto format_line_M73_stop_float = [format_time_float](const std::string& mask, float time) {
++    auto format_line_M73_stop_float = [this, format_time_float](const std::string& mask, float time) {
++        if (this->m_disable_m73)
++            return std::string("");
+         char line_M73[64];
+         sprintf(line_M73, mask.c_str(), format_time_float(time).c_str());
+         return std::string(line_M73);
 diff --git a/src/libslic3r/GCode/ToolOrdering.cpp b/src/libslic3r/GCode/ToolOrdering.cpp
 index 5e12226f..6a8808ae 100644
 --- a/src/libslic3r/GCode/ToolOrdering.cpp
@@ -2394,10 +2409,38 @@ index e38cae4f..7ee4b8f0 100644
      // All layer indices (in m_layer_tools) where each object has any layer.
      // Used by gradient run detection to distinguish real gaps (object has a layer
 diff --git a/src/libslic3r/Preset.cpp b/src/libslic3r/Preset.cpp
-index 53d81ee7..4642df92 100644
+index 7a532ff4..43814b90 100644
 --- a/src/libslic3r/Preset.cpp
 +++ b/src/libslic3r/Preset.cpp
-@@ -1341,6 +1341,8 @@ static std::vector<std::string> s_Preset_print_options{
+@@ -148,27 +148,6 @@ std::string user_presets_lock_path(bool read_only)
+     return read_only || data_dir().empty() ? std::string() : (fs::path(data_dir()) / (PRESET_USER_DIR ".lock")).string();
+ }
+ 
+-// Removes a preset file the scan could not load, and its .info, under the lock.
+-// The scan passes read_only when it could not take the lock, since the file may
+-// then be another instance's fresh write that it merely raced.
+-static void remove_preset_files(const std::string &preset_file, bool read_only)
+-{
+-    if (read_only)
+-        return;
+-    InstanceLock instance_lock(user_presets_lock_path());
+-    // A symlink whose target is missing stays, since the target may come back; one
+-    // that cannot even be followed is removed like any other unreadable file.
+-    auto remove = [](const fs::path &file) {
+-        boost::system::error_code ec;
+-        if (fs::status(file, ec).type() != fs::file_not_found)
+-            fs::remove(file, ec);
+-    };
+-    fs::path file_path(preset_file);
+-    remove(file_path);
+-    file_path.replace_extension(".info");
+-    remove(file_path);
+-}
+-
+ std::string get_preset_bare_name(const std::string &canonical_name)
+ {
+     const auto pos = canonical_name.find_last_of('/');
+@@ -1359,6 +1338,8 @@ static std::vector<std::string> s_Preset_print_options{
      "flush_into_objects",
      "flush_into_support",
      "enable_mixed_color_sublayer",
@@ -2406,11 +2449,68 @@ index 53d81ee7..4642df92 100644
      "tree_support_branch_angle",
      "tree_support_angle_slow",
      "tree_support_wall_count",
+@@ -1884,7 +1865,6 @@ PresetCollection::UserPresetLoad PresetCollection::resolve_user_preset(
+         if (! config_substitutions.empty())
+             out.substitutions.push_back({ preset.name, m_type, PresetConfigSubstitutions::Source::UserFile, preset.file, std::move(config_substitutions) });
+         if (!reason.empty()) {
+-            out.discard_file = true;
+             out.errors.push_back((boost::format("parse config %1% failed") % preset.file).str());
+             return out;
+         }
+@@ -1964,16 +1944,14 @@ PresetCollection::UserPresetLoad PresetCollection::resolve_user_preset(
+ 
+         preset.loaded = true;
+         out.complete = true;
++        out.install = true;
+     } catch (const std::ifstream::failure &err) {
+-        out.discard_file = true;
+         out.errors.push_back((boost::format("The user-config cannot be loaded: %1%. Reason: %2%") % preset.file % err.what()).str());
+         //throw Slic3r::RuntimeError(std::string("The selected preset cannot be loaded: ") + preset.file + "\n\tReason: " + err.what());
+     } catch (const std::runtime_error &err) {
+-        out.discard_file = true;
+         out.errors.push_back((boost::format("Failed loading the user-config file: %1%. Reason: %2%") % preset.file % err.what()).str());
+         //throw Slic3r::RuntimeError(std::string("Failed loading the preset file: ") + preset.file + "\n\tReason: " + err.what());
+     }
+-    out.install = true;
+     return out;
+ }
+ 
+@@ -1990,8 +1968,6 @@ void PresetCollection::commit_user_preset(UserPresetLoad &&loaded, std::deque<Pr
+         ++m_errors;
+         BOOST_LOG_TRIVIAL(error) << error;
+     }
+-    if (loaded.discard_file)
+-        remove_preset_files(loaded.preset.file, read_only);
+     if (!loaded.install)
+         return;
+ 
+diff --git a/src/libslic3r/Preset.hpp b/src/libslic3r/Preset.hpp
+index f0f0190d..728eec49 100644
+--- a/src/libslic3r/Preset.hpp
++++ b/src/libslic3r/Preset.hpp
+@@ -981,16 +981,13 @@ private:
+     struct UserPresetLoad
+     {
+         Preset      preset;
+-        // Joins the collection. A file that threw partway still joins it, without
+-        // the steps that did not run.
++        // Joins the collection. A file that threw partway does not.
+         bool        install { false };
+         // The whole of the load ran, so the preset is ready to be aliased.
+         bool        complete { false };
+         // A filament preset that named no compatible printer and was given one from
+         // its name, which commit writes back to its file.
+         bool        save_compatible_printers { false };
+-        // Unreadable, so commit removes it and its .info file.
+-        bool        discard_file { false };
+         // The .info file read beside the preset, which commit logs.
+         std::string info_file;
+         // Both files as they were before the preset was read from them. Resolve runs
 diff --git a/src/libslic3r/PresetBundle.cpp b/src/libslic3r/PresetBundle.cpp
-index 792b099f..d739f569 100644
+index 3c06ad11..b3dd691e 100644
 --- a/src/libslic3r/PresetBundle.cpp
 +++ b/src/libslic3r/PresetBundle.cpp
-@@ -368,7 +368,11 @@ static std::vector<std::string> s_project_options {
+@@ -367,7 +367,11 @@ static std::vector<std::string> s_project_options {
      "filament_mixed_gradient",
      "filament_mixed_gradient_range",
      "filament_mixed_gradient_curve",
@@ -2423,7 +2523,7 @@ index 792b099f..d739f569 100644
  };
  
  // Project options applied when loading a "published" 3MF project: s_project_options minus the
-@@ -4124,6 +4128,29 @@ static void load_mixed_filament_settings(DynamicPrintConfig &project_config, App
+@@ -4096,6 +4100,29 @@ static void load_mixed_filament_settings(DynamicPrintConfig &project_config, App
      load_bools("filament_mixed_gradient");
      load_strings("filament_mixed_gradient_range");
      load_bools("filament_mixed_gradient_per_part");
@@ -2453,7 +2553,7 @@ index 792b099f..d739f569 100644
  
      // The gradient curve is the one array whose values contain '|' themselves (it separates the
      // control points), so it is stored C-style escaped rather than '|'-joined.
-@@ -4275,7 +4282,70 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
+@@ -4247,7 +4274,70 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
      const Preset *initial_printer = printers.find_preset(initial_printer_profile_name);
      // If executed due to a Config Wizard update, preferred_printer contains the first newly installed printer, otherwise nullptr.
      const Preset *preferred_printer = printers.find_system_preset_by_model_and_variant(preferred_selection.printer_model_id, preferred_selection.printer_variant);
@@ -2525,7 +2625,7 @@ index 792b099f..d739f569 100644
      Preset &selected_printer = printers.get_edited_preset();
      if (selected_printer.printer_technology() == ptFFF) {
          BedType bed_type = selected_printer.get_default_bed_type(this);
-@@ -4549,6 +4609,17 @@ void PresetBundle::export_selections(AppConfig &config)
+@@ -4521,6 +4611,17 @@ void PresetBundle::export_selections(AppConfig &config)
          config.set_printer_setting(printer_name, "filament_mixed_gradient_curve", escape_strings_cstyle(opt->values));
      if (auto *opt = project_config.option<ConfigOptionBools>("filament_mixed_gradient_per_part"))
          config.set_printer_setting(printer_name, "filament_mixed_gradient_per_part", join_bools(opt->values));
@@ -2543,7 +2643,7 @@ index 792b099f..d739f569 100644
  
      // BBS
      //config.set("presets", "sla_print",    sla_prints.get_selected_preset_name());
-@@ -4696,6 +4762,14 @@ void PresetBundle::update_num_filaments(unsigned int to_del_flament_id)
+@@ -4668,6 +4769,14 @@ void PresetBundle::update_num_filaments(unsigned int to_del_flament_id)
          erase_or_resize(opt->values);
      if (auto *opt = project_config.option<ConfigOptionBools>("filament_mixed_gradient_per_part"))
          erase_or_resize(opt->values);
@@ -2558,7 +2658,7 @@ index 792b099f..d739f569 100644
  
      update_multi_material_filament_presets(to_del_flament_id);
  }
-@@ -4971,6 +5045,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+@@ -4943,6 +5052,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
          std::string mixed_gradient_range;
          std::string mixed_gradient_curve;
          bool        mixed_gradient_per_part = false;
@@ -2569,7 +2669,7 @@ index 792b099f..d739f569 100644
      };
      std::vector<MixedSlotSnapshot> mixed_snapshots;
      auto* is_mixed_opt         = project_config.option<ConfigOptionBools>("filament_is_mixed");
-@@ -4980,6 +5058,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+@@ -4952,6 +5065,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
      auto* mixed_grad_range_opt = project_config.option<ConfigOptionStrings>("filament_mixed_gradient_range");
      auto* mixed_grad_curve_opt = project_config.option<ConfigOptionStrings>("filament_mixed_gradient_curve");
      auto* mixed_per_part_opt   = project_config.option<ConfigOptionBools>("filament_mixed_gradient_per_part");
@@ -2580,7 +2680,7 @@ index 792b099f..d739f569 100644
      if (is_mixed_opt) {
          for (size_t i = 0; i < is_mixed_opt->values.size() && i < this->filament_presets.size(); ++i) {
              if (!is_mixed_opt->values[i])
-@@ -4994,6 +5076,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+@@ -4966,6 +5083,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
              if (mixed_grad_range_opt && i < mixed_grad_range_opt->values.size()) snap.mixed_gradient_range = mixed_grad_range_opt->values[i];
              if (mixed_grad_curve_opt && i < mixed_grad_curve_opt->values.size()) snap.mixed_gradient_curve = mixed_grad_curve_opt->values[i];
              if (mixed_per_part_opt && i < mixed_per_part_opt->values.size()) snap.mixed_gradient_per_part = mixed_per_part_opt->values[i];
@@ -2591,7 +2691,7 @@ index 792b099f..d739f569 100644
              mixed_snapshots.push_back(snap);
          }
          if (!mixed_snapshots.empty()) {
-@@ -5010,6 +5096,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+@@ -4982,6 +5103,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
              if (mixed_grad_range_opt) mixed_grad_range_opt->values.resize(phys_count);
              if (mixed_grad_curve_opt) mixed_grad_curve_opt->values.resize(phys_count);
              if (mixed_per_part_opt)   mixed_per_part_opt->values.resize(phys_count);
@@ -2602,7 +2702,7 @@ index 792b099f..d739f569 100644
          }
      }
  
-@@ -5298,6 +5388,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+@@ -5270,6 +5395,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
          if (mixed_grad_range_opt) mixed_grad_range_opt->values.resize(new_phys_count);
          if (mixed_grad_curve_opt) mixed_grad_curve_opt->values.resize(new_phys_count);
          if (mixed_per_part_opt)   mixed_per_part_opt->values.resize(new_phys_count, (unsigned char)false);
@@ -2613,7 +2713,7 @@ index 792b099f..d739f569 100644
  
          for (auto& snap : mixed_snapshots) {
              this->filament_presets.push_back(snap.preset);
-@@ -5312,6 +5406,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
+@@ -5284,6 +5413,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
              if (mixed_grad_range_opt) mixed_grad_range_opt->values.push_back(snap.mixed_gradient_range);
              if (mixed_grad_curve_opt) mixed_grad_curve_opt->values.push_back(snap.mixed_gradient_curve);
              if (mixed_per_part_opt)   mixed_per_part_opt->values.push_back((unsigned char)snap.mixed_gradient_per_part);
@@ -2624,7 +2724,7 @@ index 792b099f..d739f569 100644
          }
      }
  
-@@ -6435,6 +6533,10 @@ static void apply_receiver_mix_relocations(DynamicPrintConfig&
+@@ -6346,6 +6479,10 @@ static void apply_receiver_mix_relocations(DynamicPrintConfig&
      move_strings("filament_mixed_gradient_range", true);
      move_strings("filament_mixed_gradient_curve", true);
      move_bools("filament_mixed_gradient_per_part", true);
@@ -2635,7 +2735,7 @@ index 792b099f..d739f569 100644
      // Swatch colour and mapping travel with the definition; the source colour is left for the
      // incoming real's publish_color (or the slot's resolved preset) to fill in.
      move_strings("filament_colour", false);
-@@ -7410,6 +7512,18 @@ void PresetBundle::load_config_file_config(const std::string &name_or_path, bool
+@@ -7321,6 +7458,18 @@ void PresetBundle::load_config_file_config(const std::string &name_or_path, bool
                  if (auto* opt = this->project_config.opt<ConfigOptionBools>("filament_mixed_gradient_per_part"))
                      if (opt->values.size() < target_slots)
                          opt->values.resize(target_slots, false);
@@ -2655,7 +2755,7 @@ index 792b099f..d739f569 100644
                      this->ams_multi_color_filment.resize(target_slots);
                  for (size_t slot = old_colour_count; slot < target_slots; ++slot) {
 diff --git a/src/libslic3r/Print.cpp b/src/libslic3r/Print.cpp
-index e81b8dab..e97f7a81 100644
+index a02f276f..eba48fe2 100644
 --- a/src/libslic3r/Print.cpp
 +++ b/src/libslic3r/Print.cpp
 @@ -2334,7 +2334,7 @@ StringObjectException Print::validate(std::vector<StringObjectException> *warnin
@@ -2668,10 +2768,10 @@ index e81b8dab..e97f7a81 100644
      }
  
 diff --git a/src/libslic3r/PrintConfig.cpp b/src/libslic3r/PrintConfig.cpp
-index a114bf9f..088c17b9 100644
+index d2c507b2..09040958 100644
 --- a/src/libslic3r/PrintConfig.cpp
 +++ b/src/libslic3r/PrintConfig.cpp
-@@ -3623,6 +3623,31 @@ void PrintConfigDef::init_fff_params()
+@@ -3608,6 +3608,31 @@ void PrintConfigDef::init_fff_params()
      def->mode    = comDevelop;
      def->set_default_value(new ConfigOptionBools{false});
  
@@ -2703,7 +2803,7 @@ index a114bf9f..088c17b9 100644
      // defined in bits
      // 0 means cannot support, 1 means support
      // 0 bit: can support in left extruder
-@@ -8280,13 +8305,29 @@ void PrintConfigDef::init_fff_params()
+@@ -8266,13 +8291,29 @@ void PrintConfigDef::init_fff_params()
      def->set_default_value(new ConfigOptionFloats { 1. });
  
      def = this->add("enable_mixed_color_sublayer", coBool);
@@ -2736,7 +2836,7 @@ index a114bf9f..088c17b9 100644
      def = this->add("enable_prime_tower", coBool);
      def->label = L("Enable");
      def->tooltip = L("The wiping tower can be used to clean up residue on the nozzle and stabilize the chamber pressure inside the nozzle in order to avoid appearance defects when printing objects.");
-@@ -11526,6 +11567,10 @@ void resize_mixed_filament_metadata(DynamicPrintConfig &config, size_t old_slot_
+@@ -11512,6 +11553,10 @@ void resize_mixed_filament_metadata(DynamicPrintConfig &config, size_t old_slot_
      resize(config.option<ConfigOptionStrings>("filament_mixed_gradient_range", true));
      resize(config.option<ConfigOptionStrings>("filament_mixed_gradient_curve", true));
      resize(config.option<ConfigOptionBools>("filament_mixed_gradient_per_part", true));
@@ -2748,10 +2848,10 @@ index a114bf9f..088c17b9 100644
  
  
 diff --git a/src/libslic3r/PrintConfig.hpp b/src/libslic3r/PrintConfig.hpp
-index 003c0534..13f82e68 100644
+index 71a80bf9..af361989 100644
 --- a/src/libslic3r/PrintConfig.hpp
 +++ b/src/libslic3r/PrintConfig.hpp
-@@ -1760,6 +1760,10 @@ PRINT_CONFIG_CLASS_DEFINE(
+@@ -1754,6 +1754,10 @@ PRINT_CONFIG_CLASS_DEFINE(
      ((ConfigOptionStrings,             filament_mixed_gradient_range))
      ((ConfigOptionStrings,             filament_mixed_gradient_curve))
      ((ConfigOptionBools,               filament_mixed_gradient_per_part))
@@ -2762,7 +2862,7 @@ index 003c0534..13f82e68 100644
      ((ConfigOptionInts,                filament_printable))
      ((ConfigOptionInts,                filament_extruder_compatibility))
      ((ConfigOptionFloats,              filament_change_length))
-@@ -2108,6 +2112,8 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
+@@ -2102,6 +2106,8 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
      ((ConfigOptionInts,               nozzle_temperature_range_high))
      ((ConfigOptionFloats,             wipe_distance))
      ((ConfigOptionBool,               enable_mixed_color_sublayer))
@@ -2771,6 +2871,22 @@ index 003c0534..13f82e68 100644
      ((ConfigOptionBool,               enable_prime_tower))
      ((ConfigOptionBool,               prime_tower_enable_framework))
      // BBS: change wipe_tower_x and wipe_tower_y data type to floats to add partplate logic
+diff --git a/src/libslic3r/PrintObject.cpp b/src/libslic3r/PrintObject.cpp
+index 04759e6a..a95fc882 100644
+--- a/src/libslic3r/PrintObject.cpp
++++ b/src/libslic3r/PrintObject.cpp
+@@ -5014,8 +5014,9 @@ void PrintObject::combine_infill()
+                 // would exceed max layer height or max combined layer count.
+                 // BBS: automatically calculate how many layers should be combined
+                 if (current_height + layer->height >= nozzle_diameter + EPSILON) {
+-                    // Append combination to lower layer.
+-                    combine[layer_idx - 1] = num_layers;
++                    // Append combination to lower layer (none for the first object layer above a raft).
++                    if (layer_idx > 0)
++                        combine[layer_idx - 1] = num_layers;
+                     current_height = 0.;
+                     num_layers = 0;
+                 }
 diff --git a/src/libslic3r/PublishSettings.cpp b/src/libslic3r/PublishSettings.cpp
 index 97a8097e..ae86cd11 100644
 --- a/src/libslic3r/PublishSettings.cpp
@@ -2788,6 +2904,66 @@ index 97a8097e..ae86cd11 100644
      };
      return mixed_keys;
  }
+diff --git a/src/libslic3r/utils.cpp b/src/libslic3r/utils.cpp
+index 617e5c2a..2b80550d 100644
+--- a/src/libslic3r/utils.cpp
++++ b/src/libslic3r/utils.cpp
+@@ -506,24 +506,30 @@ void set_log_path_and_level(const std::string& file, unsigned int level)
+ 
+ 	//BBS log file at C:\\Users\\[yourname]\\AppData\\Roaming\\OrcaSlicer\\log\\[log_filename].log
+ 	auto log_folder = boost::filesystem::path(g_data_dir) / "log";
+-	if (!boost::filesystem::exists(log_folder)) {
+-		boost::filesystem::create_directory(log_folder);
++	boost::system::error_code log_folder_ec;
++	if (!boost::filesystem::exists(log_folder, log_folder_ec)) {
++		boost::filesystem::create_directories(log_folder, log_folder_ec);
++	}
++	if (log_folder_ec) {
++		BOOST_LOG_TRIVIAL(error) << "cannot create the log directory " << log_folder.string() << ": " << log_folder_ec.message();
++	} else {
++		auto full_path = (log_folder / file).make_preferred();
++		g_log_sink = boost::log::add_file_log(
++			keywords::file_name = full_path.string() + ".%N",
++			keywords::rotation_size = 100 * 1024 * 1024,
++			keywords::format =
++			(
++				expr::stream
++				<< "[" << expr::attr< logging::trivial::severity_level >("Severity") << "]\t"
++				<< expr::format_date_time< boost::posix_time::ptime >("TimeStamp", "%Y-%m-%d %H:%M:%S.%f")
++				<<"[Thread " << expr::attr<attrs::current_thread_id::value_type>("ThreadID") << "]"
++				<< ":" << expr::smessage
++			),
++			keywords::auto_flush = true
++		);
++		// Drop a record the file cannot take instead of throwing out of the logging call.
++		g_log_sink->set_exception_handler([] {});
+ 	}
+-	auto full_path = (log_folder / file).make_preferred();
+-
+-	g_log_sink = boost::log::add_file_log(
+-		keywords::file_name = full_path.string() + ".%N",
+-		keywords::rotation_size = 100 * 1024 * 1024,
+-		keywords::format =
+-		(
+-			expr::stream
+-			<< "[" << expr::attr< logging::trivial::severity_level >("Severity") << "]\t"
+-			<< expr::format_date_time< boost::posix_time::ptime >("TimeStamp", "%Y-%m-%d %H:%M:%S.%f")
+-			<<"[Thread " << expr::attr<attrs::current_thread_id::value_type>("ThreadID") << "]"
+-			<< ":" << expr::smessage
+-		),
+-		keywords::auto_flush = true
+-	);
+ 
+ 	shutdown_console_logging();
+ 
+@@ -540,6 +546,7 @@ void set_log_path_and_level(const std::string& file, unsigned int level)
+ 		<<"[Thread " << expr::attr<attrs::current_thread_id::value_type>("ThreadID") << "]"
+ 		<< ": " << expr::smessage
+ 	);
++	g_console_log_sink->set_exception_handler([] {});
+ 	boost::log::core::get()->add_sink(g_console_log_sink);
+ #endif
+ 
 diff --git a/src/slic3r/CMakeLists.txt b/src/slic3r/CMakeLists.txt
 index 9194682b..3ccec636 100644
 --- a/src/slic3r/CMakeLists.txt
@@ -2842,8 +3018,25 @@ index 566749bf..5319f1cb 100644
          m_status->Update();   // the popup owns the loop; without this the line repaints late
      }, base, base + 499);   // 499: the mate section starts at base + 500 (see mate_base)
      menu.Bind(wxEVT_MENU, [this, &bound](wxCommandEvent& e) {
+diff --git a/src/slic3r/GUI/ConfigValueFormatter.cpp b/src/slic3r/GUI/ConfigValueFormatter.cpp
+index bb57e5d7..2c3ef518 100644
+--- a/src/slic3r/GUI/ConfigValueFormatter.cpp
++++ b/src/slic3r/GUI/ConfigValueFormatter.cpp
+@@ -256,7 +256,11 @@ wxString get_string_value(const std::string& opt_key, const DynamicPrintConfig&
+         else if (pure_key == "wrapping_exclude_area") {
+             return get_thumbnails_string(config.option<ConfigOptionPoints>(pure_key)->values);
+         }
+-        Vec2d val = config.opt<ConfigOptionPoints>(pure_key)->get_at(opt_idx);
++        // A preset comparison can request an offset that exists only on the other printer.
++        const auto* points = config.opt<ConfigOptionPoints>(pure_key);
++        if (!points || opt_idx >= points->size())
++            return _L("Undefined");
++        Vec2d val = points->get_at(opt_idx);
+         return from_u8((boost::format("[%1%]") % ConfigOptionPoint(val).serialize()).str());
+     }
+     default:
 diff --git a/src/slic3r/GUI/DeviceManager.cpp b/src/slic3r/GUI/DeviceManager.cpp
-index 99326ed6..f56b4eb7 100644
+index 9fe22c8c..77396ff5 100644
 --- a/src/slic3r/GUI/DeviceManager.cpp
 +++ b/src/slic3r/GUI/DeviceManager.cpp
 @@ -2697,7 +2697,8 @@ void MachineObject::update_print_progress(const json& value)
@@ -2855,9 +3048,9 @@ index 99326ed6..f56b4eb7 100644
 +           agent_id == CREALITYPRINT_PRINTER_AGENT_ID;
  }
  
- std::string MachineObject::get_web_ui_host() const
+ int MachineObject::connect()
 diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
-index 0ae16325..f8b77e0f 100644
+index b2dad99a..1be1a629 100644
 --- a/src/slic3r/GUI/GUI_App.cpp
 +++ b/src/slic3r/GUI/GUI_App.cpp
 @@ -191,6 +191,7 @@
@@ -2868,7 +3061,7 @@ index 0ae16325..f8b77e0f 100644
  #include "slic3r/plugin/host/PluginHostUi.hpp"
  #include "slic3r/plugin/PythonInterpreter.hpp"
  
-@@ -498,8 +499,14 @@ public:
+@@ -496,8 +497,14 @@ public:
          m_progress_h = FromDIP(6);
          bool dark_mode = m_fg_color != wxColour("#6B6A6A");
          wxSize sz  = m_window->GetClientSize();
@@ -2885,7 +3078,7 @@ index 0ae16325..f8b77e0f 100644
  
          m_window->Bind(wxEVT_PAINT, &SplashScreen::OnPaint, this);
          m_window->Refresh();
-@@ -514,7 +521,8 @@ public:
+@@ -512,7 +519,8 @@ public:
          dc.SetBackground(wxBrush(m_bg_color));
          dc.Clear();
          if (m_logo_bmp.IsOk())
@@ -2895,7 +3088,50 @@ index 0ae16325..f8b77e0f 100644
  
          wxRect rc = wxRect(0, 0, c_sz.GetWidth(), 0);
          dc.SetTextForeground(m_fg_color);
-@@ -3527,7 +3535,9 @@ bool GUI_App::on_init_inner()
+@@ -1209,9 +1217,11 @@ void GUI_App::post_init()
+     std::string log_addr = data_dir();
+     if (!log_addr.empty()) {
+         auto log_folder = boost::filesystem::path(log_addr) / "log";
+-        if (boost::filesystem::exists(log_folder)) {
++        boost::system::error_code log_folder_ec;
++        if (boost::filesystem::is_directory(log_folder, log_folder_ec)) {
+            std::vector<std::pair<time_t, std::string>> files_vec;
+-           for (auto& it : boost::filesystem::directory_iterator(log_folder)) {
++           // An empty range when the folder cannot be listed.
++           for (auto& it : boost::filesystem::directory_iterator(log_folder, log_folder_ec)) {
+                auto temp_path = it.path();
+                try {
+                    if (it.status().type() == boost::filesystem::regular_file) {
+@@ -2768,8 +2778,11 @@ void GUI_App::init_app_config()
+         const boost::filesystem::path data_dir_path(default_data_dir());
+         migrate_flatpak_legacy_datadir(data_dir_path);
+         set_data_dir(data_dir_path.string());
+-        if (!boost::filesystem::exists(data_dir_path))
+-            boost::filesystem::create_directory(data_dir_path);
++        boost::system::error_code data_dir_ec;
++        boost::filesystem::create_directories(data_dir_path, data_dir_ec);
++        if (data_dir_ec)
++            throw Slic3r::RuntimeError(GUI::format(_u8L("Unable to create the data directory %1%: %2%"),
++                                                   data_dir_path.string(), data_dir_ec.message()));
+ #else
+         // Orca: check if data_dir folder exists in application folder use it if it exists
+         // Note:wxStandardPaths::Get().GetExecutablePath() return following paths
+@@ -2791,9 +2804,11 @@ void GUI_App::init_app_config()
+             //BBS create folder if not exists
+             boost::filesystem::path data_dir_path(data_dir);
+             set_data_dir(data_dir);
+-            if (!boost::filesystem::exists(data_dir_path)){
+-                boost::filesystem::create_directory(data_dir_path);
+-            }
++            boost::system::error_code data_dir_ec;
++            boost::filesystem::create_directories(data_dir_path, data_dir_ec);
++            if (data_dir_ec)
++                throw Slic3r::RuntimeError(GUI::format(_u8L("Unable to create the data directory %1%: %2%"),
++                                                       data_dir_path.string(), data_dir_ec.message()));
+         }
+ #endif
+ 
+@@ -3518,7 +3533,9 @@ bool GUI_App::on_init_inner()
                  bool skip_this_version = false;
                  if (!skip_version_str.empty()) {
                      BOOST_LOG_TRIVIAL(info) << "new version = " << version_info.version_str << ", skip version = " << skip_version_str;
@@ -2906,7 +3142,7 @@ index 0ae16325..f8b77e0f 100644
                          skip_this_version = true;
                      } else {
                          app_config->set("skip_version", "");
-@@ -3546,11 +3556,8 @@ bool GUI_App::on_init_inner()
+@@ -3537,11 +3554,8 @@ bool GUI_App::on_init_inner()
                      switch (dialog.ShowModal())
                      {
                      case wxID_YES:
@@ -2920,7 +3156,7 @@ index 0ae16325..f8b77e0f 100644
                          break;
                      case wxID_NO:
                          break;
-@@ -3661,6 +3668,10 @@ bool GUI_App::on_init_inner()
+@@ -3652,6 +3666,10 @@ bool GUI_App::on_init_inner()
          plugin_mgr.set_cloud_user(preset_folder);
      }
  
@@ -2931,7 +3167,7 @@ index 0ae16325..f8b77e0f 100644
      plugin_mgr.discover_plugins(false, true);
  
      init_plugin_gui_wiring();
-@@ -4356,6 +4367,23 @@ void GUI_App::set_live_printer_agent(std::shared_ptr<IPrinterAgent> agent)
+@@ -4347,6 +4365,23 @@ void GUI_App::set_live_printer_agent(std::shared_ptr<IPrinterAgent> agent)
  
  std::string GUI_App::resolve_printer_agent_id(const std::string& stored_id) const
  {
@@ -2955,7 +3191,7 @@ index 0ae16325..f8b77e0f 100644
      if (!stored_id.empty())
          return stored_id;
      return (preset_bundle && preset_bundle->is_bbl_vendor()) ? BBL_PRINTER_AGENT_ID : ORCA_PRINTER_AGENT_ID;
-@@ -6406,392 +6434,72 @@ void GUI_App::check_new_version(bool show_tips, int by_user)
+@@ -6381,392 +6416,72 @@ void GUI_App::check_new_version(bool show_tips, int by_user)
      }).perform();
  }
  
@@ -3395,7 +3631,7 @@ index 0ae16325..f8b77e0f 100644
      http.perform();
  }
  
-@@ -8631,7 +8339,8 @@ bool GUI_App::load_language(wxString language, bool initial)
+@@ -8606,7 +8321,8 @@ bool GUI_App::load_language(wxString language, bool initial)
                      // There seems to be a support for that on Windows and OSX, while on Linuxes the code just returns wxLocale::GetSystemLanguage().
                      // The last parameter gets added to the list of detected dictionaries. This is a workaround
                      // for not having the English dictionary. Let's hope wxWidgets of various versions process this call the same way.
@@ -3405,7 +3641,7 @@ index 0ae16325..f8b77e0f 100644
                      if (!best_language.IsEmpty()) {
                          m_language_info_best = wxLocale::FindLanguageInfo(best_language);
                          BOOST_LOG_TRIVIAL(info) << boost::format("Best translation language detected (may be different from user locales): %1%") %
-@@ -8814,7 +8523,7 @@ bool GUI_App::load_language(wxString language, bool initial)
+@@ -8789,7 +8505,7 @@ bool GUI_App::load_language(wxString language, bool initial)
      // to load possibly different dictionary, for example, load Czech dictionary for Slovak language.
      wxTranslations::Get()->SetLanguage(language_dict);
      wxTranslations::Get()->AddStdCatalog();
@@ -3414,6 +3650,22 @@ index 0ae16325..f8b77e0f 100644
      m_active_language_code = requested_language_code;
      m_imgui->set_language(into_u8(requested_language_code));
  
+diff --git a/src/slic3r/GUI/GUI_ObjectList.cpp b/src/slic3r/GUI/GUI_ObjectList.cpp
+index 431cbcad..5f5bfe23 100644
+--- a/src/slic3r/GUI/GUI_ObjectList.cpp
++++ b/src/slic3r/GUI/GUI_ObjectList.cpp
+@@ -368,6 +368,11 @@ ObjectList::ObjectList(wxWindow* parent) :
+ 
+ ObjectList::~ObjectList()
+ {
++    // wxGTK's ~wxDataViewCtrl() calls CancelEditing() on the renderer of the column under the cursor, which
++    // sends EDITING_DONE whether or not an editor is open. By then this ObjectList is already destroyed and,
++    // during shutdown or GUI recreation, so is the Plater that owns it, so the handler must not run.
++    Unbind(wxEVT_DATAVIEW_ITEM_EDITING_DONE, &ObjectList::OnEditingDone, this);
++
+     if (m_objects_model)
+             m_objects_model->DecRef();
+ }
 diff --git a/src/slic3r/GUI/MixedFilamentDialog.cpp b/src/slic3r/GUI/MixedFilamentDialog.cpp
 index d15d14c7..bdfcd7bd 100644
 --- a/src/slic3r/GUI/MixedFilamentDialog.cpp
@@ -3673,10 +3925,10 @@ index d396bda3..34eb1117 100644
          return AppActionRunResult{AppActionRunResult::Level::Success};
      });
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index 7eb28cda..b46ad81b 100644
+index 37a3ff1e..8e5ac9f4 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
-@@ -3449,7 +3449,7 @@ Sidebar::Sidebar(Plater *parent)
+@@ -3439,7 +3439,7 @@ Sidebar::Sidebar(Plater *parent)
          auto* btn_sizer = new wxBoxSizer(wxHORIZONTAL);
          auto* icon_add  = new ScalableButton(p->m_btn_add_mixed_filament, wxID_ANY, "add_filament", wxEmptyString,
                                               wxDefaultSize, wxDefaultPosition, wxBU_EXACTFIT | wxNO_BORDER, false, 16);
@@ -3685,7 +3937,7 @@ index 7eb28cda..b46ad81b 100644
                                             wxDefaultPosition, wxDefaultSize, 0);
          add_label->SetFont(::Label::Body_13);
          btn_sizer->AddStretchSpacer();
-@@ -3471,7 +3471,7 @@ Sidebar::Sidebar(Plater *parent)
+@@ -3461,7 +3461,7 @@ Sidebar::Sidebar(Plater *parent)
      p->m_panel_mixed_title->SetBackgroundColour(StateColor::darkModeColorFor(*wxWHITE));
      {
          auto* title_sizer = new wxBoxSizer(wxHORIZONTAL);
@@ -3694,7 +3946,7 @@ index 7eb28cda..b46ad81b 100644
          p->m_text_mixed_title->SetFont(::Label::Head_14);
          p->m_text_mixed_title->SetForegroundColour(StateColor::darkModeColorFor(wxColour("#363636")));
          title_sizer->Add(p->m_text_mixed_title, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(SidebarProps::TitlebarMargin()));
-@@ -5050,6 +5050,41 @@ static std::string serialize_mixed_gradient_curve_if_custom(const MixedFilamentR
+@@ -5039,6 +5039,41 @@ static std::string serialize_mixed_gradient_curve_if_custom(const MixedFilamentR
      return Slic3r::serialize_gradient_curve(gc);
  }
  
@@ -3736,7 +3988,7 @@ index 7eb28cda..b46ad81b 100644
  static bool create_mixed_filament_from_result(
      Sidebar* sidebar,
      const MixedFilamentResult& result,
-@@ -5132,6 +5167,7 @@ static bool create_mixed_filament_from_result(
+@@ -5121,6 +5156,7 @@ static bool create_mixed_filament_from_result(
          while (per_part_opt->values.size() <= new_idx) per_part_opt->values.push_back(false);
          per_part_opt->values[new_idx] = result.gradient_enabled && result.per_part_gradient;
      }
@@ -3744,7 +3996,7 @@ index 7eb28cda..b46ad81b 100644
  
      auto& presets = wxGetApp().preset_bundle->filament_presets;
      if (result.components[0] >= 1 && result.components[0] <= num_physical && presets.size() > new_idx)
-@@ -5271,6 +5307,20 @@ void Sidebar::edit_mixed_filament(size_t panel_idx)
+@@ -5260,6 +5296,20 @@ void Sidebar::edit_mixed_filament(size_t panel_idx)
      auto* per_part_opt = project_config.option<ConfigOptionBools>("filament_mixed_gradient_per_part");
      if (existing.gradient_enabled && per_part_opt && cfg_idx < per_part_opt->values.size())
          existing.per_part_gradient = per_part_opt->values[cfg_idx];
@@ -3765,7 +4017,7 @@ index 7eb28cda..b46ad81b 100644
  
      MixedFilamentDialog dlg(this, existing, color_strs, names, types);
      if (dlg.ShowModal() == wxID_OK) {
-@@ -5337,6 +5387,7 @@ void Sidebar::edit_mixed_filament(size_t panel_idx)
+@@ -5326,6 +5376,7 @@ void Sidebar::edit_mixed_filament(size_t panel_idx)
              while (per_part_opt->values.size() <= cfg_idx) per_part_opt->values.push_back(false);
              per_part_opt->values[cfg_idx] = result.gradient_enabled && result.per_part_gradient;
          }
@@ -3773,7 +4025,7 @@ index 7eb28cda..b46ad81b 100644
  
          // Compute blended color
          std::string blended = blend_mixed_color(result.components, result.ratios, color_strs);
-@@ -5370,7 +5421,7 @@ void Sidebar::remove_all_mixed_filaments()
+@@ -5359,7 +5410,7 @@ void Sidebar::remove_all_mixed_filaments()
  
      // Worth a confirmation: this drops filament slots the model may be painted with, and anything
      // painted in one falls back to a plain filament.
@@ -3782,7 +4034,7 @@ index 7eb28cda..b46ad81b 100644
                        wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION);
      if (dlg.ShowModal() != wxID_YES)
          return;
-@@ -6008,6 +6059,10 @@ void Sidebar::add_custom_filament(wxColour new_col, const std::string& preset_na
+@@ -5997,6 +6048,10 @@ void Sidebar::add_custom_filament(wxColour new_col, const std::string& preset_na
          rotate_strings("filament_mixed_gradient_range");
          rotate_strings("filament_mixed_gradient_curve");
          rotate_bools("filament_mixed_gradient_per_part");
@@ -3793,7 +4045,7 @@ index 7eb28cda..b46ad81b 100644
  
          if (ams_mc.size() > total)
              std::rotate(ams_mc.begin() + insert_pos, ams_mc.begin() + total, ams_mc.end());
-@@ -6325,6 +6380,12 @@ void Sidebar::load_ams_list(MachineObject* obj)
+@@ -6314,6 +6369,12 @@ void Sidebar::load_ams_list(MachineObject* obj)
  void Sidebar::sync_ams_list(bool is_from_big_sync_btn)
  {
      wxBusyCursor cursor;
@@ -3807,7 +4059,7 @@ index 7eb28cda..b46ad81b 100644
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
      if (!obj)
 diff --git a/src/slic3r/GUI/Preferences.cpp b/src/slic3r/GUI/Preferences.cpp
-index ff52c99d..c605c454 100644
+index 93ee4c6f..89ccba42 100644
 --- a/src/slic3r/GUI/Preferences.cpp
 +++ b/src/slic3r/GUI/Preferences.cpp
 @@ -424,7 +424,7 @@ wxBoxSizer *PreferencesDialog::create_item_language_combobox(wxString title, wxS
@@ -3820,7 +4072,7 @@ index ff52c99d..c605c454 100644
      language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
      for (size_t i = 0; i < translations.GetCount(); ++i) {
 diff --git a/src/slic3r/GUI/ReleaseNote.cpp b/src/slic3r/GUI/ReleaseNote.cpp
-index e7f895db..3c8a1e94 100644
+index 311bce65..0d2334d9 100644
 --- a/src/slic3r/GUI/ReleaseNote.cpp
 +++ b/src/slic3r/GUI/ReleaseNote.cpp
 @@ -299,7 +299,7 @@ void UpdatePluginDialog::update_info(std::string json_path)
@@ -3866,7 +4118,7 @@ index e7f895db..3c8a1e94 100644
      auto bg_color = StateColor::darkModeColorFor(wxColour("#FFFFFF")).GetAsString();
      auto fg_color = StateColor::darkModeColorFor(wxColour("#262E30")).GetAsString();
 diff --git a/src/slic3r/GUI/SelectMachine.cpp b/src/slic3r/GUI/SelectMachine.cpp
-index ce100a22..5b2c66d7 100644
+index 58afb44a..b662353e 100644
 --- a/src/slic3r/GUI/SelectMachine.cpp
 +++ b/src/slic3r/GUI/SelectMachine.cpp
 @@ -68,6 +68,7 @@
@@ -3942,10 +4194,10 @@ index 240fcde4..3b3cd82e 100644
      auto logo_line    = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(2)));
      logo_line->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#009687")));
 diff --git a/src/slic3r/Utils/MoonrakerPrinterAgent.cpp b/src/slic3r/Utils/MoonrakerPrinterAgent.cpp
-index 46b5ee8c..a45ac00c 100644
+index 291a7484..291c8ea7 100644
 --- a/src/slic3r/Utils/MoonrakerPrinterAgent.cpp
 +++ b/src/slic3r/Utils/MoonrakerPrinterAgent.cpp
-@@ -2266,7 +2266,9 @@ nlohmann::json MoonrakerPrinterAgent::build_print_payload_locked() const
+@@ -2265,7 +2265,9 @@ nlohmann::json MoonrakerPrinterAgent::build_print_payload_locked() const
      // Detect bed_leveling support from available objects (bed_mesh or probe)
      // Default to 0 (not supported) if neither object exists
      bool has_bed_leveling                    = (available_objects.count("bed_mesh") != 0 || available_objects.count("probe") != 0);
@@ -3957,10 +4209,10 @@ index 46b5ee8c..a45ac00c 100644
      const nlohmann::json* extruder = nullptr;
      if (status_cache.contains("extruder") && status_cache["extruder"].is_object()) {
 diff --git a/src/slic3r/Utils/MoonrakerPrinterAgent.hpp b/src/slic3r/Utils/MoonrakerPrinterAgent.hpp
-index 2baa9444..4468dd34 100644
+index e2e1953e..694cd71d 100644
 --- a/src/slic3r/Utils/MoonrakerPrinterAgent.hpp
 +++ b/src/slic3r/Utils/MoonrakerPrinterAgent.hpp
-@@ -129,6 +129,9 @@ protected:
+@@ -128,6 +128,9 @@ protected:
                             const AmsTrayData* external_spool = nullptr);
      // Name shown for a filament unit, or empty for the AMS Lite name
      virtual std::string ams_unit_name(int /*ams_id*/) const { return {}; }
@@ -5082,17 +5334,131 @@ index 39b64208..6d2ca0c4 100644
  };
  
  } // namespace Slic3r
+diff --git a/src/slic3r/plugin/PluginManager.cpp b/src/slic3r/plugin/PluginManager.cpp
+index 996e36e4..9ab9f4f2 100644
+--- a/src/slic3r/plugin/PluginManager.cpp
++++ b/src/slic3r/plugin/PluginManager.cpp
+@@ -97,7 +97,11 @@ PluginManager& PluginManager::instance()
+     return inst;
+ }
+ 
+-PluginManager::~PluginManager() { shutdown(); }
++PluginManager::~PluginManager()
++{
++    if (!PythonInterpreter::process_exiting())
++        shutdown();
++}
+ 
+ bool PluginManager::initialize()
+ {
+@@ -2398,7 +2402,11 @@ ScriptAsyncRuntime& ScriptAsyncRuntime::instance()
+ 
+ ScriptAsyncRuntime::ScriptAsyncRuntime() : m_impl(std::make_unique<Impl>()) {}
+ 
+-ScriptAsyncRuntime::~ScriptAsyncRuntime() { shutdown(); }
++ScriptAsyncRuntime::~ScriptAsyncRuntime()
++{
++    if (!PythonInterpreter::process_exiting())
++        shutdown();
++}
+ 
+ bool ScriptAsyncRuntime::start(const std::string& plugin_key,
+                                const std::string& capability_name,
+diff --git a/src/slic3r/plugin/PythonInterpreter.cpp b/src/slic3r/plugin/PythonInterpreter.cpp
+index ce9536fd..429fddb3 100644
+--- a/src/slic3r/plugin/PythonInterpreter.cpp
++++ b/src/slic3r/plugin/PythonInterpreter.cpp
+@@ -35,13 +35,29 @@
+ #include <pybind11/pytypes.h>
+ #include <Python.h>
+ 
++#ifdef _WIN32
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#endif
++
+ namespace Slic3r {
+ 
++#ifdef _WIN32
++static const auto s_dll_shutdown_in_progress = reinterpret_cast<BOOLEAN(NTAPI*)()>(
++    ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "RtlDllShutdownInProgress"));
++#endif
++
+ thread_local PythonInterpreter* PythonRuntimeLease::s_owner = nullptr;
+ thread_local unsigned int      PythonRuntimeLease::s_depth = 0;
+ 
+ PythonRuntimeLease::PythonRuntimeLease(PythonInterpreter& interpreter)
+ {
++    // Statics destroyed before the interpreter can still ask for a lease to release their Python objects.
++    if (PythonInterpreter::process_exiting())
++        return;
++
+     if (s_owner == &interpreter) {
+         m_interpreter = &interpreter;
+         ++s_depth;
+@@ -691,7 +707,22 @@ bool PythonInterpreter::initialize()
+     }
+ }
+ 
+-PythonInterpreter::~PythonInterpreter() { shutdown(); }
++PythonInterpreter::~PythonInterpreter()
++{
++    if (process_exiting())
++        abandon();
++    else
++        shutdown();
++}
++
++bool PythonInterpreter::process_exiting()
++{
++#ifdef _WIN32
++    return s_dll_shutdown_in_progress != nullptr && s_dll_shutdown_in_progress();
++#else
++    return false;
++#endif
++}
+ 
+ void PythonInterpreter::shutdown()
+ {
+diff --git a/src/slic3r/plugin/PythonInterpreter.hpp b/src/slic3r/plugin/PythonInterpreter.hpp
+index 1ae9db92..2fadfee4 100644
+--- a/src/slic3r/plugin/PythonInterpreter.hpp
++++ b/src/slic3r/plugin/PythonInterpreter.hpp
+@@ -70,6 +70,10 @@ public:
+     // process exit to end, rather than keeping a closing app alive.
+     void shutdown();
+ 
++    // True once Windows is ending the process, when every other thread is killed and the locks they held are
++    // never released.
++    static bool process_exiting();
++
+     // Runs the threading atexit hooks, which end idle worker threads, then waits for Python's
+     // non-daemon threads to end, up to timeout in all, and returns how many are still running.
+     // A hook thread still running, this call's or one an earlier call gave up on, counts as one.
+@@ -104,7 +108,7 @@ public:
+                        const std::vector<std::string>& plugin_paths,
+                        const std::vector<std::string>& plugin_modules);
+ 
+-    // Destructor finalizes Python if shutdown() was not called explicitly.
++    // Finalizes Python if shutdown() was not called, unless Windows is already ending the process.
+     ~PythonInterpreter();
+ 
+ private:
 diff --git a/version.inc b/version.inc
-index a8d47337..cea85fe6 100644
+index 99630ca8..63dca41d 100644
 --- a/version.inc
 +++ b/version.inc
-@@ -1,20 +1,26 @@
+@@ -1,20 +1,28 @@
  # Included by CMakeLists, edited by the build script
  # (the version numbers are generated by the build script from the git current label)
  
 -set(SLIC3R_APP_NAME "OrcaSlicer")
 -set(SLIC3R_APP_KEY "OrcaSlicer")
-+# MultiACE U1 Slicer fork (unofficial, based on OrcaSlicer 2.5.5):
++# MultiACE U1 Slicer fork (unofficial, based on OrcaSlicer 2.5.4, the
++# working v2.5.8 base; parallel features ported back after the 2.5.5-base
++# build crashed while slicing):
 +# APP_NAME is the displayed name; APP_KEY is the technical key, so the
 +# config folder (%APPDATA%\MultiACEU1SlicerTest on Windows) and the .conf file
 +# stay separate from a stock OrcaSlicer install and never overwrite it.
@@ -5104,8 +5470,8 @@ index a8d47337..cea85fe6 100644
  if(NOT DEFINED BBL_INTERNAL_TESTING)
  set(BBL_INTERNAL_TESTING "0")
  endif()
--set(SoftFever_VERSION "2.5.5")
-+set(SoftFever_VERSION "2.5.9")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.5)
+-set(SoftFever_VERSION "2.5.4")
++set(SoftFever_VERSION "2.5.9")  # MultiACE U1 Slicer fork version (base OrcaSlicer 2.5.4)
  string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)"
         SoftFever_VERSION_MATCH ${SoftFever_VERSION})
  set(ORCA_VERSION_MAJOR ${CMAKE_MATCH_1})

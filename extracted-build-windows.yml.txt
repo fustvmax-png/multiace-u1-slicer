@@ -4,7 +4,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: multiace-windows-test-parallel
+  group: multiace-windows-test-base258
   cancel-in-progress: false
 jobs:
   build:
@@ -19,11 +19,11 @@ jobs:
         with:
           path: overlay-repo
           lfs: 'false'
-      - name: Checkout OrcaSlicer 2.5.5
+      - name: Checkout OrcaSlicer 2.5.4
         uses: actions/checkout@v7
         with:
           repository: OrcaSlicer/OrcaSlicer
-          ref: v2.5.5
+          ref: v2.5.4
           path: orca-src
           lfs: 'false'
       - name: Apply MultiACE modifications
@@ -67,7 +67,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: orca-src/deps/build/OrcaSlicer_dep
-          key: windows-x64-clang-deps-orca255-${{ hashFiles('orca-src/deps/**') }}
+          key: windows-x64-clang-deps-orca254-${{ hashFiles('orca-src/deps/**') }}
       - name: Build dependencies
         if: steps.deps-cache.outputs.cache-hit != 'true'
         shell: pwsh
