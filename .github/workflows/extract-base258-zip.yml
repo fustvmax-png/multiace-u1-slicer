@@ -15,22 +15,13 @@ jobs:
       - name: Extract zip over repo (replace)
         run: |
           set -e
-          unzip -l parallel-base258-build-repo.zip
-          rm -rf /tmp/extracted && mkdir -p /tmp/extracted
           unzip -o parallel-base258-build-repo.zip -d /tmp/extracted
-          SRC=/tmp/extracted
-          # If the zip wraps everything in a single top folder that
-          # itself contains repo markers, use that folder as root.
-          entries=$(find /tmp/extracted -mindepth 1 -maxdepth 1 | wc -l)
-          if [ "$entries" -eq 1 ]; then
-            only=$(find /tmp/extracted -mindepth 1 -maxdepth 1)
-            if [ -d "$only" ] && { [ -e "$only/multiace.patch" ] || [ -d "$only/.github" ] || [ -d "$only/overlay" ]; }; then
-              SRC="$only"
-            fi
-          fi
-          echo "Extraction root: $SRC"
-          find "$SRC" -maxdepth 2 | sort
-          cp -a "$SRC"/. .
+          cp -a /tmp/extracted/. .
+          echo "=== DIFF build-windows.yml (to apply manually) ==="
+          git --no-pager diff -- .github/workflows/build-windows.yml || true
+          echo "=== END DIFF ==="
+          cp .github/workflows/build-windows.yml extracted-build-windows.yml.txt
+          git checkout -- .github/workflows/build-windows.yml
           rm -f parallel-base258-build-repo.zip
           rm -f .github/workflows/extract-base258-zip.yml
           git status --short
