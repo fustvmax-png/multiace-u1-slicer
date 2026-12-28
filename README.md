@@ -21,7 +21,9 @@ démarrage, et après ouverture d'un projet le profil U1 est réparé
 automatiquement (agent MultiACE, miniatures G-code 48/300 forcees et reinjectees dans le fichier prepare si la preparation les perd, envoi en file en clair pour les metadonnees Moonraker, M73,
 adresse déjà saisie dans Pro reprise si absente), la touche du haut
 affiche « Imprimer la plaque » — rien à cocher. Badge Pro 2.0.34
-visible dans le panneau pour vérifier la version installée.
+visible dans le panneau pour vérifier la version installée. Nom
+imprimante corrigé : une U1 enregistrée « Snapmaker Artisan »
+s'affiche « Snapmaker U1 » dans la fenêtre Imprimer.
 
 Inchangé : Multi (2 ACE = 8), Head + chargeurs origine (sans ACE 4,
 1 ACE 7, 2 ACE 10, 3 ACE 13, 4 ACE 16), fenêtres lisibles Pro 2.0.34,
@@ -59,6 +61,8 @@ U1 profile is repaired automatically (MultiACE agent, G-code
 thumbnails 48/300, M73, address already entered in Pro reused when
 missing), top button shows "Print plate" — nothing to tick. Pro
 2.0.34 badge visible in the panel to check the installed version.
+Printer name fixed: a U1 saved as "Snapmaker Artisan" shows as
+"Snapmaker U1" in the Print window.
 
 Unchanged: Multi (2 ACE = 8), Head + stock feeders (no ACE 4, 1 ACE 7,
 2 ACE 10, 3 ACE 13, 4 ACE 16), readable windows Pro 2.0.34, Sync

@@ -3032,7 +3032,23 @@ index ce100a22..5b2c66d7 100644
  #include <set>
  #include "slic3r/GUI/DeviceManager.hpp"
  #include <optional>
-@@ -699,7 +700,7 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
+@@ -187,7 +188,14 @@
+ // Printer agents name a printer after its model, so two printers of one model are told apart by their address.
+ wxString get_shown_printer_name(const MachineObject* obj)
+ {
+-    const wxString name = wxString::FromUTF8(obj->get_dev_name());
++    // MultiACE fork: a U1 saved under the stock "Snapmaker Artisan"
++    // name (connection created before the U1 profile was selected)
++    // must show as the U1 it is, like the type line below it.
++    const bool is_u1 = obj->printer_type.find("Snapmaker U1") != std::string::npos ||
++                       obj->get_show_printer_type().find("Snapmaker U1") != std::string::npos;
++    const wxString name = (is_u1 && obj->get_dev_name().find("Artisan") != std::string::npos)
++                              ? wxString("Snapmaker U1")
++                              : wxString::FromUTF8(obj->get_dev_name());
+     if (!obj->printer_agent_id.empty() && obj->printer_agent_id != BBL_PRINTER_AGENT_ID && !obj->get_dev_ip().empty() &&
+         obj->get_dev_ip() != obj->get_dev_name())
+         return name + " (" + wxString::FromUTF8(obj->get_dev_ip()) + ")";
+@@ -699,7 +707,7 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
          ops_auto, "bed_leveling");
  
      auto option_flow_dynamics_cali =
@@ -3041,7 +3057,7 @@ index ce100a22..5b2c66d7 100644
                          _L("This process determines the dynamic flow values to improve overall print quality.\n*Automatic mode: Skip if the filament was calibrated recently."),
                          ops_auto, "flow_cali");
  
-@@ -3609,6 +3610,40 @@ void SelectMachineDialog::on_send_print()
+@@ -3609,6 +3617,40 @@ void SelectMachineDialog::on_send_print()
      assert(obj_->get_dev_id() == m_printer_last_select);
      if (obj_ == nullptr) { return; }
  
@@ -3171,7 +3187,7 @@ index ba0043ab..a319e322 100644
  #include <cstddef>
  #include <utility>
  
-@@ -71,8 +79,1019 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
+@@ -71,8 +79,1033 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
      return best_match_id;
  }
  
@@ -4189,9 +4205,23 @@ index ba0043ab..a319e322 100644
 +}
 +
  SnapmakerPrinterAgent::SnapmakerPrinterAgent(std::string log_dir) : MoonrakerPrinterAgent(std::move(log_dir)) {}
++
++bool SnapmakerPrinterAgent::fetch_device_info(const std::string& base_url, const std::string& api_key,
++                                              MoonrakerDeviceInfo& info, std::string& error,
++                                              const std::function<bool()>& cancelled) const
++{
++    if (!MoonrakerPrinterAgent::fetch_device_info(base_url, api_key, info, error, cancelled))
++        return false;
++    // A U1 must not keep the stock "Snapmaker Artisan" device name.
++    const bool is_u1 = device_info.model_id.find("Snapmaker U1") != std::string::npos ||
++                       device_info.model_name.find("Snapmaker U1") != std::string::npos;
++    if (is_u1 && info.dev_name.find("Artisan") != std::string::npos)
++        info.dev_name = "Snapmaker U1";
++    return true;
++}
  
  AgentInfo SnapmakerPrinterAgent::get_agent_info_static()
-@@ -112,6 +1131,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
+@@ -112,6 +1145,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
  
  bool SnapmakerPrinterAgent::fetch_filament_info(std::string dev_id, FilamentSyncMode /*sync_mode*/)
  {
@@ -4210,11 +4240,16 @@ diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp b/src/slic3r/Utils/Snapm
 index 39b64208..6d2ca0c4 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
 +++ b/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
-@@ -18,9 +18,26 @@ public:
+@@ -18,9 +18,31 @@ public:
  
      bool fetch_filament_info(std::string dev_id, FilamentSyncMode sync_mode = FilamentSyncMode::pull) override;
  
 +protected:
++    // A U1 must not keep the stock "Snapmaker Artisan" device name.
++    bool fetch_device_info(const std::string& base_url, const std::string& api_key,
++                           MoonrakerDeviceInfo& info, std::string& error,
++                           const std::function<bool()>& cancelled) const override;
++
 +    // "ACE 1", "ACE 2", ... while a multiACE payload is being built; empty
 +    // (stock AMS Lite naming) for the print_task_config fallback.
 +    std::string ams_unit_name(int ams_id) const override
