@@ -44,9 +44,9 @@ jobs:
             @('MultiACEU1SlicerTest', 'MultiACEU1Slicer'),
             @('unofficial private test OrcaSlicer fork', 'unofficial OrcaSlicer fork')
           )
-          $patch = Get-Content overlay-repo/multiace.patch
-          $patch = $patch | Where-Object { $_ -notmatch 'private parallel build, auto-update OFF' -and $_ -notmatch 'never offer any update from the test build' }
-          Set-Content overlay-repo/multiace.patch $patch -Encoding utf8
+          Replace-InFile 'overlay-repo/multiace.patch' @(@('private parallel build, auto-update OFF', 'official build, automatic update check'), @('if (true) return; // never offer any update from the test build', '// official build: update check enabled'))
+          # lignes remplacees ci-dessus, nombre de lignes du patch inchange
+          # patch deja ecrit par Replace-InFile
           $patchText = Get-Content overlay-repo/multiace.patch -Raw
           if ($patchText -match 'Slicer Test|SlicerTest|Slicer-Test|auto-update OFF') { throw 'Identite Test encore presente dans multiace.patch' }
           if ($patchText -notmatch 'SoftFever_VERSION "2.5.9"') { throw 'Version 2.5.9 absente du patch' }
