@@ -2067,7 +2067,7 @@ diff --git a/src/libslic3r/FilamentMixer.cpp b/src/libslic3r/FilamentMixer.cpp
 index 48bd1982..20d30a94 100644
 --- a/src/libslic3r/FilamentMixer.cpp
 +++ b/src/libslic3r/FilamentMixer.cpp
-@@ -797,6 +797,151 @@ static void check_mixed_array_size_required(std::map<std::string, std::string> &
+@@ -797,6 +797,153 @@ static void check_mixed_array_size_required(std::map<std::string, std::string> &
      }
  }
  
@@ -2091,6 +2091,8 @@ index 48bd1982..20d30a94 100644
 +            for (char c : token)
 +                if (!std::isdigit(static_cast<unsigned char>(c)))
 +                    return {};
++            if (token.size() > 2)
++                return {};
 +            const unsigned int v = static_cast<unsigned int>(std::stoul(token));
 +            if (v == 0)
 +                return {};
@@ -2421,17 +2423,34 @@ index 792b099f..d739f569 100644
  };
  
  // Project options applied when loading a "published" 3MF project: s_project_options minus the
-@@ -4124,6 +4128,9 @@ static void load_mixed_filament_settings(DynamicPrintConfig &project_config, App
+@@ -4124,6 +4128,26 @@ static void load_mixed_filament_settings(DynamicPrintConfig &project_config, App
      load_bools("filament_mixed_gradient");
      load_strings("filament_mixed_gradient_range");
      load_bools("filament_mixed_gradient_per_part");
++    project_config.option<ConfigOptionStrings>("filament_mixed_mode", true);
++    project_config.option<ConfigOptionStrings>("filament_mixed_cycle", true);
++    project_config.option<ConfigOptionStrings>("filament_mixed_match_target", true);
 +    load_strings("filament_mixed_mode");
 +    load_strings("filament_mixed_cycle");
 +    load_strings("filament_mixed_match_target");
++    {
++        auto &vals = project_config.option<ConfigOptionInts>("filament_mixed_match_min_ratio", true)->values;
++        vals.clear();
++        bool found = false;
++        const std::string s = raw_value("filament_mixed_match_min_ratio", found);
++        if (found && !s.empty()) {
++            std::vector<std::string> parts_int;
++            boost::algorithm::split(parts_int, s, boost::algorithm::is_any_of("|"));
++            for (const auto &v : parts_int) {
++                try { vals.push_back(std::stoi(v)); } catch (...) { vals.push_back(15); }
++            }
++        }
++        vals.resize(n_filaments, 15);
++    }
  
      // The gradient curve is the one array whose values contain '|' themselves (it separates the
      // control points), so it is stored C-style escaped rather than '|'-joined.
-@@ -4275,7 +4282,60 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
+@@ -4275,7 +4282,70 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
      const Preset *initial_printer = printers.find_preset(initial_printer_profile_name);
      // If executed due to a Config Wizard update, preferred_printer contains the first newly installed printer, otherwise nullptr.
      const Preset *preferred_printer = printers.find_system_preset_by_model_and_variant(preferred_selection.printer_model_id, preferred_selection.printer_variant);
@@ -2469,16 +2488,26 @@ index 792b099f..d739f569 100644
 +            }
 +        }
 +    }
++    // Snapshot the source profile before selecting: select_preset_by_name
++    // rebuilds the edited preset, so a pointer into the collection must
++    // never be dereferenced afterwards (fresh-config first launch).
++    const std::string source_printer_name = source_printer ? source_printer->name : std::string();
++    std::vector<std::pair<std::string, std::unique_ptr<ConfigOption>>> source_connection;
++    if (source_printer) {
++        for (const char *key : {"print_host", "print_host_webui", "printhost_apikey", "host_type"}) {
++            if (const ConfigOption *opt = source_printer->config.option(key))
++                source_connection.emplace_back(key, opt->clone());
++        }
++    }
 +    printers.select_preset_by_name(selected_printer_name, true);
 +    // Carry the connection settings over from the previous U1 profile.
-+    if (source_printer && source_printer->name != selected_printer_name) {
++    if (!source_printer_name.empty() && source_printer_name != selected_printer_name) {
 +        Preset &edited = printers.get_edited_preset();
 +        // Clone each option with its real type: host_type is an enum,
 +        // the others are strings. Never read/write them as strings.
-+        for (const char *key : {"print_host", "print_host_webui", "printhost_apikey", "host_type"}) {
-+            const ConfigOption *source_opt = source_printer->config.option(key);
-+            if (source_opt == nullptr)
-+                continue;
++        for (const auto &kv : source_connection) {
++            const char *key = kv.first.c_str();
++            const ConfigOption *source_opt = kv.second.get();
 +            if (const ConfigOptionString *str = dynamic_cast<const ConfigOptionString *>(source_opt);
 +                str != nullptr && str->value.empty())
 +                continue;
@@ -2493,7 +2522,7 @@ index 792b099f..d739f569 100644
      Preset &selected_printer = printers.get_edited_preset();
      if (selected_printer.printer_technology() == ptFFF) {
          BedType bed_type = selected_printer.get_default_bed_type(this);
-@@ -4549,6 +4609,12 @@ void PresetBundle::export_selections(AppConfig &config)
+@@ -4549,6 +4609,17 @@ void PresetBundle::export_selections(AppConfig &config)
          config.set_printer_setting(printer_name, "filament_mixed_gradient_curve", escape_strings_cstyle(opt->values));
      if (auto *opt = project_config.option<ConfigOptionBools>("filament_mixed_gradient_per_part"))
          config.set_printer_setting(printer_name, "filament_mixed_gradient_per_part", join_bools(opt->values));
@@ -2503,6 +2532,11 @@ index 792b099f..d739f569 100644
 +        config.set_printer_setting(printer_name, "filament_mixed_cycle", boost::algorithm::join(opt->values, "|"));
 +    if (auto *opt = project_config.option<ConfigOptionStrings>("filament_mixed_match_target"))
 +        config.set_printer_setting(printer_name, "filament_mixed_match_target", boost::algorithm::join(opt->values, "|"));
++    if (auto *opt = project_config.option<ConfigOptionInts>("filament_mixed_match_min_ratio")) {
++        std::vector<std::string> vals;
++        for (int v : opt->values) vals.push_back(std::to_string(v));
++        config.set_printer_setting(printer_name, "filament_mixed_match_min_ratio", boost::algorithm::join(vals, "|"));
++    }
  
      // BBS
      //config.set("presets", "sla_print",    sla_prints.get_selected_preset_name());
@@ -2561,7 +2595,7 @@ index 792b099f..d739f569 100644
 +            if (mixed_mode_opt)       mixed_mode_opt->values.resize(phys_count);
 +            if (mixed_cycle_opt)      mixed_cycle_opt->values.resize(phys_count);
 +            if (mixed_match_opt)      mixed_match_opt->values.resize(phys_count);
-+            if (mixed_min_ratio_opt)  mixed_min_ratio_opt->values.resize(phys_count);
++            if (mixed_min_ratio_opt)  mixed_min_ratio_opt->values.resize(phys_count, 15);
          }
      }
  
@@ -3675,22 +3709,22 @@ index 7eb28cda..b46ad81b 100644
 +    if (!project_config.option("filament_mixed_match_min_ratio"))
 +        project_config.set_key_value("filament_mixed_match_min_ratio", new ConfigOptionInts({15}));
 +    {
-+        auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_mode");
++        auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_mode", true); if (!opt) return;
 +        while (opt->values.size() <= idx) opt->values.push_back("ratio");
 +        opt->values[idx] = result.gradient_enabled ? "gradient" : result.mode;
 +    }
 +    {
-+        auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_cycle");
++        auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_cycle", true); if (!opt) return;
 +        while (opt->values.size() <= idx) opt->values.push_back("");
 +        opt->values[idx] = result.cycle_pattern;
 +    }
 +    {
-+        auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_match_target");
++        auto* opt = project_config.option<ConfigOptionStrings>("filament_mixed_match_target", true); if (!opt) return;
 +        while (opt->values.size() <= idx) opt->values.push_back("");
 +        opt->values[idx] = result.match_target;
 +    }
 +    {
-+        auto* opt = project_config.option<ConfigOptionInts>("filament_mixed_match_min_ratio");
++        auto* opt = project_config.option<ConfigOptionInts>("filament_mixed_match_min_ratio", true); if (!opt) return;
 +        while (opt->values.size() <= idx) opt->values.push_back(15);
 +        opt->values[idx] = result.match_min_ratio;
 +    }
@@ -3828,6 +3862,68 @@ index e7f895db..3c8a1e94 100644
      auto data_buf_in = release_note.utf8_str();
      auto bg_color = StateColor::darkModeColorFor(wxColour("#FFFFFF")).GetAsString();
      auto fg_color = StateColor::darkModeColorFor(wxColour("#262E30")).GetAsString();
+diff --git a/src/slic3r/GUI/SelectMachine.cpp b/src/slic3r/GUI/SelectMachine.cpp
+index ce100a22..5b2c66d7 100644
+--- a/src/slic3r/GUI/SelectMachine.cpp
++++ b/src/slic3r/GUI/SelectMachine.cpp
+@@ -68,6 +68,7 @@
+ #include <cstdlib>
+ #include <map>
+ #include <ctime>
++#include <fstream>
+ #include <set>
+ #include "slic3r/GUI/DeviceManager.hpp"
+ #include <optional>
+@@ -699,7 +700,7 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
+         ops_auto, "bed_leveling");
+ 
+     auto option_flow_dynamics_cali =
+-        new PrintOption(m_options_other, _L("Flow Dynamics Calibration"),
++        new PrintOption(m_options_other, _L("Dynamic flow"),
+                         _L("This process determines the dynamic flow values to improve overall print quality.\n*Automatic mode: Skip if the filament was calibrated recently."),
+                         ops_auto, "flow_cali");
+ 
+@@ -3609,6 +3610,40 @@ void SelectMachineDialog::on_send_print()
+     assert(obj_->get_dev_id() == m_printer_last_select);
+     if (obj_ == nullptr) { return; }
+ 
++    // MultiACE fork, direct print from this original page: hand the
++    // colour assignment (every synchronized filament) and the
++    // Nivellement / Dynamic flow / Timelapse choices to the Pro plugin,
++    // which prepares with the multiACE code (automatic ACE swaps) and
++    // starts the print, without the Preflight window. Written before
++    // the G-code export below, whose pipeline step reads it. Only for
++    // a Snapmaker U1; other printers keep the stock behaviour.
++    if (obj_->printer_type.find("Snapmaker U1") != std::string::npos ||
++        obj_->get_show_printer_type().find("Snapmaker U1") != std::string::npos) {
++        nlohmann::json mapping = nlohmann::json::object();
++        for (const auto& item : m_ams_mapping_result) {
++            if (item.id >= 0 && item.tray_id >= 0)
++                mapping[std::to_string(item.id)] = item.tray_id;
++        }
++        auto checkbox_on = [this](const char* key) {
++            auto it = m_checkbox_list.find(key);
++            return it != m_checkbox_list.end() && it->second &&
++                   it->second->getValue() == "on";
++        };
++        const nlohmann::json choices = {
++            {"ts", static_cast<long long>(std::time(nullptr))},
++            {"mapping", mapping},
++            {"bed", checkbox_on("bed_leveling")},
++            {"flow", checkbox_on("flow_cali")},
++            {"cam", checkbox_on("timelapse")}};
++        const boost::filesystem::path dir =
++            boost::filesystem::path(Slic3r::data_dir()) / "multiace_u1_orca";
++        boost::system::error_code ec;
++        boost::filesystem::create_directories(dir, ec);
++        std::ofstream out((dir / "direct_print.json").string(), std::ios::trunc);
++        if (out)
++            out << choices.dump();
++    }
++
+     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ", print_job: for send task, current printer id =  " << m_printer_last_select << std::endl;
+     show_status(PrintDialogStatus::PrintStatusSending);
+ 
 diff --git a/src/slic3r/GUI/Tab.cpp b/src/slic3r/GUI/Tab.cpp
 index 7201cf56..857b648b 100644
 --- a/src/slic3r/GUI/Tab.cpp
@@ -3844,7 +3940,7 @@ index 7201cf56..857b648b 100644
          optgroup->append_single_option_line("flush_into_infill", "multimaterial_settings_flush_options#flush-into-objects-infill");
          optgroup->append_single_option_line("flush_into_objects", "multimaterial_settings_flush_options#flush-into-this-object");
          optgroup->append_single_option_line("flush_into_support", "multimaterial_settings_flush_options#flush-into-objects-support");
-+        optgroup = page->new_optgroup(L("Color Mixing (Full Spectrum)"), L"param_color_mixing");
++        optgroup = page->new_optgroup(L("Color Mixing (Full Spectrum)"), L"param_flush");
 +        optgroup->append_single_option_line("enable_mixed_color_sublayer");
 +        optgroup->append_single_option_line("mixed_color_full_domain");
 +        optgroup->append_single_option_line("mixed_color_subdivide_infill");
@@ -3866,6 +3962,35 @@ index 240fcde4..3b3cd82e 100644
      m_header_logo     = new wxStaticBitmap(this, wxID_ANY, m_logo.bmp());
      auto logo_line    = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(2)));
      logo_line->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#009687")));
+diff --git a/src/slic3r/Utils/MoonrakerPrinterAgent.cpp b/src/slic3r/Utils/MoonrakerPrinterAgent.cpp
+index 46b5ee8c..a45ac00c 100644
+--- a/src/slic3r/Utils/MoonrakerPrinterAgent.cpp
++++ b/src/slic3r/Utils/MoonrakerPrinterAgent.cpp
+@@ -2266,7 +2266,9 @@ nlohmann::json MoonrakerPrinterAgent::build_print_payload_locked() const
+     // Detect bed_leveling support from available objects (bed_mesh or probe)
+     // Default to 0 (not supported) if neither object exists
+     bool has_bed_leveling                    = (available_objects.count("bed_mesh") != 0 || available_objects.count("probe") != 0);
+-    payload["print"]["support_bed_leveling"] = has_bed_leveling ? 1 : 0;
++    payload["print"]["support_bed_leveling"] = (has_bed_leveling || supports_dynamic_flow()) ? 1 : 0;
++    payload["print"]["support_flow_calibration"] = supports_dynamic_flow();
++    payload["print"]["support_timelapse"] = supports_dynamic_flow();
+ 
+     const nlohmann::json* extruder = nullptr;
+     if (status_cache.contains("extruder") && status_cache["extruder"].is_object()) {
+diff --git a/src/slic3r/Utils/MoonrakerPrinterAgent.hpp b/src/slic3r/Utils/MoonrakerPrinterAgent.hpp
+index 2baa9444..4468dd34 100644
+--- a/src/slic3r/Utils/MoonrakerPrinterAgent.hpp
++++ b/src/slic3r/Utils/MoonrakerPrinterAgent.hpp
+@@ -129,6 +129,9 @@ protected:
+                            const AmsTrayData* external_spool = nullptr);
+     // Name shown for a filament unit, or empty for the AMS Lite name
+     virtual std::string ams_unit_name(int /*ams_id*/) const { return {}; }
++    // MultiACE fork: Snapmaker U1 reports bed leveling + Dynamic flow
++    // (flow calibration) so the original print page shows both options.
++    virtual bool supports_dynamic_flow() const { return false; }
+     // Whether the printer answers Moonraker's /server/files/directory for the gcodes root.
+     // A printer that accepts uploads without implementing the directory listing cannot
+     // report free space, and must not be published as having no storage at all.
 diff --git a/src/slic3r/Utils/NetworkAgentFactory.cpp b/src/slic3r/Utils/NetworkAgentFactory.cpp
 index 7f59dc75..6e5a1c27 100644
 --- a/src/slic3r/Utils/NetworkAgentFactory.cpp
@@ -3891,10 +4016,10 @@ index 7f59dc75..6e5a1c27 100644
                                              // CrealityPrintAgent extends Moonraker behaviour
                                              // for K-series boards with CFS support.
 diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
-index ba0043ab..d0525e0b 100644
+index ba0043ab..a319e322 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
 +++ b/src/slic3r/Utils/SnapmakerPrinterAgent.cpp
-@@ -8,6 +8,10 @@
+@@ -8,9 +8,17 @@
  
  #include "nlohmann/json.hpp"
  #include <boost/log/trivial.hpp>
@@ -3905,7 +4030,14 @@ index ba0043ab..d0525e0b 100644
  #include <vector>
  #include <string>
  #include "libslic3r/Preset.hpp"
-@@ -71,8 +75,1000 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
++#include "libslic3r/Utils.hpp"
++#include <boost/filesystem.hpp>
++#include <fstream>
++#include <ctime>
+ #include <cstddef>
+ #include <utility>
+ 
+@@ -71,8 +79,1019 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
      return best_match_id;
  }
  
@@ -4897,6 +5029,25 @@ index ba0043ab..d0525e0b 100644
 +    BOOST_LOG_TRIVIAL(info) << "SnapmakerPrinterAgent: multiACE sync, " << lanes.size()
 +                            << " lanes in " << ams_count << " unit(s), mode "
 +                            << multiace_mode_of(state);
++    // Direct print from the original page: record which real lane each
++    // tray is (ACE slot or stock feeder head), so the Pro plugin can
++    // apply the dialog's colour assignment exactly. Local file only.
++    {
++        json lanes_json = json::array();
++        for (int i = 0; i < static_cast<int>(lanes.size()); ++i) {
++            const MultiAceLane& lane = lanes[i];
++            lanes_json.push_back({{"tray", i}, {"ace", lane.ace}, {"slot", lane.slot},
++                                  {"head", lane.head}, {"feeder", lane.feeder}});
++        }
++        const boost::filesystem::path dir =
++            boost::filesystem::path(Slic3r::data_dir()) / "multiace_u1_orca";
++        boost::system::error_code ec;
++        boost::filesystem::create_directories(dir, ec);
++        std::ofstream out((dir / "direct_lanes.json").string(), std::ios::trunc);
++        if (out)
++            out << json{{"lanes", lanes_json}}.dump();
++    }
++
 +    m_multiace_payload = true;
 +    build_ams_payload(ams_count, max_slot, trays);
 +    m_multiace_payload = false;
@@ -4906,7 +5057,7 @@ index ba0043ab..d0525e0b 100644
  SnapmakerPrinterAgent::SnapmakerPrinterAgent(std::string log_dir) : MoonrakerPrinterAgent(std::move(log_dir)) {}
  
  AgentInfo SnapmakerPrinterAgent::get_agent_info_static()
-@@ -112,6 +1108,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
+@@ -112,6 +1131,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
  
  bool SnapmakerPrinterAgent::fetch_filament_info(std::string dev_id, FilamentSyncMode /*sync_mode*/)
  {
@@ -4922,10 +5073,10 @@ index ba0043ab..d0525e0b 100644
  
      std::string response_body;
 diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp b/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
-index 39b64208..13435e7d 100644
+index 39b64208..6d2ca0c4 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
 +++ b/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
-@@ -18,9 +18,24 @@ public:
+@@ -18,9 +18,26 @@ public:
  
      bool fetch_filament_info(std::string dev_id, FilamentSyncMode sync_mode = FilamentSyncMode::pull) override;
  
@@ -4945,6 +5096,8 @@ index 39b64208..13435e7d 100644
 +    // host). Returns false when multiACE is absent or reports no loaded
 +    // lane; the caller then runs the stock print_task_config path.
 +    bool fetch_multiace_filament_info();
++
++    bool supports_dynamic_flow() const override { return true; }
 +
 +    bool m_multiace_payload = false;
  };

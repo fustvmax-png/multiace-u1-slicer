@@ -5,7 +5,7 @@
 # name = "MultiACE U1 Pro pour OrcaSlicer (Snapmaker U1) - test"
 # description = "MultiACE U1 Pro by fustvmax-png, based on multiACE Bridge by Dragg30000 (GPL-3.0): Preflight, ACE panel, drying, printing and animated MultiACE Live tab for Snapmaker U1. / MultiACE U1 Pro par fustvmax-png, d'apres multiACE Bridge de Dragg30000 (GPL-3.0) : Preflight, panneau ACE, sechage, impression et onglet anime MultiACE Live pour Snapmaker U1."
 # author = "fustvmax-png (d'après Dragg30000)"
-# version = "2.0.31"
+# version = "2.0.32"
 # ///
 """MultiACE U1 pour OrcaSlicer - relie OrcaSlicer 2.5 a multiACE (decay71/multiACE) sur une Snapmaker U1.
 
@@ -88,7 +88,7 @@ import uuid
 
 import orca
 
-VERSION = "2.0.31-test"
+VERSION = "2.0.32-test"
 # Polices de l'interface : versions modifiées de Hubot Sans et Mona Sans (GitHub, SIL Open Font License
 # 1.1, voir OFL.txt), réduites au latin et renommées « MB Display » et « MB Text » (les noms « Hubot » et
 # « Mona » sont réservés), intégrées pour ne rien télécharger.
@@ -8159,6 +8159,94 @@ def u1_name_hex(pp, report):
 RESTORED_TXT = 'Ce fichier avait déjà été préparé par multiACE : le code de la U1 l’a remis comme à la sortie d’OrcaSlicer pour le préparer à nouveau avec tes bobines.'      # 0.65.1
 
 
+
+# ---------------------------------------------------------------------------
+# Impression directe depuis la page d'origine (parallèle Test, Fabrice
+# 2026-12-28) : découper -> touche Imprimer -> page d'origine (attribution
+# des couleurs parmi tous les filaments synchronisés, Nivellement,
+# Dynamic flow, Timelapse) -> Imprimer. La page native écrit ses choix
+# dans direct_print.json (dossier stable), l'agent natif y écrit aussi
+# l'identité de chaque voie synchronisée (direct_lanes.json) ; ici on
+# prépare avec le code multiACE de la U1 (échanges ACE automatiques)
+# et on lance, sans ouvrir la fenêtre Preflight.
+def _direct_dir():
+    return os.path.dirname(_settings_path())
+
+def direct_choices():
+    """Choix frais (< 10 min) de la page d'origine, consommés une fois."""
+    path = os.path.join(_direct_dir(), "direct_print.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    if not isinstance(data, dict):
+        return None
+    ts = data.get("ts")
+    if not isinstance(ts, (int, float)) or abs(time.time() - ts) > 600:
+        return None
+    mapping = {}
+    for k, v in (data.get("mapping") or {}).items():
+        try:
+            t, tray = int(k), int(v)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= t <= 31 and 0 <= tray <= 31:
+            mapping[t] = tray
+    return {"mapping": mapping,
+            "bed": data.get("bed") is True,
+            "flow": data.get("flow") is True,
+            "cam": data.get("cam") is True,
+            "save_only": data.get("save_only") is True}
+
+def direct_lanes():
+    """Identité des voies synchronisées écrite par l'agent natif :
+    [{tray, ace, slot, head, feeder}] (ace/slot -1 = chargeur origine)."""
+    path = os.path.join(_direct_dir(), "direct_lanes.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for row in (data.get("lanes") or []) if isinstance(data, dict) else []:
+        if isinstance(row, dict) and isinstance(row.get("tray"), int):
+            out[row["tray"]] = row
+    return out
+
+def direct_forced(report, choices, lanes):
+    """Attribution page d'origine -> bobines imposées du plan direct.
+    Multi : {t: ace*4+slot} ; Head : {t: target_id} (voie ACE ou
+    chargeur origine de la tête). Lève si une voie est inconnue."""
+    head_mode = bool((report or {}).get("head_mode"))
+    targets = [x for x in (report or {}).get("targets") or [] if isinstance(x, dict)]
+    forced = {}
+    for t, tray in sorted((choices or {}).get("mapping", {}).items()):
+        lane = lanes.get(tray)
+        if not lane:
+            raise MultiAceError("filament %d : voie choisie inconnue, resynchronise puis réessaie" % (t + 1))
+        if not head_mode:
+            ace, slot = lane.get("ace"), lane.get("slot")
+            if not (isinstance(ace, int) and isinstance(slot, int) and 0 <= ace <= 3 and 0 <= slot <= 3):
+                raise MultiAceError("filament %d : bobine hors ACE en mode Multi" % (t + 1))
+            forced[str(t)] = ace * 4 + slot
+        else:
+            found = None
+            for x in targets:
+                if lane.get("feeder"):
+                    if x.get("kind") == "pin" and x.get("head") == lane.get("head"):
+                        found = x.get("id"); break
+                elif x.get("kind") == "ace" and x.get("ace") == lane.get("ace") and x.get("slot") == lane.get("slot"):
+                    found = x.get("id"); break
+            if not found:
+                raise MultiAceError("filament %d : bobine choisie introuvable sur la U1" % (t + 1))
+            forced[str(t)] = found
+    return forced
+
 class U1PreflightWindow:
     """Proposition calculee par le code de la U1 ; verifie tout avant d'envoyer."""
 
@@ -8331,6 +8419,46 @@ class U1PreflightWindow:
             worker()                # sur le fil de la relecture : une seule à la fois
         else:
             threading.Thread(target=worker, daemon=True).start()
+
+    def start_direct(self, path, name, host, choices):
+        """Impression directe : même préparation multiACE que le Preflight
+        (échanges automatiques), choix de la page d'origine, aucune fenêtre."""
+        if self._busy or self._actions:
+            return False
+        with self._lock:
+            self.job = {"path": path, "name": name, "host": host, "id": time.time(),
+                        "kept": kept_stamp(path, name)}
+            job = self.job
+            self._busy = True
+            self._cancel.clear()
+            self._undo = []
+        def worker():
+            try:
+                client = MultiAce(host)
+                report, live, _sha = u1_report(client, path, name)
+                info = slice_info(path)
+                with self._lock:
+                    if self.job is not job:
+                        return
+                    self.report = report
+                    self.info = info
+                    self.live_sig = _signature(live)
+                    self._send_snap = {"job": job, "report": report, "info": info,
+                                       "live_sig": self.live_sig, "strip": None}
+                    self._strip = None
+                forced = direct_forced(report, choices, direct_lanes())
+                prefs = {"bed": choices["bed"], "zone": choices["bed"],
+                         "flow": choices["flow"], "cam": choices["cam"],
+                         "soft": True, "unload": None}
+                self.prefs = dict(prefs)
+                plan = "loadout" if report.get("head_mode") else "slicer"
+                how = "upload" if choices.get("save_only") else "print"
+                self._print_busy(plan, prefs, forced, how)
+            except Exception as e:
+                self._busy = False
+                self._reply_send(False, "Impression directe annulée : %s" % e)
+        threading.Thread(target=worker, daemon=True).start()
+        return True
 
     def _post_quiet(self, data):
         """Relecture : seulement dans la fenêtre déjà ouverte (jamais une nouvelle fenêtre)."""
@@ -9400,6 +9528,11 @@ class SendToPreflight(orca.slicing.SlicingPipelineCapabilityBase):
             return _ok("MultiACE U1 : " + tr("fenêtre d’impression de MultiACE U1 ouverte") + " (%s)" % name)
         if u1code and kept:
             _recent_sends[key] = now
+            choices = direct_choices() if to_printer else None
+            if choices is not None and _U1PF.start_direct(last_gcode_paths()[0], name, host, choices):
+                return _fail_normal(
+                    "MultiACE U1 : impression directe lancée depuis la page d'origine "
+                    "(attribution + options appliquées, échanges ACE automatiques).")
             _U1PF.start(last_gcode_paths()[0], name, host, adopt=True, reopen=True)
             if to_printer:
                 return _fail_normal(
@@ -17053,6 +17186,12 @@ def pipeline_status(force=False):
             if PIPELINE_NAME in current:
                 st = {"state": "present", "preset": name}
             elif not load_settings().get("auto_pipeline", True):
+                st = {"state": "missing", "preset": name}
+            elif not effective_host():
+                # Premier lancement (config neuve, aucune adresse) : ne pas
+                # ecrire dans le profil process par defaut depuis un thread
+                # avant que l'utilisateur ait configure son imprimante.
+                # Le controle periodique du panneau ajoutera l'etape ensuite.
                 st = {"state": "missing", "preset": name}
             else:
                 tx = orca.host.preset.process.begin_update()

@@ -27,7 +27,7 @@ struct BundledPlugin {
 // Keep in sync with resources/multiace_plugins/<folder>/<entry_file>.
 constexpr BundledPlugin BUNDLED_PLUGINS[] = {
     {"multiace_u1_pro", "multiace_u1_pro_orca.py",
-     "MultiACE U1 Pro pour OrcaSlicer (Snapmaker U1) - test", "2.0.31"},
+     "MultiACE U1 Pro pour OrcaSlicer (Snapmaker U1) - test", "2.0.32"},
     {"multiace_u1_sync", "multiace_u1_sync_orca.py",
      "MultiACE U1 Sync pour OrcaSlicer (Snapmaker U1) - test", "0.3.15"},
 };
