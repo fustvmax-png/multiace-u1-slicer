@@ -30,7 +30,7 @@ jobs:
           git -C overlay-repo checkout origin/test-parallele-20261227 -- .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item (Join-Path $env:RUNNER_TEMP 'README-main.md') overlay-repo/README.md -Force
-          Remove-Item overlay-repo/.github/workflows/inspect-v259.yml -Force -ErrorAction SilentlyContinue
+          git -C overlay-repo checkout origin/main -- .github/workflows
           Remove-Item overlay-repo/extracted-build-windows.yml.txt -Force -ErrorAction SilentlyContinue
           Remove-Item overlay-repo/overlay/resources/multiace_plugins/multiace_u1_pro/__pycache__ -Recurse -Force -ErrorAction SilentlyContinue
           function Replace-InFile($path, $pairs) {
@@ -53,7 +53,7 @@ jobs:
           if ($patchText -notmatch 'OrcaSlicer " SoftFever_VERSION') { throw 'Identite miniature OrcaSlicer absente du patch' }
           if ($patchText -notmatch 'releases/latest') { throw 'URL de mise a jour absente du patch' }
           Write-Host "Miniature thumbnail occurrences: $(([regex]::Matches($patchText, 'thumbnail')).Count)"
-          Replace-InFile 'overlay-repo/.github/workflows/build-windows.yml' @(
+          Replace-InFile 'overlay-repo/README-MULTIACE.md' @(
             @('MultiACE U1 Slicer Test Windows Build', 'MultiACE Windows Build'),
             @('multiace-windows-test-parallel', 'multiace-windows'),
             @('MultiACE-U1-Slicer-Test', 'MultiACE-U1-Slicer')
@@ -257,7 +257,7 @@ jobs:
           git -C overlay-repo fetch origin main
           git -C overlay-repo checkout -B main origin/main
           Remove-Item overlay-repo/.github/workflows/publish-v259-officiel.yml -Force -ErrorAction SilentlyContinue
-          Remove-Item overlay-repo/.github/workflows/inspect-v259.yml -Force -ErrorAction SilentlyContinue
+          git -C overlay-repo checkout origin/main -- .github/workflows
           git -C overlay-repo add -A
           $staged = git -C overlay-repo diff --cached --name-only
           if ($staged) {
