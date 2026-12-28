@@ -1,0 +1,40 @@
+name: Publication v2.5.9 (temporaire)
+on:
+  push:
+    branches: [test-parallele-20261227]
+    paths: ['.github/workflows/publish-v259-temp.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a93895deb0ef2789afc17f042ad44d1d63904601
+      - name: Telecharger et auditer l'artefact du run 30
+        run: |
+          set -eux
+          gh release view v2.5.8 --json tagName,isLatest
+          if gh release view v2.5.9 >/dev/null 2>&1; then echo 'v2.5.9 existe deja'; exit 1; fi
+          gh run download 52201387292 -n MultiACE-U1-Slicer-Test-Windows-x64 -D artifact
+          ls -lh artifact
+          cd artifact
+          sha256sum *
+          test -f MultiACE-U1-Slicer-Test_Windows_Installer_V2.5.9_x64.exe
+          test -f MultiACE-U1-Slicer-Test-Windows-x64-portable.zip
+      - name: Publier v2.5.9 Latest, garder v2.5.8
+        run: |
+          set -eux
+          cd artifact
+          mv MultiACE-U1-Slicer-Test_Windows_Installer_V2.5.9_x64.exe MultiACE-U1-Slicer_Windows_Installer_V2.5.9_x64.exe
+          mv MultiACE-U1-Slicer-Test-Windows-x64-portable.zip MultiACE-U1-Slicer-Windows-x64-portable.zip
+          sha256sum MultiACE-U1-Slicer_Windows_Installer_V2.5.9_x64.exe MultiACE-U1-Slicer-Windows-x64-portable.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -lh
+          gh release create v2.5.9 MultiACE-U1-Slicer_Windows_Installer_V2.5.9_x64.exe MultiACE-U1-Slicer-Windows-x64-portable.zip SHA256SUMS.txt --target a93895deb0ef2789afc17f042ad44d1d63904601 --title 'MultiACE U1 Slicer v2.5.9 — Windows x64' --notes-file ../RELEASE-NOTES.md --latest
+          gh release view v2.5.9
+          gh release view v2.5.8 --json tagName,isLatest
