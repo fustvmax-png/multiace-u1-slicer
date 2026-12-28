@@ -12,8 +12,9 @@ Color Mixing avec **Ratio** 2-3 filaments, **Cycle** séquence couche par
 couche (`1224`, ou `1/12/12/4` au-delà de 9 filaments, jamais subdivisé),
 **Match** couleur cible parmi les seuls filaments synchronisés, minimum
 15 % réglable, **Gradient** 2 couleurs + courbe, peinture et sauvegarde du
-mélange ; Process > Multimaterial > Color Mixing : **Subdivide Mix Layer**,
-**Full domain**, **Apply Subdivision to Infill**. Même matière seulement,
+mélange ; **Subdivide Mix Layer** à sa place d'origine (Process > Quality),
+**Full domain** et **Apply Subdivision to Infill** actifs par défaut sans
+réglage affiché (test crash onglet Process). Même matière seulement,
 résultat approximatif, petite pièce surveillée, couche fine 0,08-0,10 mm
 conseillée.
 Impression directe depuis la page d'origine : découper, touche Imprimer, attribution des couleurs parmi tous les filaments synchronisés (ACE + chargeurs origine), Nivellement / Dynamic flow / Timelapse, touche Imprimer lance directement (échanges ACE automatiques, sans fenêtre Preflight). Références Snorca-MultiAce et Snapmaker Orca en texte seulement, code
@@ -38,9 +39,9 @@ Head + stock feeders fix Sync **0.3.15** (no ACE 4, Head 1 ACE 7, 2 ACE 10,
 **Ratio** (2-3 filaments), **Cycle** layer sequence (`1224`, or `1/12/12/4`
 beyond 9 filaments, never subdivided), **Match** target colour from the
 synchronized filaments only, adjustable 15% minimum, **Gradient** (2 colours
-+ curve), mixed-colour painting and saving; Process > Multimaterial >
-Color Mixing: **Subdivide Mix Layer**, **Full domain**, **Apply Subdivision
-to Infill**. Same material only, approximate result, small supervised part,
++ curve), mixed-colour painting and saving; **Subdivide Mix Layer** in its original place (Process > Quality), **Full
+domain** and **Apply Subdivision to Infill** on by default with no shown
+setting (Process-tab crash test). Same material only, approximate result, small supervised part,
 0.08-0.10 mm layer height recommended. Snorca-MultiAce and
 Snapmaker Orca referenced in text only, own code, no borrowed logos.
 Unofficial, not affiliated with Snapmaker / Anycubic / OrcaSlicer.

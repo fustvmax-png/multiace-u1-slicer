@@ -2423,7 +2423,7 @@ index 792b099f..d739f569 100644
  };
  
  // Project options applied when loading a "published" 3MF project: s_project_options minus the
-@@ -4124,6 +4128,26 @@ static void load_mixed_filament_settings(DynamicPrintConfig &project_config, App
+@@ -4124,6 +4128,29 @@ static void load_mixed_filament_settings(DynamicPrintConfig &project_config, App
      load_bools("filament_mixed_gradient");
      load_strings("filament_mixed_gradient_range");
      load_bools("filament_mixed_gradient_per_part");
@@ -2434,7 +2434,9 @@ index 792b099f..d739f569 100644
 +    load_strings("filament_mixed_cycle");
 +    load_strings("filament_mixed_match_target");
 +    {
-+        auto &vals = project_config.option<ConfigOptionInts>("filament_mixed_match_min_ratio", true)->values;
++        auto *match_min_opt = project_config.option<ConfigOptionInts>("filament_mixed_match_min_ratio", true);
++        if (match_min_opt) {
++        auto &vals = match_min_opt->values;
 +        vals.clear();
 +        bool found = false;
 +        const std::string s = raw_value("filament_mixed_match_min_ratio", found);
@@ -2446,6 +2448,7 @@ index 792b099f..d739f569 100644
 +            }
 +        }
 +        vals.resize(n_filaments, 15);
++        }
 +    }
  
      // The gradient curve is the one array whose values contain '|' themselves (it separates the
@@ -2737,10 +2740,10 @@ index a114bf9f..088c17b9 100644
      resize(config.option<ConfigOptionStrings>("filament_mixed_gradient_range", true));
      resize(config.option<ConfigOptionStrings>("filament_mixed_gradient_curve", true));
      resize(config.option<ConfigOptionBools>("filament_mixed_gradient_per_part", true));
-+    resize(config.option<ConfigOptionStrings>("filament_mixed_mode", true));
-+    resize(config.option<ConfigOptionStrings>("filament_mixed_cycle", true));
-+    resize(config.option<ConfigOptionStrings>("filament_mixed_match_target", true));
-+    resize(config.option<ConfigOptionInts>("filament_mixed_match_min_ratio", true));
++    if (auto *opt = config.option<ConfigOptionStrings>("filament_mixed_mode", true)) resize(opt);
++    if (auto *opt = config.option<ConfigOptionStrings>("filament_mixed_cycle", true)) resize(opt);
++    if (auto *opt = config.option<ConfigOptionStrings>("filament_mixed_match_target", true)) resize(opt);
++    if (auto *opt = config.option<ConfigOptionInts>("filament_mixed_match_min_ratio", true)) resize(opt);
  }
  
  
@@ -3924,30 +3927,6 @@ index ce100a22..5b2c66d7 100644
      BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ", print_job: for send task, current printer id =  " << m_printer_last_select << std::endl;
      show_status(PrintDialogStatus::PrintStatusSending);
  
-diff --git a/src/slic3r/GUI/Tab.cpp b/src/slic3r/GUI/Tab.cpp
-index 7201cf56..857b648b 100644
---- a/src/slic3r/GUI/Tab.cpp
-+++ b/src/slic3r/GUI/Tab.cpp
-@@ -3043,7 +3043,6 @@ void TabPrint::build()
-         auto optgroup = page->new_optgroup(L("Layer height"), L"param_layer_height");
-         optgroup->append_single_option_line("layer_height","quality_settings_layer_height");
-         optgroup->append_single_option_line("initial_layer_print_height","quality_settings_layer_height");
--        optgroup->append_single_option_line("enable_mixed_color_sublayer");
- 
-         optgroup = page->new_optgroup(L("Line width"), L"param_line_width");
-         optgroup->append_single_option_line("line_width","quality_settings_line_width");
-@@ -3438,6 +3437,11 @@ void TabPrint::build()
-         optgroup->append_single_option_line("flush_into_infill", "multimaterial_settings_flush_options#flush-into-objects-infill");
-         optgroup->append_single_option_line("flush_into_objects", "multimaterial_settings_flush_options#flush-into-this-object");
-         optgroup->append_single_option_line("flush_into_support", "multimaterial_settings_flush_options#flush-into-objects-support");
-+        optgroup = page->new_optgroup(L("Color Mixing (Full Spectrum)"), L"param_flush");
-+        optgroup->append_single_option_line("enable_mixed_color_sublayer");
-+        optgroup->append_single_option_line("mixed_color_full_domain");
-+        optgroup->append_single_option_line("mixed_color_subdivide_infill");
-+
-         optgroup = page->new_optgroup(L("Advanced"), L"advanced");
-         optgroup->append_single_option_line("interlocking_beam", "multimaterial_settings_advanced#interlocking-beam");
-         optgroup->append_single_option_line("toolchange_ordering", "multimaterial_settings_advanced#toolchange-ordering");
 diff --git a/src/slic3r/GUI/TroubleshootDialog.cpp b/src/slic3r/GUI/TroubleshootDialog.cpp
 index 240fcde4..3b3cd82e 100644
 --- a/src/slic3r/GUI/TroubleshootDialog.cpp
