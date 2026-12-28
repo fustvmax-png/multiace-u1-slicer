@@ -5,7 +5,7 @@
 # name = "MultiACE U1 Pro pour OrcaSlicer (Snapmaker U1) - test"
 # description = "MultiACE U1 Pro by fustvmax-png, based on multiACE Bridge by Dragg30000 (GPL-3.0): Preflight, ACE panel, drying, printing and animated MultiACE Live tab for Snapmaker U1. / MultiACE U1 Pro par fustvmax-png, d'apres multiACE Bridge de Dragg30000 (GPL-3.0) : Preflight, panneau ACE, sechage, impression et onglet anime MultiACE Live pour Snapmaker U1."
 # author = "fustvmax-png (d'après Dragg30000)"
-# version = "2.0.32"
+# version = "2.0.34"
 # ///
 """MultiACE U1 pour OrcaSlicer - relie OrcaSlicer 2.5 a multiACE (decay71/multiACE) sur une Snapmaker U1.
 
@@ -88,7 +88,7 @@ import uuid
 
 import orca
 
-VERSION = "2.0.33-test"
+VERSION = "2.0.34"
 # Polices de l'interface : versions modifiées de Hubot Sans et Mona Sans (GitHub, SIL Open Font License
 # 1.1, voir OFL.txt), réduites au latin et renommées « MB Display » et « MB Text » (les noms « Hubot » et
 # « Mona » sont réservés), intégrées pour ne rien télécharger.
@@ -1396,10 +1396,10 @@ class MultiAce:
         return self.send_gcode(path, name, endpoint="moonraker")
 
     def send_gcode(self, path, name, endpoint="/preflight/inbox", folder=None, start=False, progress=None,
-                   cancel=None):
+                   cancel=None, allow_zip=True):
         """0.70.2 : vers Moonraker, un gros G-code part compressé (.ufp, dézippé par la U1), sinon comme avant."""
         size = os.path.getsize(path)
-        if endpoint != "moonraker" or not zip_wanted(self.host, size):
+        if endpoint != "moonraker" or not allow_zip or not zip_wanted(self.host, size):
             return self._send_plain(path, name, endpoint, folder, start, progress, cancel)
         name = os.path.basename(name or path)
         if not re.search(r"\.(gcode|gco|g)$", name, re.IGNORECASE):
@@ -4713,6 +4713,61 @@ def placement_todo(report, plan_name, used=None):
     return todo
 
 
+_THUMB_BLOCK_RE = re.compile(
+    rb"; THUMBNAIL_BLOCK_START\n;\n; thumbnail begin (\d+)x(\d+) (\d+)\n"
+    rb"((?:; [A-Za-z0-9+/=]+\n)+); thumbnail end\n; THUMBNAIL_BLOCK_END\n\n?")
+
+
+def _valid_thumb_blocks(head):
+    """Blocs miniature Orca valides dans un en-tete : taille declaree = longueur
+    du texte base64 (sinon Moonraker rejette le bloc), fin avant 512 Ko."""
+    out = []
+    for m in _THUMB_BLOCK_RE.finditer(head):
+        payload = b"".join(line[2:] for line in m.group(4).splitlines())
+        if int(m.group(3)) == len(payload) and m.end() < 512 * 1024:
+            out.append(m.group(0))
+    return out
+
+
+def ensure_thumbnails(original, final, out):
+    """2.0.34 (retour Fabrice : pas de miniature sur l'ecran) : le fichier
+    prepare doit garder les miniatures 48/300 de l'export d'origine, dans
+    les 512 Ko lus par Moonraker. Si la preparation les a retirees,
+    deplacees trop loin ou abimees, on les reinsere juste apres
+    HEADER_BLOCK_END en retirant les anciens blocs. Rend le chemin a
+    envoyer (final inchange si tout va bien, sinon out reecrit)."""
+    try:
+        with open(final, "rb") as f:
+            head = f.read(600 * 1024)
+        if _valid_thumb_blocks(head):
+            return final
+        with open(original, "rb") as f:
+            ohead = f.read(4 << 20)
+        blocks = _valid_thumb_blocks(ohead)
+        if not blocks:
+            return final
+        with open(final, "rb") as f, open(out, "wb") as g:
+            first = f.read(4 << 20)
+            first = _THUMB_BLOCK_RE.sub(b"", first)
+            marker = b"; HEADER_BLOCK_END\n"
+            pos = first.find(marker)
+            insert_at = pos + len(marker) if pos >= 0 else 0
+            g.write(first[:insert_at])
+            if insert_at and not first[:insert_at].endswith(b"\n\n"):
+                g.write(b"\n")
+            for block in blocks:
+                g.write(block)
+            g.write(first[insert_at:])
+            while True:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    break
+                g.write(chunk)
+        return out
+    except Exception:
+        return final
+
+
 def u1_prepare(client, path, name, plan_name, prefs, expected, report=None, forced=None, head=None):
     """Recalcule avec le chargement du moment, ecrit le G-code pret a imprimer, le verifie.
     forced : bobines imposees par l'utilisateur ({t: ace*4+slot}, plan « Comme tranché » seulement),
@@ -4796,6 +4851,7 @@ def u1_prepare(client, path, name, plan_name, prefs, expected, report=None, forc
         done = core.finish_restore(journal, path, final, nxt(final))
         _RESTORE.update(ok=done != final, why=None if done != final else getattr(journal, "failed", None))
         final = done
+    final = ensure_thumbnails(path, final, nxt(final))  # 2.0.34 : miniature ecran
     # Verifications du fichier produit avant tout envoi.
     if not os.path.exists(final) or os.path.getsize(final) < 1024:
         raise MultiAceError("fichier préparé vide")
@@ -9525,7 +9581,7 @@ class U1PreflightWindow:
         POST /api/queue avec les slots qu'il utilise. Au lancement depuis multiACE, la U1 reverifie que
         ce sont toujours les memes bobines."""
         upname = uuid.uuid4().hex[:12] + "_" + target
-        res = client.send_gcode(final, upname, endpoint="moonraker", folder=QUEUE_DIR, progress=self._up, cancel=self._cancel)
+        res = client.send_gcode(final, upname, endpoint="moonraker", folder=QUEUE_DIR, progress=self._up, cancel=self._cancel, allow_zip=False)  # 2.0.34 : envoi clair en file, miniature/metadonnees Moonraker
         item = ((res or {}).get("result") or {}).get("item") or {}
         rel = str(item.get("path") or "")
         if not rel.startswith(QUEUE_DIR + "/"):
@@ -10584,7 +10640,7 @@ button:disabled{opacity:.85!important}
 </style><script>(function(){var busy=false;function f(){if(busy)return;busy=true;try{var e=document.getElementById("orca-plugin-defaults");if(e)e.remove();var h=document.documentElement;h.setAttribute("data-orca-theme","dark");h.style.setProperty("background","#0F2019","important");h.style.setProperty("color-scheme","dark","important");if(document.body){document.body.style.setProperty("background","#0F2019","important");document.body.style.setProperty("color","#ffffff","important");}}finally{busy=false}}f();document.addEventListener("DOMContentLoaded",f);var n=0,tm=setInterval(function(){f();if(++n>40)clearInterval(tm)},250);try{new MutationObserver(function(){f()}).observe(document.documentElement,{childList:true,subtree:true})}catch(e){}})();</script></head><body style="background:#0F2019!important;color:#ffffff!important">
 <div class="hdr">
   <b id="pname" title="Nom de la U1">U1</b>
-  <span title="Version du plugin" style="font-size:11px;color:#8ff0c8;background:#10251c;border:1px solid #2E4A3C;border-radius:999px;padding:2px 7px;white-space:nowrap">Pro 2.0.31</span>
+  <span title="Version du plugin" style="font-size:11px;color:#8ff0c8;background:#10251c;border:1px solid #2E4A3C;border-radius:999px;padding:2px 7px;white-space:nowrap">Pro 2.0.34</span>
   <span class="state"><i id="led" class="led"></i><span id="st">…</span></span>
   <span class="tools">
     <span id="ltg" class="ltg" role="group" aria-label="Mode d’affichage du panneau"><button type="button" data-lt="1" title="Mode simple : panneau allégé, tout regroupé">Simple</button><button type="button" data-lt="0" title="Mode complet : toutes les icônes et tous les détails">Complet</button></span>

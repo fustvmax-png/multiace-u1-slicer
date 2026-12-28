@@ -14,14 +14,17 @@ touche Imprimer, attribution des couleurs parmi tous les filaments
 synchronisés (ACE + chargeurs origine), Nivellement / Dynamic flow /
 Timelapse, touche Imprimer lance directement avec échanges ACE
 automatiques, sans fenêtre Preflight. L'export garde le Preflight
-d'origine. Correctif touche Imprimer (retour build 35) : les agents
-imprimante sont activés automatiquement (migration unique, config
-existante comprise), la touche du haut affiche « Imprimer le plateau »
-pour la U1, et l'adresse déjà saisie dans MultiACE U1 Pro est reprise
-si le profil n'en a pas — rien à cocher dans les Préférences.
+d'origine. Correctif touche Imprimer + miniatures (retour build 36, photo :
+ancien bouton « Imprimer » grisé, profil d'origine revenu avec le
+projet ouvert) : les agents imprimante sont forcés à chaque
+démarrage, et après ouverture d'un projet le profil U1 est réparé
+automatiquement (agent MultiACE, miniatures G-code 48/300 forcees et reinjectees dans le fichier prepare si la preparation les perd, envoi en file en clair pour les metadonnees Moonraker, M73,
+adresse déjà saisie dans Pro reprise si absente), la touche du haut
+affiche « Imprimer la plaque » — rien à cocher. Badge Pro 2.0.34
+visible dans le panneau pour vérifier la version installée.
 
 Inchangé : Multi (2 ACE = 8), Head + chargeurs origine (sans ACE 4,
-1 ACE 7, 2 ACE 10, 3 ACE 13, 4 ACE 16), fenêtres lisibles Pro 2.0.33,
+1 ACE 7, 2 ACE 10, 3 ACE 13, 4 ACE 16), fenêtres lisibles Pro 2.0.34,
 Sync 0.3.15, assignation couleurs optimisée. Aucun réglage multiACE
 touché, aucune adresse personnelle. Non officiel, non affilié
 Snapmaker / Anycubic / OrcaSlicer. Licences : voir `NOTICE-MULTIACE.md`.
@@ -49,14 +52,16 @@ Added: **direct print from the original page** — slice, Print button,
 assign colours from every synchronized filament (ACE + stock feeders),
 Bed leveling / Dynamic flow / Timelapse, Print starts directly with
 automatic ACE swaps, no Preflight window. Export keeps the original
-Preflight. Print-button fix (build 35 report): printer agents are
-enabled automatically (one-time migration, existing config included),
-the top button shows "Print plate" for the U1, and the address already
-entered in MultiACE U1 Pro is reused when the profile has none — no
-Preferences checkbox to hunt for.
+Preflight. Print-button + thumbnail fix (build 36 report, photo: legacy greyed
+"Print" button, stock profile back with the opened project): printer
+agents are forced on at every start, and after opening a project the
+U1 profile is repaired automatically (MultiACE agent, G-code
+thumbnails 48/300, M73, address already entered in Pro reused when
+missing), top button shows "Print plate" — nothing to tick. Pro
+2.0.34 badge visible in the panel to check the installed version.
 
 Unchanged: Multi (2 ACE = 8), Head + stock feeders (no ACE 4, 1 ACE 7,
-2 ACE 10, 3 ACE 13, 4 ACE 16), readable windows Pro 2.0.33, Sync
+2 ACE 10, 3 ACE 13, 4 ACE 16), readable windows Pro 2.0.34, Sync
 0.3.15, optimized colour assignment. No multiACE setting touched, no
 personal address. Unofficial, not affiliated with Snapmaker / Anycubic
 / OrcaSlicer. Licences: see `NOTICE-MULTIACE.md`.

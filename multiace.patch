@@ -2063,7 +2063,7 @@ index 592192a1..14c8d18e 100644
  static const std::string PROFILE_UPDATE_URL = "https://check-version.orcaslicer.com/profile";
  
  constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
-@@ -721,10 +721,18 @@ void AppConfig::set_defaults()
+@@ -721,10 +721,17 @@ void AppConfig::set_defaults()
  #endif
  
 -    if (get("use_printer_agents").empty())
@@ -2076,14 +2076,13 @@ index 592192a1..14c8d18e 100644
 +    // the direct-print page). Stock Orca defaults this off, and with it
 +    // off MainFrame only offers the legacy send/export actions: no
 +    // "Print plate" button and no colour-assignment window at all
-+    // (build 35 report). Default it on, and migrate existing configs
-+    // once -- a config created by an earlier test build already holds
-+    // "false", so changing the default alone would not fix it. After
-+    // the migration the Preferences checkbox is respected again.
-+    if (get("multiace_printer_agents_v1").empty()) {
-+        set_bool("use_printer_agents", true);
-+        set("multiace_printer_agents_v1", "1");
-+    }
++    // (build 35 report). Force it on at every start: build 36 photo
++    // showed the legacy greyed "Imprimer" (eSendGcode) again, i.e. the
++    // one-time migration had already run and the value was back to
++    // false. In this fork the agents ARE the printer path, so a silent
++    // false must never win over the direct-print window.
++    set_bool("use_printer_agents", true);
++    set("multiace_printer_agents_v1", "1");
  
      // Remove legacy window positions/sizes
      erase("app", "main_frame_maximized");
@@ -2868,29 +2867,100 @@ index 7eb28cda..b46ad81b 100644
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
      if (!obj)
-@@ -3849,7 +3849,22 @@ void Sidebar::update_all_preset_comboboxes()
+@@ -3849,7 +3849,77 @@ void Sidebar::update_all_preset_comboboxes()
                                   : MainFrame::PrintSelectType::eSendGcode;
          }
  
-+        // MultiACE U1 Slicer fork: with printer agents on, a Snapmaker U1
-+        // gets "Print plate" as the top button even before any print_host
-+        // URL exists. Stock logic only promotes it inside the else branch
-+        // above (non-empty web UI URL), so a fresh config showed
-+        // "Export G-code file" and the direct-print window was never
-+        // reachable from the button the user was told to tap. Export
-+        // stays in the dropdown, unchanged (Preflight route kept).
-+        if (use_printer_agents) {
++        // MultiACE U1 Slicer fork, build 36 report: the photo showed the
++        // legacy greyed "Imprimer" (eSendGcode) and the stock profile,
++        // because opening a project reloads its printer preset (stock
++        // Snapmaker U1, no print_host, project thumbnails) over the
++        // launch-time MultiACE selection, and agents were off again.
++        // Whenever the current printer is a Snapmaker U1, re-apply the
++        // fork printer path here (this runs after project load too):
++        // agents on, native MultiACE agent, G-code thumbnails 48/300
++        // and M73 forced on edited preset AND project config, address
++        // already entered in Pro reused when print_host is empty, and
++        // the top button is "Print plate" (colour-assignment window).
++        // Export stays in the dropdown (Preflight route kept).
++        {
 +            const auto *model_opt = cfg.option<ConfigOptionString>("printer_model");
-+            if ((model_opt && model_opt->value == "Snapmaker U1") ||
++            const bool is_u1 = (model_opt && model_opt->value == "Snapmaker U1") ||
 +                preset_bundle.printers.get_edited_preset().name.find("Snapmaker U1") !=
-+                    std::string::npos)
++                    std::string::npos;
++            if (is_u1) {
++                wxGetApp().app_config->set_bool("use_printer_agents", true);
++                Preset &edited = preset_bundle.printers.get_edited_preset();
++                auto force_string = [](DynamicConfig &config, const char *key,
++                                       const char *value) {
++                    const auto *opt = config.opt<ConfigOptionString>(key);
++                    if (!opt || opt->value != value)
++                        config.set_key_value(key, new ConfigOptionString(value));
++                };
++                force_string(edited.config, "printer_agent", "multiace_u1");
++                force_string(edited.config, "thumbnails", "48x48/PNG, 300x300/PNG");
++                force_string(preset_bundle.project_config, "thumbnails",
++                             "48x48/PNG, 300x300/PNG");
++                const auto *m73_opt = edited.config.opt<ConfigOptionBool>("disable_m73");
++                if (!m73_opt || m73_opt->value)
++                    edited.config.set_key_value("disable_m73", new ConfigOptionBool(false));
++                const auto *host_opt = edited.config.opt<ConfigOptionString>("print_host");
++                if (!host_opt || host_opt->value.empty()) {
++                    try {
++                        const boost::filesystem::path settings =
++                            boost::filesystem::path(data_dir()) / "multiace_u1_orca" / "settings.json";
++                        boost::filesystem::ifstream in(settings);
++                        if (in) {
++                            const nlohmann::json data = nlohmann::json::parse(in, nullptr, false);
++                            std::string host;
++                            if (data.is_object()) {
++                                if (data.contains("host") && data["host"].is_string())
++                                    host = data["host"].get<std::string>();
++                                if (host.empty() && data.contains("printers") &&
++                                    data["printers"].is_array()) {
++                                    for (const auto &printer : data["printers"]) {
++                                        if (printer.is_object() && printer.contains("host") &&
++                                            printer["host"].is_string()) {
++                                            host = printer["host"].get<std::string>();
++                                            if (!host.empty())
++                                                break;
++                                        }
++                                    }
++                                }
++                            }
++                            if (!host.empty() &&
++                                host.find_first_of(" \t\r\n\"'") == std::string::npos)
++                                edited.config.set_key_value("print_host",
++                                                            new ConfigOptionString(host));
++                        }
++                    } catch (...) {
++                        // A broken plugin settings file must never block the UI.
++                    }
++                }
 +                print_btn_type = MainFrame::PrintSelectType::ePrintPlate;
++            }
 +        }
 +
          if (use_printer_agents)
              p_mainframe->load_printer_url();
          else if (!use_native_device_tab)
              p_mainframe->load_printer_url(url, apikey);
+@@ -9770,8 +9846,15 @@
+                             // Update filament combobox after loading config
+                             if (published_config.published) {
+                                 q->update_filament_colors_in_full_config();
+                                 wxGetApp().plater()->sidebar().update_all_preset_comboboxes();
+                                 wxGetApp().plater()->sidebar().update_dynamic_filament_list();
+                             } else {
+                                 wxGetApp().plater()->sidebar().update_presets(Preset::TYPE_FILAMENT);
++                                // MultiACE fork: an opened project reloads its
++                                // printer preset (stock U1) over the launch
++                                // selection; recompute the print button and
++                                // re-apply the U1 printer path (agents,
++                                // thumbnails, address) for it too, not only
++                                // for published projects (build 36 report).
++                                wxGetApp().plater()->sidebar().update_all_preset_comboboxes();
+                             }
 diff --git a/src/slic3r/GUI/Preferences.cpp b/src/slic3r/GUI/Preferences.cpp
 index ff52c99d..c605c454 100644
 --- a/src/slic3r/GUI/Preferences.cpp
@@ -4202,3 +4272,19 @@ index a8d47337..cea85fe6 100644
  
  if (NOT DEFINED ORCA_UPDATER_SIG_KEY)
      set(ORCA_UPDATER_SIG_KEY "" CACHE STRING "Base64url encoded updater signature key")
+
+diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
+--- a/src/slic3r/GUI/MainFrame.cpp
++++ b/src/slic3r/GUI/MainFrame.cpp
+@@ -4476,8 +4476,9 @@ void MainFrame::set_print_button_to_default(PrintSelectType select_type)
+     m_print_btn->SetLabel(print_select_type_label(select_type));
+     m_print_select = select_type;
+     // get_enable_print_status() already applies can_send_gcode() to the actions that need it
+-    if (m_print_enable)
+-        m_print_enable = get_enable_print_status();
++    // MultiACE fork: always re-evaluate; a greyed legacy button must not
++    // stay greyed after the action type changes to Print plate.
++    m_print_enable = get_enable_print_status();
+     m_print_btn->Enable(m_print_enable);
+     this->Layout();
+ }
