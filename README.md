@@ -15,7 +15,7 @@ Le slicer de ta **Snapmaker U1** avec **toutes tes bobines ACE + les chargeurs d
 
 > 🧪 **État des tests, en toute honnêteté**
 > - ✅ **Mode Multi testé en vrai** : 2 ACE = **8 couleurs** synchronisées dans Préparer, fenêtres lisibles (plugin Pro 2.0.31).
-> - ⚠️ **Mode Head pas encore testé en vrai** : les chargeurs d'origine + ACE sont prévus (voir comptes ci-dessous), mais aucun retour réel confirmé pour l'instant. Si tu es en Head, teste sur une petite pièce surveillée et dis-nous le résultat.
+> - ✅ **Mode Head testé en vrai et fonctionnel** : les chargeurs d'origine + ACE fonctionnent (voir comptes ci-dessous).
 
 ### ✨ Fonctions
 
@@ -75,7 +75,7 @@ The slicer for your **Snapmaker U1** with **all your ACE spools + the original f
 
 > 🧪 **Test status, honestly**
 > - ✅ **Multi mode tested for real**: 2 ACE = **8 colours** synced in Prepare, readable windows (Pro plugin 2.0.31).
-> - ⚠️ **Head mode not yet tested for real**: original feeders + ACE are included (counts below), but no confirmed real-world result yet. If you use Head mode, test on a small supervised print and tell us how it goes.
+> - ✅ **Head mode tested for real and working**: original feeders + ACE work (counts below).
 
 ### ✨ Features
 
