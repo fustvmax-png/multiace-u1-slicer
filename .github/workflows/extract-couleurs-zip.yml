@@ -1,0 +1,31 @@
+name: Extract couleurs zip
+
+on:
+  push:
+    branches:
+      - test-parallele-20261227
+    paths:
+      - '.github/workflows/extract-couleurs-zip.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-parallele-20261227
+          fetch-depth: 0
+      - name: Extract zip over the repository
+        run: |
+          set -e
+          unzip -o parallel-build-repo.zip
+          rm -f parallel-build-repo.zip .github/workflows/extract-couleurs-zip.yml
+          rm -rf .github/workflows/extract-parallel-build.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Apply couleurs parallel-build zip" || echo "No changes to commit"
+          git push
