@@ -1,0 +1,54 @@
+name: Extract first259 slicer zip
+
+on:
+  push:
+    branches:
+      - test-parallele-20261227
+    paths:
+      - "parallel-first259-direct-build-repo.zip"
+      - ".github/workflows/extract-first259-zip.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-parallele-20261227
+          fetch-depth: 0
+      - name: Extract uploaded slicer zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f parallel-first259-direct-build-repo.zip
+          rm -rf /tmp/extracted-first259
+          mkdir -p /tmp/extracted-first259
+          unzip -q parallel-first259-direct-build-repo.zip -d /tmp/extracted-first259
+          root="/tmp/extracted-first259"
+          if [ ! -f "$root/overlay/version.txt" ]; then
+            candidate=$(find "$root" -maxdepth 3 -type f -path '*/overlay/version.txt' -print -quit)
+            test -n "$candidate"
+            root=$(dirname "$(dirname "$candidate")")
+          fi
+          echo "Extract root: $root"
+          cp .github/workflows/build-windows.yml /tmp/build-windows.yml
+          cp -a "$root"/. .
+          mkdir -p .github/workflows
+          cp /tmp/build-windows.yml .github/workflows/build-windows.yml
+          rm -f parallel-first259-direct-build-repo.zip
+          rm -f .github/workflows/extract-first259-zip.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --stat
+          if git diff --cached --quiet; then
+            echo "Nothing to commit"
+            exit 0
+          fi
+          git commit -m "Extraire le slicer nom corrigé"
+          git push origin HEAD:test-parallele-20261227
