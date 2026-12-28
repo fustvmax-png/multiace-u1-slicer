@@ -2582,6 +2582,8 @@ index 0ae16325..f8b77e0f 100644
 -    maybe_attach_updater_signature(http, query_string, version_check_url);
 -
 -    http.header("accept", "application/vnd.github.v3+json")
++    // MultiACE U1 Slicer: official build, automatic update check.
++    // official build: update check enabled
 +    // replace this fork and its MultiACE integration), never touch any
 +    // multiACE setting, and stay silent on any network failure.
 +    // Called at startup (by_user == 0) and from Help > Check for Updates.
