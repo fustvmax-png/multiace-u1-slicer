@@ -2063,34 +2063,11 @@ index 592192a1..14c8d18e 100644
  static const std::string PROFILE_UPDATE_URL = "https://check-version.orcaslicer.com/profile";
  
  constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
-@@ -721,10 +721,17 @@ void AppConfig::set_defaults()
- #endif
- 
--    if (get("use_printer_agents").empty())
--    {
--        // false = legacy behavior using print hosts
--        set_bool("use_printer_agents", false);
--    }
-+    // MultiACE U1 Slicer fork: printer agents are not experimental here,
-+    // they ARE the printer path (native MultiACE agent, colour sync and
-+    // the direct-print page). Stock Orca defaults this off, and with it
-+    // off MainFrame only offers the legacy send/export actions: no
-+    // "Print plate" button and no colour-assignment window at all
-+    // (build 35 report). Force it on at every start: build 36 photo
-+    // showed the legacy greyed "Imprimer" (eSendGcode) again, i.e. the
-+    // one-time migration had already run and the value was back to
-+    // false. In this fork the agents ARE the printer path, so a silent
-+    // false must never win over the direct-print window.
-+    set_bool("use_printer_agents", true);
-+    set("multiace_printer_agents_v1", "1");
- 
-     // Remove legacy window positions/sizes
-     erase("app", "main_frame_maximized");
 diff --git a/src/libslic3r/PresetBundle.cpp b/src/libslic3r/PresetBundle.cpp
 index 792b099f..d739f569 100644
 --- a/src/libslic3r/PresetBundle.cpp
 +++ b/src/libslic3r/PresetBundle.cpp
-@@ -4275,7 +4275,119 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
+@@ -4275,7 +4275,70 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
      const Preset *initial_printer = printers.find_preset(initial_printer_profile_name);
      // If executed due to a Config Wizard update, preferred_printer contains the first newly installed printer, otherwise nullptr.
      const Preset *preferred_printer = printers.find_system_preset_by_model_and_variant(preferred_selection.printer_model_id, preferred_selection.printer_variant);
@@ -2158,55 +2135,6 @@ index 792b099f..d739f569 100644
 +        // The fork talks to the printer through the native MultiACE agent.
 +        if (selected_printer_name.find("MultiACE") != std::string::npos)
 +            edited.config.set_key_value("printer_agent", new ConfigOptionString("multiace_u1"));
-+    }
-+    // Direct print needs a machine object, and a machine is only created
-+    // from the preset's print_host (GUI_App::select_machine). A fresh
-+    // separate test config has none, even when the user already typed
-+    // the U1 address into MultiACE U1 Pro, so the print window said
-+    // "No available printers". Reuse that already-entered address
-+    // (multiace_u1_orca/settings.json: host, else first printers[].host)
-+    // when print_host is empty. A configured print_host is never
-+    // overwritten, and no address is ever shipped with the build.
-+    if (selected_printer_name.find("Snapmaker U1") != std::string::npos) {
-+        Preset &edited = printers.get_edited_preset();
-+        if (safe_opt_string(edited.config, "print_host").empty()) {
-+            try {
-+                const boost::filesystem::path settings =
-+                    boost::filesystem::path(data_dir()) / "multiace_u1_orca" / "settings.json";
-+                boost::nowide::ifstream in(settings.string());
-+                if (in) {
-+                    const json data = json::parse(in, nullptr, false);
-+                    std::string host;
-+                    if (data.is_object()) {
-+                        if (data.contains("host") && data["host"].is_string())
-+                            host = data["host"].get<std::string>();
-+                        if (host.empty() && data.contains("printers") && data["printers"].is_array()) {
-+                            for (const auto &printer : data["printers"]) {
-+                                if (printer.is_object() && printer.contains("host") &&
-+                                    printer["host"].is_string()) {
-+                                    host = printer["host"].get<std::string>();
-+                                    if (!host.empty())
-+                                        break;
-+                                }
-+                            }
-+                        }
-+                    }
-+                    // Pro stores a normalized host[:port]; reject anything
-+                    // with whitespace or quotes rather than guessing.
-+                    if (!host.empty() &&
-+                        host.find_first_of(" \t\r\n\"'") == std::string::npos) {
-+                        edited.config.set_key_value("print_host",
-+                                                    new ConfigOptionString(host));
-+                        edited.config.set_key_value("printer_agent",
-+                                                    new ConfigOptionString("multiace_u1"));
-+                        BOOST_LOG_TRIVIAL(info)
-+                            << "MultiACE: print_host reused from MultiACE U1 Pro settings";
-+                    }
-+                }
-+            } catch (...) {
-+                // A broken plugin settings file must never block startup.
-+            }
-+        }
 +    }
      Preset &selected_printer = printers.get_edited_preset();
      if (selected_printer.printer_technology() == ptFFF) {
@@ -2867,100 +2795,6 @@ index 7eb28cda..b46ad81b 100644
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
      if (!obj)
-@@ -3849,7 +3849,77 @@ void Sidebar::update_all_preset_comboboxes()
-                                  : MainFrame::PrintSelectType::eSendGcode;
-         }
- 
-+        // MultiACE U1 Slicer fork, build 36 report: the photo showed the
-+        // legacy greyed "Imprimer" (eSendGcode) and the stock profile,
-+        // because opening a project reloads its printer preset (stock
-+        // Snapmaker U1, no print_host, project thumbnails) over the
-+        // launch-time MultiACE selection, and agents were off again.
-+        // Whenever the current printer is a Snapmaker U1, re-apply the
-+        // fork printer path here (this runs after project load too):
-+        // agents on, native MultiACE agent, G-code thumbnails 48/300
-+        // and M73 forced on edited preset AND project config, address
-+        // already entered in Pro reused when print_host is empty, and
-+        // the top button is "Print plate" (colour-assignment window).
-+        // Export stays in the dropdown (Preflight route kept).
-+        {
-+            const auto *model_opt = cfg.option<ConfigOptionString>("printer_model");
-+            const bool is_u1 = (model_opt && model_opt->value == "Snapmaker U1") ||
-+                preset_bundle.printers.get_edited_preset().name.find("Snapmaker U1") !=
-+                    std::string::npos;
-+            if (is_u1) {
-+                wxGetApp().app_config->set_bool("use_printer_agents", true);
-+                Preset &edited = preset_bundle.printers.get_edited_preset();
-+                auto force_string = [](DynamicConfig &config, const char *key,
-+                                       const char *value) {
-+                    const auto *opt = config.opt<ConfigOptionString>(key);
-+                    if (!opt || opt->value != value)
-+                        config.set_key_value(key, new ConfigOptionString(value));
-+                };
-+                force_string(edited.config, "printer_agent", "multiace_u1");
-+                force_string(edited.config, "thumbnails", "48x48/PNG, 300x300/PNG");
-+                force_string(preset_bundle.project_config, "thumbnails",
-+                             "48x48/PNG, 300x300/PNG");
-+                const auto *m73_opt = edited.config.opt<ConfigOptionBool>("disable_m73");
-+                if (!m73_opt || m73_opt->value)
-+                    edited.config.set_key_value("disable_m73", new ConfigOptionBool(false));
-+                const auto *host_opt = edited.config.opt<ConfigOptionString>("print_host");
-+                if (!host_opt || host_opt->value.empty()) {
-+                    try {
-+                        const boost::filesystem::path settings =
-+                            boost::filesystem::path(data_dir()) / "multiace_u1_orca" / "settings.json";
-+                        boost::filesystem::ifstream in(settings);
-+                        if (in) {
-+                            const nlohmann::json data = nlohmann::json::parse(in, nullptr, false);
-+                            std::string host;
-+                            if (data.is_object()) {
-+                                if (data.contains("host") && data["host"].is_string())
-+                                    host = data["host"].get<std::string>();
-+                                if (host.empty() && data.contains("printers") &&
-+                                    data["printers"].is_array()) {
-+                                    for (const auto &printer : data["printers"]) {
-+                                        if (printer.is_object() && printer.contains("host") &&
-+                                            printer["host"].is_string()) {
-+                                            host = printer["host"].get<std::string>();
-+                                            if (!host.empty())
-+                                                break;
-+                                        }
-+                                    }
-+                                }
-+                            }
-+                            if (!host.empty() &&
-+                                host.find_first_of(" \t\r\n\"'") == std::string::npos)
-+                                edited.config.set_key_value("print_host",
-+                                                            new ConfigOptionString(host));
-+                        }
-+                    } catch (...) {
-+                        // A broken plugin settings file must never block the UI.
-+                    }
-+                }
-+                print_btn_type = MainFrame::PrintSelectType::ePrintPlate;
-+            }
-+        }
-+
-         if (use_printer_agents)
-             p_mainframe->load_printer_url();
-         else if (!use_native_device_tab)
-             p_mainframe->load_printer_url(url, apikey);
-@@ -9770,8 +9846,15 @@
-                             // Update filament combobox after loading config
-                             if (published_config.published) {
-                                 q->update_filament_colors_in_full_config();
-                                 wxGetApp().plater()->sidebar().update_all_preset_comboboxes();
-                                 wxGetApp().plater()->sidebar().update_dynamic_filament_list();
-                             } else {
-                                 wxGetApp().plater()->sidebar().update_presets(Preset::TYPE_FILAMENT);
-+                                // MultiACE fork: an opened project reloads its
-+                                // printer preset (stock U1) over the launch
-+                                // selection; recompute the print button and
-+                                // re-apply the U1 printer path (agents,
-+                                // thumbnails, address) for it too, not only
-+                                // for published projects (build 36 report).
-+                                wxGetApp().plater()->sidebar().update_all_preset_comboboxes();
-                             }
 diff --git a/src/slic3r/GUI/Preferences.cpp b/src/slic3r/GUI/Preferences.cpp
 index ff52c99d..c605c454 100644
 --- a/src/slic3r/GUI/Preferences.cpp
@@ -3032,23 +2866,7 @@ index ce100a22..5b2c66d7 100644
  #include <set>
  #include "slic3r/GUI/DeviceManager.hpp"
  #include <optional>
-@@ -187,7 +188,14 @@
- // Printer agents name a printer after its model, so two printers of one model are told apart by their address.
- wxString get_shown_printer_name(const MachineObject* obj)
- {
--    const wxString name = wxString::FromUTF8(obj->get_dev_name());
-+    // MultiACE fork: a U1 saved under the stock "Snapmaker Artisan"
-+    // name (connection created before the U1 profile was selected)
-+    // must show as the U1 it is, like the type line below it.
-+    const bool is_u1 = obj->printer_type.find("Snapmaker U1") != std::string::npos ||
-+                       obj->get_show_printer_type().find("Snapmaker U1") != std::string::npos;
-+    const wxString name = (is_u1 && obj->get_dev_name().find("Artisan") != std::string::npos)
-+                              ? wxString("Snapmaker U1")
-+                              : wxString::FromUTF8(obj->get_dev_name());
-     if (!obj->printer_agent_id.empty() && obj->printer_agent_id != BBL_PRINTER_AGENT_ID && !obj->get_dev_ip().empty() &&
-         obj->get_dev_ip() != obj->get_dev_name())
-         return name + " (" + wxString::FromUTF8(obj->get_dev_ip()) + ")";
-@@ -699,7 +707,7 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
+@@ -699,7 +700,7 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
          ops_auto, "bed_leveling");
  
      auto option_flow_dynamics_cali =
@@ -3057,7 +2875,7 @@ index ce100a22..5b2c66d7 100644
                          _L("This process determines the dynamic flow values to improve overall print quality.\n*Automatic mode: Skip if the filament was calibrated recently."),
                          ops_auto, "flow_cali");
  
-@@ -3609,6 +3617,40 @@ void SelectMachineDialog::on_send_print()
+@@ -3609,6 +3610,40 @@ void SelectMachineDialog::on_send_print()
      assert(obj_->get_dev_id() == m_printer_last_select);
      if (obj_ == nullptr) { return; }
  
@@ -3187,7 +3005,7 @@ index ba0043ab..a319e322 100644
  #include <cstddef>
  #include <utility>
  
-@@ -71,8 +79,1033 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
+@@ -71,8 +79,1019 @@ std::string find_closest_color_preset_by_vendor_and_type(const PresetCollection&
      return best_match_id;
  }
  
@@ -4205,23 +4023,9 @@ index ba0043ab..a319e322 100644
 +}
 +
  SnapmakerPrinterAgent::SnapmakerPrinterAgent(std::string log_dir) : MoonrakerPrinterAgent(std::move(log_dir)) {}
-+
-+bool SnapmakerPrinterAgent::fetch_device_info(const std::string& base_url, const std::string& api_key,
-+                                              MoonrakerDeviceInfo& info, std::string& error,
-+                                              const std::function<bool()>& cancelled) const
-+{
-+    if (!MoonrakerPrinterAgent::fetch_device_info(base_url, api_key, info, error, cancelled))
-+        return false;
-+    // A U1 must not keep the stock "Snapmaker Artisan" device name.
-+    const bool is_u1 = device_info.model_id.find("Snapmaker U1") != std::string::npos ||
-+                       device_info.model_name.find("Snapmaker U1") != std::string::npos;
-+    if (is_u1 && info.dev_name.find("Artisan") != std::string::npos)
-+        info.dev_name = "Snapmaker U1";
-+    return true;
-+}
  
  AgentInfo SnapmakerPrinterAgent::get_agent_info_static()
-@@ -112,6 +1145,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
+@@ -112,6 +1131,14 @@ std::string SnapmakerPrinterAgent::combine_filament_type(const std::string& type
  
  bool SnapmakerPrinterAgent::fetch_filament_info(std::string dev_id, FilamentSyncMode /*sync_mode*/)
  {
@@ -4240,16 +4044,11 @@ diff --git a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp b/src/slic3r/Utils/Snapm
 index 39b64208..6d2ca0c4 100644
 --- a/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
 +++ b/src/slic3r/Utils/SnapmakerPrinterAgent.hpp
-@@ -18,9 +18,31 @@ public:
+@@ -18,9 +18,26 @@ public:
  
      bool fetch_filament_info(std::string dev_id, FilamentSyncMode sync_mode = FilamentSyncMode::pull) override;
  
 +protected:
-+    // A U1 must not keep the stock "Snapmaker Artisan" device name.
-+    bool fetch_device_info(const std::string& base_url, const std::string& api_key,
-+                           MoonrakerDeviceInfo& info, std::string& error,
-+                           const std::function<bool()>& cancelled) const override;
-+
 +    // "ACE 1", "ACE 2", ... while a multiACE payload is being built; empty
 +    // (stock AMS Lite naming) for the print_task_config fallback.
 +    std::string ams_unit_name(int ams_id) const override
@@ -4307,19 +4106,22 @@ index a8d47337..cea85fe6 100644
  
  if (NOT DEFINED ORCA_UPDATER_SIG_KEY)
      set(ORCA_UPDATER_SIG_KEY "" CACHE STRING "Base64url encoded updater signature key")
-
-diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
---- a/src/slic3r/GUI/MainFrame.cpp
-+++ b/src/slic3r/GUI/MainFrame.cpp
-@@ -4476,8 +4476,9 @@ void MainFrame::set_print_button_to_default(PrintSelectType select_type)
-     m_print_btn->SetLabel(print_select_type_label(select_type));
-     m_print_select = select_type;
-     // get_enable_print_status() already applies can_send_gcode() to the actions that need it
--    if (m_print_enable)
--        m_print_enable = get_enable_print_status();
-+    // MultiACE fork: always re-evaluate; a greyed legacy button must not
-+    // stay greyed after the action type changes to Print plate.
-+    m_print_enable = get_enable_print_status();
-     m_print_btn->Enable(m_print_enable);
-     this->Layout();
+diff --git a/src/libslic3r/utils.cpp b/src/libslic3r/utils.cpp
+--- a/src/libslic3r/utils.cpp
++++ b/src/libslic3r/utils.cpp
+@@ -1542,7 +1542,14 @@
+ 
+ std::string header_slic3r_generated()
+ {
+-	return std::string(SLIC3R_APP_NAME " " SoftFever_VERSION);
++	// MultiACE U1 Slicer fork: the identity written into files must stay
++	// a slicer type printers recognise. With the fork display name here,
++	// the G-code header said "generated by MultiACE U1 Slicer Test ...",
++	// Moonraker on the U1 classified the file as an unknown slicer and
++	// the stock screen showed no thumbnail even though the thumbnail
++	// blocks were present. The file format really is OrcaSlicer's, so
++	// say so; the application display name is unchanged.
++	return std::string("OrcaSlicer " SoftFever_VERSION);
  }
+ 
+ std::string header_gcodeviewer_generated()
