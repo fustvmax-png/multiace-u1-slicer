@@ -1,0 +1,38 @@
+name: Extract build35 miniature
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test-parallele-20261227
+    paths:
+      - '.github/workflows/extract-build35-miniature3.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-parallele-20261227
+      - name: Extract uploaded build zip
+        run: |
+          set -e
+          rm -rf /tmp/build35-miniature
+          mkdir -p /tmp/build35-miniature
+          unzip -q parallel-build35-miniature-build-repo.zip -d /tmp/build35-miniature
+          find /tmp/build35-miniature -maxdepth 3 -type f | sort | head -100
+          if [ -f /tmp/build35-miniature/README.md ]; then SRC=/tmp/build35-miniature; elif [ "$(find /tmp/build35-miniature -mindepth 1 -maxdepth 1 -type d | wc -l)" = "1" ]; then SRC=$(find /tmp/build35-miniature -mindepth 1 -maxdepth 1 -type d); else echo "Unexpected zip layout"; exit 1; fi
+          echo "Source: $SRC"
+          cp -a "$SRC"/. .
+          rm -rf parallel-build35-miniature-build-repo.zip .github/workflows/extract-build35-miniature.yml .github/workflows/extract-build35-miniature2.yml .github/workflows/extract-build35-miniature3.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Extract parallel build35 miniature test"
+          git push origin HEAD:test-parallele-20261227
