@@ -1,0 +1,30 @@
+name: Inspect v2.5.9 miniature (temporaire)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Inspecter main et branche test
+        shell: bash
+        run: |
+          set -u
+          git fetch origin test-parallele-20261227 main
+          echo "=== MAIN HEAD ==="; git log -1 --oneline origin/main
+          echo "=== TEST HEAD ==="; git log -1 --oneline origin/test-parallele-20261227
+          echo "=== MERGE BASE ==="; git merge-base origin/main origin/test-parallele-20261227
+          echo "=== MAIN commits since base ==="; git log --oneline $(git merge-base origin/main origin/test-parallele-20261227)..origin/main
+          echo "=== FILES main..test (name-status) ==="; git diff --name-status origin/main...origin/test-parallele-20261227
+          mkdir -p /tmp/testtree /tmp/maintree
+          git archive origin/test-parallele-20261227 | tar -x -C /tmp/testtree
+          git archive origin/main | tar -x -C /tmp/maintree
+          echo "=== TEST grep identity ==="
+          grep -RInE "MultiACEU1SlicerTest|MultiACE U1 Slicer Test|Slicer-Test|Slicer Test|2\.5\.9|2\.0\.35|test-parallele|parallel" /tmp/testtree --exclude-dir=.git | head -n 300 || true
+          echo "=== MAIN grep identity ==="
+          grep -RInE "MultiACEU1Slicer|MultiACE U1 Slicer|2\.5\.8|2\.0\.3|releases" /tmp/maintree --exclude-dir=.git | head -n 300 || true
+          echo "=== TEST files ==="; find /tmp/testtree -type f | sed 's#/tmp/testtree/##' | sort
