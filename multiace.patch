@@ -1791,14 +1791,14 @@ index e8894df..2ab9789 100644
 +    const double dip_scale = std::max(FromDIP(100) / 100.0, 0.5);
 +    const int avail_w_dip = int((client_area.width - FromDIP(24)) / dip_scale);
 +    const int avail_h_dip = int((client_area.height - FromDIP(24)) / dip_scale);
-+    const multiace::CompactPlan plan = multiace::sync_compact_plan(
++    const multiace::CompactPlan layout = multiace::sync_compact_plan(
 +        avail_w_dip, avail_h_dip,
 +        int(std::max(project_count, parsed.lanes.size())));
 +    const multiace::SyncWindowFit fit = multiace::sync_window_fit(
 +        client_area.width, client_area.height,
-+        FromDIP(1240), FromDIP(plan.est_height + 10), FromDIP(24),
++        FromDIP(1240), FromDIP(layout.est_height + 10), FromDIP(24),
 +        FromDIP(1080), FromDIP(800));
-+    const int thumb_side = FromDIP(plan.thumb);
++    const int thumb_side = FromDIP(layout.thumb);
 +    const int content_wrap = std::max(fit.width - FromDIP(72), FromDIP(320));
 +    bool plate_has_objects = true;
 +    wxString freshness = wxString::FromUTF8(
@@ -1890,7 +1890,7 @@ index e8894df..2ab9789 100644
 +    // creation), explicit dark-on-white everywhere below.
 +    {
 +        wxFont font = dlg.GetFont();
-+        font.SetPointSize(font.GetPointSize() + plan.font_delta);
++        font.SetPointSize(font.GetPointSize() + layout.font_delta);
 +        dlg.SetFont(font);
 +    }
 +    auto big_font = [](wxWindow* widget, int delta, bool bold) {
@@ -1929,7 +1929,7 @@ index e8894df..2ab9789 100644
 +    auto* sizer = new wxBoxSizer(wxVERTICAL);
 +    // Rev8 single block: cards left, Original/Mapped + plate nav
 +    // right, same row, so nothing hides below a scroll in the
-+    // common case (plan.fits); scroll is only the fallback.
++    // common case (layout.fits); scroll is only the fallback.
 +    auto* main_row = new wxBoxSizer(wxHORIZONTAL);
 +    auto* left_col = new wxBoxSizer(wxVERTICAL);
 +    auto* right_col = new wxBoxSizer(wxVERTICAL);
@@ -1943,9 +1943,9 @@ index e8894df..2ab9789 100644
 +    auto* grid_panel = new wxPanel(scrolled, wxID_ANY);
 +    grid_panel->SetBackgroundColour(wxColour(255, 255, 255));
 +    // Columns follow the fitted window width: no card cut sideways.
-+    auto* grid = new wxFlexGridSizer(0, plan.columns,
-+                                     FromDIP(plan.gap), FromDIP(plan.gap));
-+    for (int c = 0; c < plan.columns; ++c) grid->AddGrowableCol(c, 1);
++    auto* grid = new wxFlexGridSizer(0, layout.columns,
++                                     FromDIP(layout.gap), FromDIP(layout.gap));
++    for (int c = 0; c < layout.columns; ++c) grid->AddGrowableCol(c, 1);
 +    grid_panel->SetSizer(grid);
 +    left_col->Add(grid_panel, 0, wxEXPAND | wxALL, FromDIP(8));
 +
@@ -2027,14 +2027,14 @@ index e8894df..2ab9789 100644
 +    auto* cancel_btn = new wxButton(&dlg, wxID_CANCEL,
 +                                    wxString::FromUTF8("Annuler"));
 +    auto* sync_btn = new wxButton(&dlg, wxID_OK, "Sync Now");
-+    const int side_btn_w = plan.columns == 2 ? FromDIP(128) : FromDIP(160);
++    const int side_btn_w = layout.columns == 2 ? FromDIP(128) : FromDIP(160);
 +    for (wxButton* btn : {refresh_btn, reset_btn, cancel_btn}) {
-+        btn->SetMinSize(wxSize(side_btn_w, FromDIP(plan.button_h)));
++        btn->SetMinSize(wxSize(side_btn_w, FromDIP(layout.button_h)));
 +        big_font(btn, 1, false);
 +    }
-+    sync_btn->SetMinSize(wxSize(plan.columns == 2 ? FromDIP(210)
++    sync_btn->SetMinSize(wxSize(layout.columns == 2 ? FromDIP(210)
 +                                                  : FromDIP(300),
-+                                FromDIP(plan.button_h)));
++                                FromDIP(layout.button_h)));
 +    sync_btn->SetBackgroundColour(wxColour(0, 140, 126));
 +    sync_btn->SetForegroundColour(wxColour(255, 255, 255));
 +    big_font(sync_btn, 3, true);
@@ -2138,7 +2138,7 @@ index e8894df..2ab9789 100644
 +                cell->Add(head, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
 +                auto* choice = new wxBitmapComboBox(
 +                    grid_panel, wxID_ANY, wxEmptyString, wxDefaultPosition,
-+                    wxSize(FromDIP(190), FromDIP(plan.choice_h)), 0, nullptr,
++                    wxSize(FromDIP(190), FromDIP(layout.choice_h)), 0, nullptr,
 +                    wxCB_READONLY);
 +                choice->SetForegroundColour(wxColour(25, 33, 44));
 +                choice->SetBackgroundColour(wxColour(255, 255, 255));
@@ -2621,13 +2621,13 @@ index e8894df..2ab9789 100644
 +    const double dip_scale = std::max(FromDIP(100) / 100.0, 0.5);
 +    const int avail_w_dip = int((client_area.width - FromDIP(24)) / dip_scale);
 +    const int avail_h_dip = int((client_area.height - FromDIP(24)) / dip_scale);
-+    const multiace::CompactPlan plan = multiace::print_compact_plan(
++    const multiace::CompactPlan layout = multiace::print_compact_plan(
 +        avail_w_dip, avail_h_dip, int(used.indices.size()));
 +    const multiace::SyncWindowFit fit = multiace::sync_window_fit(
 +        client_area.width, client_area.height,
-+        FromDIP(980), FromDIP(plan.est_height + 10), FromDIP(24),
++        FromDIP(980), FromDIP(layout.est_height + 10), FromDIP(24),
 +        FromDIP(860), FromDIP(680));
-+    const int thumb_side = FromDIP(plan.thumb);
++    const int thumb_side = FromDIP(layout.thumb);
 +    wxDialog dlg(this, wxID_ANY,
 +                 wxString::FromUTF8("Print Preprocessing — MultiACE"),
 +                 wxDefaultPosition, wxDefaultSize,
@@ -2784,13 +2784,13 @@ index e8894df..2ab9789 100644
 +    // Rev7: grid directly in the card (single outer scroll), columns
 +    // from the fitted width so the last card is never cut right.
 +    wxWindow* spools_scroll = spools_card.second;
-+    const int per_row = plan.columns;
++    const int per_row = layout.columns;
 +    const int choice_width = std::max(
-+        (fit.width - FromDIP(56) - (per_row - 1) * FromDIP(plan.gap)) /
++        (fit.width - FromDIP(56) - (per_row - 1) * FromDIP(layout.gap)) /
 +            per_row,
 +        FromDIP(160));
-+    auto* grid = new wxFlexGridSizer(0, per_row, FromDIP(plan.gap),
-+                                     FromDIP(plan.gap));
++    auto* grid = new wxFlexGridSizer(0, per_row, FromDIP(layout.gap),
++                                     FromDIP(layout.gap));
 +    for (int c = 0; c < per_row; ++c) grid->AddGrowableCol(c, 1);
 +    std::vector<std::pair<size_t, wxBitmapComboBox*>> choices;
 +    for (size_t i : used.indices) {
@@ -2832,7 +2832,7 @@ index e8894df..2ab9789 100644
 +        cell->Add(head_row, 0, wxEXPAND | wxBOTTOM, FromDIP(6));
 +        auto* choice = new wxBitmapComboBox(
 +            spools_scroll, wxID_ANY, wxEmptyString, wxDefaultPosition,
-+            wxSize(choice_width, FromDIP(plan.choice_h)), 0, nullptr, wxCB_READONLY);
++            wxSize(choice_width, FromDIP(layout.choice_h)), 0, nullptr, wxCB_READONLY);
 +        choice->SetForegroundColour(wxColour(25, 33, 44));
 +        choice->SetBackgroundColour(wxColour(255, 255, 255));
 +        for (const multiace::Lane& lane : parsed.lanes)
@@ -2917,7 +2917,7 @@ index e8894df..2ab9789 100644
 +    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
 +    auto* send_btn = new wxButton(&dlg, wxID_OK,
 +                                  wxString::FromUTF8("Imprimer"));
-+    send_btn->SetMinSize(wxSize(FromDIP(320), FromDIP(plan.button_h)));
++    send_btn->SetMinSize(wxSize(FromDIP(320), FromDIP(layout.button_h)));
 +    send_btn->SetBackgroundColour(wxColour(30, 95, 235));
 +    send_btn->SetForegroundColour(wxColour(255, 255, 255));
 +    wxFont send_font = send_btn->GetFont();
@@ -2926,7 +2926,7 @@ index e8894df..2ab9789 100644
 +    send_btn->SetFont(send_font);
 +    auto* cancel_btn = new wxButton(&dlg, wxID_CANCEL,
 +                                    wxString::FromUTF8("Annuler"));
-+    cancel_btn->SetMinSize(wxSize(FromDIP(150), FromDIP(plan.button_h)));
++    cancel_btn->SetMinSize(wxSize(FromDIP(150), FromDIP(layout.button_h)));
 +    buttons->Add(cancel_btn, 0, wxEXPAND | wxRIGHT, FromDIP(10));
 +    buttons->Add(send_btn, 1, wxEXPAND);
 +    outer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(8));

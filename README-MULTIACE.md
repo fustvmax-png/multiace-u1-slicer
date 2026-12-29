@@ -192,3 +192,14 @@ sans défilement dans le cas courant ; puis l'onglet Appareil.
   sans écriture. Parcours après découpage inchangé. Tests hors
   ligne : non découpé Match/Direct, changement de menu, Sync Now
   8/8, refus propre 12 couleurs/8 bobines, annulation, découpé.
+- **Correctif compilation rev8 (échec MSVC Plater.cpp)** : le plan
+  compact rev8 de la fenêtre Sync s'appelait `plan`, comme le
+  `SyncPlan plan` Match Mapping déjà présent plus bas dans la même
+  fonction : redéfinition, puis erreurs en cascade (`apply` /
+  `reason` / `rows` absents de `CompactPlan`, `show_error`).
+  Corrigé en renommant le plan compact en `layout` dans les deux
+  fenêtres Sync et Impression (déclarations + usages, aucun
+  comportement changé) ; le `SyncPlan plan` d'origine est intact.
+  Audit des déclarations du code ajouté : aucune autre
+  redéclaration dans une même portée. À prouver : compilation
+  Windows complète, puis test réel rev8 ci-dessus.
