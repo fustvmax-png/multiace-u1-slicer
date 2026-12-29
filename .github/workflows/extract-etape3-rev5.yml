@@ -1,0 +1,25 @@
+name: Extract Etape3 Rev5
+on:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: ['.github/workflows/extract-etape3-rev5.yml']
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+      - name: Verify and extract rev5
+        run: |
+          echo "47ada29db1700aae8247b9cde90b70ff467edf225ee322c9e79f19801e9e0bfe  snapmaker-durable-step3-rev5-onglet-build-repo.zip" | sha256sum -c -
+          unzip -o snapmaker-durable-step3-rev5-onglet-build-repo.zip
+          rm snapmaker-durable-step3-rev5-onglet-build-repo.zip .github/workflows/extract-etape3-rev5.yml
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A
+          git status --short
+          git commit -m "Extract rev5 durable etape 3 (SHA verified)"
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
