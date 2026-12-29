@@ -1,0 +1,41 @@
+name: Bootstrap extract step1
+on:
+  push:
+    branches: [test-snapmaker-durable-20261229]
+    paths: [.github/workflows/bootstrap-extract.yml]
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-20261229
+      - name: Verify and extract
+        run: |
+          set -eux
+          echo "3a6d77aed916c6cf3ea7250b11c7ab5ab5ceaca54f0ac7d67db87dfafa90f4c9  snapmaker-durable-step1-build-repo.zip" | sha256sum -c -
+          unzip -l snapmaker-durable-step1-build-repo.zip
+          rm -rf /tmp/extracted && mkdir -p /tmp/extracted
+          unzip -o snapmaker-durable-step1-build-repo.zip -d /tmp/extracted
+          find /tmp/extracted -type f | sort
+          test -f /tmp/extracted/.github/workflows/build-windows.yml
+          test -f /tmp/extracted/multiace.patch
+          test -d /tmp/extracted/overlay
+          test -d /tmp/extracted/tests
+          test -f /tmp/extracted/README.md
+          test -f /tmp/extracted/README-MULTIACE.md
+          test -f /tmp/extracted/NOTICE-MULTIACE.md
+          grep -q "MultiACE Snapmaker Durable Test Windows Build" /tmp/extracted/.github/workflows/build-windows.yml
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
+          cp -a /tmp/extracted/. .
+          mv .github/workflows/build-windows.yml extracted-build-windows.yml.txt
+          git checkout -- .github/workflows/build-windows.yml
+          find . -path ./.git -prune -o -type f -print | sort
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "test: extraction etape 1 Snapmaker durable"
+          git push origin HEAD:test-snapmaker-durable-20261229
