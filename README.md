@@ -1,120 +1,96 @@
-<p align="center"><img src="docs/images/hero.svg" alt="MultiACE U1 Slicer" width="900"></p>
+# MultiACE U1 Snapmaker Test Etape 3 — lancement direct sans Preflight
 
-# MultiACE U1 Slicer
+Test non officiel, base **Snapmaker Orca officiel stable 2.4.3**
+(Full Spectrum d'origine gardé), différent de MultiACE U1 Slicer et
+des tests étape 1 et étape 2. Identité distincte :
+« MultiACE U1 Snapmaker Test Etape 3 », config
+`MultiACEU1SnapmakerTest3`, installateur, registre et raccourci
+bureau séparés. S'installe à côté des étapes 1 et 2, de Snapmaker
+Orca et de MultiACE U1 Slicer, sans rien désinstaller ni tuer de
+processus.
 
-**[Français](#français) · [English](#english)**
+Compilation Windows par workflow manuel sur branche test visible
+séparée, **artefact seulement, aucune Release, rien publié**.
 
----
+## Dans ce build étape 3
 
-## Français
+- Étapes 1 et 2 incluses : bouton **MultiACE Sync** dans Préparer,
+  palette réelle (nombre, couleurs badges et objet, identité de
+  voie), attribution de chaque filament parmi **toutes** les voies
+  synchronisées (ACE et feeders Head), changement manuel possible,
+  options **Nivellement / Dynamic flow / Timelapse** décochées par
+  défaut et mémorisées, nom « Snapmaker U1 », jamais Artisan.
+  Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
+  Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
+  déconnecté = aucune voie ; voie vide sans couleur inventée.
+- **Imprimer lance directement, sans confirmation Preflight.**
+  Il n'existe aucun endpoint multiACE/Moonraker d'origine qui prépare
+  un fichier avec nos choix (l'inbox ouvre le Preflight web, la file
+  n'enregistre qu'un fichier déjà préparé, les endpoints directs
+  Snorca exigent son patch SSH Companion, écarté ici). Le slicer fait
+  donc exactement ce que fait le chemin prouvé MultiACE U1 Pro :
+  l'aide embarquée (`resources/multiace/multiace_direct_prepare.py`,
+  interpréteur CPython 3.12 embarqué épinglé et vérifié par empreinte
+  dans le workflow, aucun Python à installer, aucun plugin) lit
+  l'état et le livedata, récupère le code Preflight de l'imprimante
+  en lecture seule (`GET /multiace/api/preflight/pysrc`), le vérifie
+  statiquement (taille, fonctions et paramètres attendus) avant de
+  l'exécuter localement avec l'attribution choisie
+  (`remap_override` en Multi, `head_assignment` en Head, feeders
+  inclus), ajoute les options, vérifie le fichier préparé (marque
+  multiACE, bobines utilisées présentes), revérifie que les bobines
+  n'ont pas changé, envoie les préférences de lancement, puis envoie
+  à Moonraker avec `print=true` et vérifie `print_started`.
+  Les commandes de chargement/déchargement/échange ACE dans le
+  fichier sont celles du code de l'imprimante, comme son Preflight
+  web : échanges automatiques, suivant la version multiACE installée.
+- Miniature écran d'origine : en-tête « Snapmaker Orca » reconnu,
+  miniatures 48x48/300x300 et M73 par défaut en 2.4.3 ; gros fichiers
+  envoyés en `.ufp` avec `/Metadata/thumbnail.png` (correctif
+  build 35/39 repris), petit fichier en clair.
+- Garde-fous : U1 occupée ou échange en cours = refus ; bobine vide
+  ou absente choisie = refus avant envoi ; bobines changées pendant
+  la préparation = rien lancé ; options refusées = rien lancé ;
+  double clic sans double envoi ; échec avant envoi = confirmation
+  Preflight de l'étape 2 proposée en secours ; envoi au résultat
+  inconnu = jamais renvoyé à l'aveugle, vérifier l'écran de la U1.
+- Sans ACE (Normal) : lancement direct seulement si chaque filament
+  reste sur sa tête ; attribution permutée refusée en direct.
+- Export fichier inchangé. Aucun réglage multiACE/firmware/écran
+  d'origine touché, hors options de lancement cochées par
+  l'utilisateur. Adresses LAN et Tailscale seulement, aucune
+  redirection suivie, délais et tailles bornés.
 
-Le slicer de ta **Snapmaker U1** avec **toutes tes bobines ACE + les chargeurs d'origine**, dans le même logiciel.
+## Limites dites plainement
 
-> ⚠️ Logiciel **non officiel**, non affilié à Snapmaker, Anycubic, OrcaSlicer ni Bambu Lab.
-> Base : OrcaSlicer 2.5.5, avec MultiACE U1 Pro intégré.
+- La préparation exécute localement le code Python fourni par
+  l'imprimante de l'utilisateur sur son réseau local, comme le fait
+  déjà MultiACE U1 Pro. Vérifications statiques avant exécution,
+  mais ce code vient de la U1 : ne lancer que vers sa propre
+  imprimante de confiance, adresse saisie par l'utilisateur.
+- Marques de restauration multiACE 1.99+ non écrites dans ce test
+  (l'impression est la même, la restauration de l'export d'origine
+  depuis le fichier préparé n'est pas promise).
+- Fenêtre gelée pendant préparation/envoi (aide synchrone) : ne pas
+  fermer le slicer pendant un lancement direct.
+- Non vérifié avant le test réel : compilation Windows, signatures
+  wx/Http relues en texte, dialogue, envoi réel, miniature écran,
+  options appliquées, projet Full Spectrum avec voies synchronisées.
 
-> 🧪 **État des tests, en toute honnêteté**
-> - ✅ **Mode Multi testé en vrai** : 2 ACE = **8 couleurs** synchronisées dans Préparer, fenêtres lisibles (plugin Pro 2.0.35).
-> - ✅ **Mode Head testé en vrai et fonctionnel** : les chargeurs d'origine + ACE fonctionnent (voir comptes ci-dessous).
+## Test demandé (petite pièce multicolore surveillée)
 
-### ✨ Fonctions
+1. Installer à côté, ouvrir « MultiACE U1 Snapmaker Test Etape 3 ».
+2. MultiACE Sync : Préparer = 8 vraies couleurs chez Fabrice (Multi
+   2 ACE), badges et objet, capture.
+3. Petite pièce 2 couleurs ou plus, découper, Imprimer la plaque :
+   vérifier l'attribution parmi les 8, changer une couleur à la
+   main, cocher une option, cliquer **Imprimer**.
+4. L'impression doit partir **sans ouvrir le Preflight** : surveiller
+   chargement initial, échanges ACE visibles, miniature sur l'écran
+   d'origine, nom « Snapmaker U1 », option choisie bien appliquée.
+5. Dire ce qui diffère, avec capture touche/fenêtre/écran. En cas de
+   refus avant envoi, dire si le secours confirmation a été proposé.
 
-- 🎨 **Synchronisation couleurs réelle dans Préparer** : une seule touche, toutes les bobines selon ton installation, badges et objet recolorés aux vraies couleurs — pas juste le nom et la pastille. Filament hors ACE intact, voie vide = aucune couleur inventée.
-- 🖨️ **Profil Snapmaker U1 MultiACE automatique** : à l'ouverture, ton profil U1 bascule tout seul sur le profil MultiACE, adresse de l'imprimante gardée. Rien à choisir.
-- 🧩 **MultiACE U1 Pro intégré** : Preflight guidé avant impression, panneau ACE (charger / échanger / décharger / sécher), Live animé selon ton installation, Mes bobines, historique avec relance, coût estimé, alertes bobine insuffisante.
-- 🔢 **Pourcentage + miniature sur l'écran U1** : profils U1 avec M73 à chaque couche et miniatures 48/300 par défaut. Si tu avais modifié ton profil, réinitialise-le ou garde ta correction manuelle.
-- 🏠 **100 % local** : aucun compte Bambu, rien envoyé à Bambu. Tu saisis l'adresse de ta propre U1 (réseau local ou Tailscale), aucune adresse pré-remplie.
-- 🔒 **Lecture seule côté imprimante** : le logiciel lit l'état multiACE, il ne touche ni au firmware, ni aux réglages multiACE, ni à l'écran d'origine.
-- 🌍 Multilingue. S'installe à côté de ton Orca actuel, réglages séparés, rien écrasé. Mises à jour depuis nos Releases GitHub seulement, jamais Orca officiel.
-
-<p align="center"><img src="docs/images/sync-couleurs.svg" alt="Synchronisation couleurs" width="900"></p>
-
-### 🧰 Selon ton installation
-
-| Installation | Filaments dans Préparer |
-|---|---|
-| Sans ACE | **4** chargeurs d'origine |
-| Head 1 ACE | **7** = 4 ACE + 3 chargeurs |
-| Head 2 ACE | **10** = 8 ACE + 2 chargeurs |
-| Head 3 ACE | **13** = 12 ACE + 1 chargeur |
-| Head 4 ACE | **16** ACE |
-| Multi 1 / 2 / 3 / 4 ACE | **4 / 8 / 12 / 16** ACE |
-
-<p align="center"><img src="docs/images/installations.svg" alt="Installations ACE" width="900"></p>
-<p align="center"><img src="docs/images/preflight.svg" alt="MultiACE U1 Pro intégré" width="900"></p>
-
-### ⬇️ Télécharger et installer (Windows)
-
-1. Va dans **[Releases](../../releases)** et télécharge l'installateur Windows x64 (ou le portable).
-2. Double-clique l'installateur, **par-dessus** l'ancien si tu l'avais déjà, ne désinstalle pas. Il n'est pas signé : si Windows SmartScreen prévient, clique **Informations complémentaires → Exécuter quand même**.
-3. Ouvre **MultiACE U1 Slicer** : le profil **Snapmaker U1 MultiACE** se met tout seul.
-4. Adresse de ta U1 (locale ou Tailscale), port **7125** si demandé.
-5. **Préparer → icône synchronisation à côté de Filament** : toutes tes couleurs arrivent. Rien d'autre à faire.
-6. Première fois : petite pièce surveillée, vérifie le profil affiché avant d'imprimer.
-
-> 🍎 Mac : pas de version pour l'instant, Windows seulement.
-
-### 📦 Code source
-
-Le zip source de la Release contient nos modifications : `multiace.patch` (à appliquer sur OrcaSlicer officiel v2.5.5) + `overlay/` (plugins, logo, images) + le workflow GitHub Actions qui reconstruit le Windows x64.
-
-### 📜 Licences et crédits
-
-OrcaSlicer (SoftFever et contributeurs) : **AGPL-3.0**, voir `LICENSE.txt`.
-Plugins MultiACE U1 Pro / Sync par fustvmax-png : **GPL-3.0** (Pro dérivé de multiACE Bridge de Dragg30000).
-Merci à **decay71** (multiACE) et **paxx12** (firmware U1 étendu). Détail : `NOTICE-MULTIACE.md`.
-
----
-
-## English
-
-The slicer for your **Snapmaker U1** with **all your ACE spools + the original feeders**, in one app.
-
-> ⚠️ **Unofficial** software, not affiliated with Snapmaker, Anycubic, OrcaSlicer or Bambu Lab.
-> Based on OrcaSlicer 2.5.5, with MultiACE U1 Pro built in.
-
-> 🧪 **Test status, honestly**
-> - ✅ **Multi mode tested for real**: 2 ACE = **8 colours** synced in Prepare, readable windows (Pro plugin 2.0.35).
-> - ✅ **Head mode tested for real and working**: original feeders + ACE work (counts below).
-
-### ✨ Features
-
-- 🎨 **Real colour sync in Prepare**: one click, every spool in your setup, badges and model recoloured with the true colours — not just the name and dot. Non-ACE filament untouched, empty slot = no invented colour.
-- 🖨️ **Automatic Snapmaker U1 MultiACE profile**: on launch, your U1 profile switches to the MultiACE profile by itself, printer address kept. Nothing to select.
-- 🧩 **MultiACE U1 Pro built in**: guided Preflight before printing, ACE panel (load / swap / unload / dry), animated Live matching your setup, My spools, history with reprint, cost estimate, low-spool warnings.
-- 🔢 **Percentage + thumbnail on the U1 screen**: U1 profiles with M73 on every layer and 48/300 thumbnails by default. If you edited your profile, reset it or keep your manual fix.
-- 🏠 **100% local**: no Bambu account, nothing sent to Bambu. Enter your own U1 address (local network or Tailscale), none pre-filled.
-- 🔒 **Read-only on the printer**: reads multiACE state only; never touches firmware, multiACE settings or the original screen.
-- 🌍 Multilingual. Installs next to your current Orca, separate settings, nothing overwritten. Updates from our GitHub Releases only, never official Orca.
-
-### 🧰 Your setup
-
-| Setup | Filaments in Prepare |
-|---|---|
-| No ACE | **4** original feeders |
-| Head 1 ACE | **7** = 4 ACE + 3 feeders |
-| Head 2 ACE | **10** = 8 ACE + 2 feeders |
-| Head 3 ACE | **13** = 12 ACE + 1 feeder |
-| Head 4 ACE | **16** ACE |
-| Multi 1 / 2 / 3 / 4 ACE | **4 / 8 / 12 / 16** ACE |
-
-### ⬇️ Download and install (Windows)
-
-1. Go to **[Releases](../../releases)** and download the Windows x64 installer (or portable).
-2. Double-click the installer, **over the top** of the old one if you had it, do not uninstall. It is unsigned: if Windows SmartScreen warns, click **More info → Run anyway**.
-3. Open **MultiACE U1 Slicer**: the **Snapmaker U1 MultiACE** profile selects itself.
-4. Your U1 address (local or Tailscale), port **7125** if asked.
-5. **Prepare → sync icon next to Filament**: all your colours arrive. Nothing else to do.
-6. First time: small supervised print, check the displayed profile before printing.
-
-> 🍎 Mac: no version for now, Windows only.
-
-### 📦 Source code
-
-The Release source zip contains our changes: `multiace.patch` (apply to official OrcaSlicer v2.5.5) + `overlay/` (plugins, logo, images) + the GitHub Actions workflow that rebuilds Windows x64.
-
-### 📜 Licences and credits
-
-OrcaSlicer (SoftFever and contributors): **AGPL-3.0**, see `LICENSE.txt`.
-MultiACE U1 Pro / Sync plugins by fustvmax-png: **GPL-3.0** (Pro derived from Dragg30000's multiACE Bridge).
-Thanks to **decay71** (multiACE) and **paxx12** (extended U1 firmware). Details: `NOTICE-MULTIACE.md`.
+Rien n'est « réglé » avant ce test réel, puis Head 7 et Normal 4.
+Non officiel, non affilié à Snapmaker. AGPL-3.0, crédits dans
+`NOTICE-MULTIACE.md`. Aucune donnée personnelle dans ce paquet.
