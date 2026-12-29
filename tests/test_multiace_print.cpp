@@ -1,6 +1,6 @@
 // Step 2 pure-core tests: assignment over all lanes, options, forced
 // plan, display name, .ufp thumbnail extraction. Offline only.
-#include "../src/MultiAcePrint.hpp"
+#include "../overlay/src/libslic3r/MultiAcePrint.hpp"
 #include <cassert>
 #include <iostream>
 using namespace multiace;
@@ -121,30 +121,95 @@ int main() {
         assert(ten.indices.size() == 3 && ten.indices.size() <= lanes.size());
     }
 
-    // Rev3 thumbnail recolor: whole object, shadows + highlights.
+    // Rev7 thumbnail recolor, complete zones (Fabrice 2026-12-29:
+    // some colors changed, others not / not totally). Synthetic
+    // multi-color image: plate frame + transparent corner, zones
+    // inside. Every zone pixel must move to its target family;
+    // plate/background stay byte-identical.
     {
-        // red flat, red shadow (x0.4), red highlight (mix white),
-        // transparent background, grey plate pixel.
-        std::vector<uint8_t> img = {
-            255,0,0,255,   102,0,0,255,   255,128,128,255,
-            0,0,0,0,       200,200,200,255};
-        recolor_rgba(img, {{"#FF0000", "#0000FF"}});
-        assert(img[0] < 10 && img[2] > 245);          // flat -> blue
-        assert(img[4] < 10 && img[6] > 90 && img[6] < 115); // shadow -> dark blue
-        assert(img[8] > 110 && img[10] > 245);        // highlight -> light blue
-        assert(img[12] == 0 && img[15] == 0);         // background untouched
-        assert(img[16] == 200 && img[17] == 200 && img[18] == 200); // plate
-        // 3 colors at once.
-        std::vector<uint8_t> img3 = {
-            255,0,0,255, 0,200,0,255, 0,0,255,255, 90,90,90,0};
-        recolor_rgba(img3, {{"#FF0000", "#FFFF00"},
-                            {"#00C800", "#FF00FF"},
-                            {"#0000FF", "#00FFFF"}});
-        assert(img3[0] > 245 && img3[1] > 245 && img3[2] < 10);
-        assert(img3[4] > 190 && img3[5] < 10 && img3[6] > 190);
-        assert(img3[8] < 10 && img3[9] > 245 && img3[10] > 245);
-        assert(img3[12] == 90 && img3[15] == 0);
+        // 14x6: border = plate grey, interior zones per row.
+        const int W = 14, H = 6;
+        std::vector<uint8_t> img(size_t(W) * H * 4, 255);
+        auto set_px = [&](int x, int y, int r, int g, int b, int a = 255) {
+            const size_t i = (size_t(y) * W + x) * 4;
+            img[i] = uint8_t(r); img[i + 1] = uint8_t(g);
+            img[i + 2] = uint8_t(b); img[i + 3] = uint8_t(a);
+        };
+        auto px = [&](int x, int y, int c) {
+            return int(img[(size_t(y) * W + x) * 4 + c]);
+        };
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                set_px(x, y, 198, 200, 202);          // plate
+        set_px(0, 0, 0, 0, 0, 0);                     // transparent bg
+        // Row1: red flat / deep shadow / highlight / gamma-ish,
+        //       orange flat / shadow (close color), blue / teal.
+        set_px(1, 1, 230, 30, 25);  set_px(2, 1, 28, 4, 3);
+        set_px(3, 1, 252, 170, 165); set_px(4, 1, 190, 55, 40);
+        set_px(5, 1, 240, 130, 20); set_px(6, 1, 95, 50, 8);
+        set_px(7, 1, 30, 60, 220);  set_px(8, 1, 20, 160, 170);
+        set_px(9, 1, 12, 24, 88);   set_px(10, 1, 170, 225, 230);
+        // Row2: beige flat/shadow/highlight, white flat/shadow,
+        //       grey flat/shadow, black flat/highlight.
+        set_px(1, 2, 232, 216, 176); set_px(2, 2, 150, 138, 110);
+        set_px(3, 2, 246, 238, 220); set_px(4, 2, 245, 245, 243);
+        set_px(5, 2, 172, 172, 170); set_px(6, 2, 140, 140, 142);
+        set_px(7, 2, 82, 82, 84);    set_px(8, 2, 28, 28, 30);
+        set_px(9, 2, 95, 95, 98);
+        // Row3: edge blends (red/white, beige/plate-ish interior).
+        set_px(1, 3, 242, 140, 138); set_px(2, 3, 214, 200, 178);
+        const std::vector<uint8_t> before = img;
+        recolor_rgba(img, W, H,
+            {{"#E61E19", "#1E50E6"},   // red -> blue
+             {"#F08214", "#14B450"},   // orange -> green
+             {"#1E3CDC", "#E6C81E"},   // blue -> yellow
+             {"#14A0AA", "#C81E82"},   // teal -> magenta
+             {"#E8D8B0", "#6E3CB4"},   // beige -> purple
+             {"#F5F5F3", "#E63C28"},   // white -> red-orange
+             {"#8C8C8E", "#28A0E6"},   // grey -> sky
+             {"#1C1C1E", "#F0E6D2"}}); // black -> cream
+        // Red zone fully blue family, deep shadow included.
+        assert(px(1,1,2) > 180 && px(1,1,0) < 80);
+        assert(px(2,1,2) > px(2,1,0) + 8);            // deep shadow moved
+        assert(px(3,1,2) > 220 && px(3,1,0) > 140);   // highlight light blue
+        assert(px(4,1,2) > px(4,1,0));                // gamma-ish moved
+        // Orange (close to red) goes green, not blue.
+        assert(px(5,1,1) > 130 && px(5,1,1) > px(5,1,2) + 40);
+        assert(px(6,1,1) > px(6,1,0));                // orange shadow green
+        // Blue -> yellow, teal (close) -> magenta, shadows included.
+        assert(px(7,1,0) > 180 && px(7,1,1) > 150 && px(7,1,2) < 80);
+        assert(px(8,1,0) > 130 && px(8,1,2) > 90 && px(8,1,1) < 80);
+        assert(px(9,1,0) > px(9,1,2));                // blue shadow yellow-ish
+        assert(px(10,1,0) > 190 && px(10,1,1) < 170); // teal highlight magenta
+        // Beige fully purple family (flat, shadow, highlight).
+        assert(px(1,2,2) > px(1,2,1) + 30 && px(1,2,0) > px(1,2,1));
+        assert(px(2,2,2) > px(2,2,1) + 10);
+        assert(px(3,2,2) >= px(3,2,1));               // beige highlight moved
+        // White -> red-orange, shadow included, not plate grey.
+        assert(px(4,2,0) > 200 && px(4,2,0) > px(4,2,2) + 80);
+        assert(px(5,2,0) > px(5,2,2) + 40);
+        // Grey -> sky, black -> cream (highlight too).
+        assert(px(6,2,2) > px(6,2,0) + 40);
+        assert(px(7,2,2) > px(7,2,0) + 15);
+        assert(px(8,2,0) > 200 && px(8,2,2) > 170);
+        assert(px(9,2,0) > 220);
+        // Edge blends move with their zone.
+        assert(px(1,3,2) > px(1,3,0) - 40 && px(1,3,2) > 170);
+        assert(px(2,3,2) > px(2,3,1));
+        // Plate frame + transparent background byte-identical.
+        for (int x = 1; x < W; ++x) {
+            const size_t i = size_t(x) * 4;
+            assert(img[i] == before[i] && img[i + 1] == before[i + 1] &&
+                   img[i + 2] == before[i + 2]);
+            const size_t j = (size_t(H - 1) * W + x) * 4;
+            assert(img[j] == before[j] && img[j + 1] == before[j + 1]);
+        }
+        assert(img[3] == 0); // transparent alpha kept
+        // Unchanged mapping = identity on a saturated zone.
+        std::vector<uint8_t> same = {230,30,25,255, 198,200,202,255,
+                                     198,200,202,255, 198,200,202,255};
+        recolor_rgba(same, 2, 2, {{"#E61E19", "#E61E19"}});
+        assert(same[0] > 215 && same[1] < 45 && same[2] < 40);
     }
-
 
 }

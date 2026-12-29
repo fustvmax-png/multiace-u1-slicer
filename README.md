@@ -23,6 +23,13 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev7 : Sync sans projet = synchro directe de toutes les bobines
+  dans Préparer (sans fenêtre) ; avec projet = fenêtre attribution.
+  Fenêtres Sync et Impression toujours entières dans l'écran utile
+  portable/DPI (boutons toujours visibles, milieu défilant, cartes
+  adaptées, options en rangée), textes plus gros, Actualiser relit
+  imprimante + projet, recoloration miniature complète chaque zone
+  (ombres/reflets/blanc/beige/couleurs proches, fond/plateau intacts).
 - Rev4 : la fenêtre d'origine **Sync Filament Information** est
   remplacée pour la U1 par notre fenêtre Sync (Match Mapping /
   Direct Override, Original/Mapped Model, plaques, Sync Now) :

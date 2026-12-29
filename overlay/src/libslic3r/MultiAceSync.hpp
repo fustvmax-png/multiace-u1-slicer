@@ -252,4 +252,69 @@ inline SyncPlan plan_direct_override(const std::vector<PaletteRow>& current,
     return plan_sync(current, state);
 }
 
+// --- Rev7 Sync routing (Fabrice 2026-12-29, real photos) ------------
+// "Sans projet comme avant ça met toutes les couleurs synchronisées.
+// Avec projet ça ouvre la fenêtre attribuée." So Sync never blocks:
+//   * no prepared project (no object on any plate): direct sync, the
+//     Prepare palette becomes every spool present on the printer for
+//     the installation (Normal 4, Multi 4/8/12/16, Head 7/10/13/16),
+//     no attribution window;
+//   * prepared project (object on a plate + real project filaments):
+//     the attribution window opens on the colors present.
+// Default palette rows alone (empty project) never count as a project.
+inline bool sync_project_prepared(size_t objects_on_plates,
+                                  size_t project_filament_count) {
+    return objects_on_plates > 0 && project_filament_count > 0;
+}
+
+// First plate the attribution window should show: the current plate
+// when it holds objects, else the first plate that does (project
+// prepared on another plate opens on its real plate). -1 = no project,
+// direct sync route.
+inline int first_prepared_plate(const std::vector<size_t>& objects_per_plate,
+                                int current_plate) {
+    if (current_plate >= 0 &&
+        current_plate < static_cast<int>(objects_per_plate.size()) &&
+        objects_per_plate[current_plate] > 0)
+        return current_plate;
+    for (size_t i = 0; i < objects_per_plate.size(); ++i)
+        if (objects_per_plate[i] > 0)
+            return static_cast<int>(i);
+    return -1;
+}
+
+// Rev7 window fit (Fabrice 2026-12-29, laptop photo): with a project
+// the Sync window worked but was cut off on his laptop screen. The
+// window must always fit entirely inside the usable screen area
+// (taskbar excluded), whatever the resolution / DPI scaling: size =
+// desired size capped to client area minus a small margin, never
+// larger than the client area itself. Tabs and the Sync Now / Cancel
+// buttons live outside the scrolled middle, so they stay visible at
+// any height; the card grid drops from 4 to 3 to 2 columns on narrow
+// screens so nothing is cut sideways either. Unit-agnostic: the GUI
+// passes wx coordinates (desired/margin/thresholds already DIP-scaled).
+struct SyncWindowFit {
+    int width = 0;
+    int height = 0;
+    int columns = 2;
+};
+
+inline SyncWindowFit sync_window_fit(int client_width, int client_height,
+                                     int desired_width, int desired_height,
+                                     int margin, int wide_threshold,
+                                     int medium_threshold) {
+    SyncWindowFit fit;
+    const int avail_w = client_width > margin ? client_width - margin
+                                              : client_width;
+    const int avail_h = client_height > margin ? client_height - margin
+                                               : client_height;
+    fit.width = desired_width < avail_w ? desired_width : avail_w;
+    fit.height = desired_height < avail_h ? desired_height : avail_h;
+    if (fit.width < 0) fit.width = 0;
+    if (fit.height < 0) fit.height = 0;
+    fit.columns = fit.width >= wide_threshold ? 4
+                  : fit.width >= medium_threshold ? 3 : 2;
+    return fit;
+}
+
 } // namespace multiace

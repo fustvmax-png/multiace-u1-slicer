@@ -86,3 +86,44 @@ seulement si la plaque est découpée.
 - À prouver en vrai : page verticale lisible sans chevauchement,
   1 couleur = 1 carte, multicolore = cartes des couleurs présentes,
   miniature recolorée, lancement direct petite pièce surveillée.
+
+## Rev7 — Sync sans/avec projet, fenêtres entières, recoloration complète (2026-12-29)
+
+Retours réels Fabrice (photos portable, projet Loup) : sans projet la
+fenêtre Sync s'ouvrait sans rien actualiser et mal visible ; avec
+projet elle marchait mais coupée ; page impression coupée aussi
+(miniature en haut, carte filament 4 à droite, options invisibles) ;
+recoloration miniature partielle.
+
+- **Sync comme avant, jamais bloqué** : sans projet préparé (aucun
+  objet sur une plaque), synchro directe de toutes les bobines
+  présentes dans Préparer selon l'installation (8 en Multi 2 ACE),
+  sans fenêtre d'attribution. Avec projet préparé : fenêtre
+  d'attribution sur les couleurs présentes, menus toutes bobines,
+  Sync Now. Bouton d'origine et bouton MultiACE Sync : même routage.
+- **Fenêtres Sync et Impression entières** : taille plafonnée à la
+  zone écran utile (barre des tâches exclue) quelle que soit la
+  résolution / l'échelle DPI, centrées dans cette zone, rien coupé
+  haut/bas/côtés. Onglets/statut et boutons Sync Now/Annuler (Sync),
+  Imprimer/Annuler (impression) toujours visibles hors défilement ;
+  seul le milieu défile (barre visible). Cartes en 4/3/2 colonnes
+  selon la largeur, menus à largeur adaptée, miniature entière,
+  visuels compacts sur écran bas, options Nivellement / Dynamic
+  flow / Timelapse en une rangée. Textes/cartes/menus plus gros et
+  contrastés ; plaque non découpée = message clair au lieu des
+  grands carrés noirs Original/Mapped.
+- **Actualisation** : état imprimante et couleurs projet relus à
+  l'ouverture (bandeau de statut mode/bobines/couleurs), bouton
+  **Actualiser** relit les deux sans fermer la fenêtre.
+- **Recoloration miniature complète** (impression + Sync Mapped) :
+  chaque zone de chaque filament présent prend la couleur choisie —
+  plat, ombre profonde, reflet, bords anti-aliasés, blanc/beige/
+  gris/noir, couleurs proches (rouge/orange, bleu/turquoise) —
+  fond transparent et plateau intacts. Prouvé sur image synthétique
+  multi-couleurs (tests), à confirmer sur le Loup réel.
+- Inchangés : page impression verticale rev6 (logique), onglet
+  MultiACE rev5, lancement direct, attribution, options.
+- À prouver en vrai : sans projet = 8 couleurs synchronisées sans
+  fenêtre ; avec Loup = fenêtre entière visible, Sync Now visible,
+  page impression entière (miniature, 4 cartes, options, Imprimer),
+  chaque couleur modifiée change toute sa zone sur la miniature.

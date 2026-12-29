@@ -264,11 +264,33 @@ inline std::string sanitize_upload_name(std::string name) {
 }
 
 
-// Rev3 thumbnail recolor: remap pixels belonging to each used project
-// filament color toward the chosen spool color, keeping shading via
-// the luminance ratio. Transparent pixels (background) never change.
-// A pixel matches a source color when source * shade predicts it
-// closely; the closest source wins. Pure function on an RGBA buffer.
+// Thumbnail recolor (rev3, completed rev7 after Fabrice real report
+// 2026-12-29: "quand je modifie les couleurs avant imprimer ça
+// modifie pas totalement, certain marche d'autre non"). Every zone
+// of each present filament must take the chosen spool color: flat,
+// deep shadow, highlight/specular, anti-aliased edges, pale colors
+// (white/beige/grey/black) and close colors (red/orange, blue/teal).
+// Background and plate never change.
+//
+// Why rev3 was partial: fit error cap 36 rejected real rendered
+// pixels (gamma/ambient/specular lighting is not exactly
+// a*source+b*white), a >= 0.2 excluded deep shadows, and pale
+// sources fell into a grey-only branch that misclassified beige and
+// white zones. Rev7 classification per opaque, non-background pixel:
+//   * saturated source: chromatic direction (pixel minus its grey
+//     mean) must align with the source direction (cosine >= 0.88),
+//     any shading a in [0.02, 2.6] (deep shadow to highlight);
+//   * pale source (white/beige/grey/black): small fit error, tint
+//     ordering preserved (warm stays warm, cool stays cool), output
+//     by luminance ratio so shading survives;
+//   * close colors: lowest score wins (fit error + direction
+//     penalty; a mostly-white-term saturated fit is penalized so it
+//     cannot steal a beige/white zone).
+// Background/plate protection: transparent pixels never change, and
+// the near-uniform achromatic region connected to the image border
+// (plate/background) is protected by flood fill, so a white/beige
+// object zone inside the frame still recolors while the plate does
+// not. Pure function on an RGBA buffer with its dimensions.
 inline bool parse_hex_color(const std::string& hex, double rgb[3]) {
     if (hex.size() != 7 || hex[0] != '#') return false;
     auto nibble = [](char c) -> int {
@@ -286,16 +308,8 @@ inline bool parse_hex_color(const std::string& hex, double rgb[3]) {
     return true;
 }
 
-inline void recolor_rgba(std::vector<uint8_t>& rgba,
+inline void recolor_rgba(std::vector<uint8_t>& rgba, int width, int height,
                          const std::vector<std::pair<std::string, std::string>>& from_to) {
-    // Whole-object recolor (Fabrice 2026-12-29): every part of the
-    // changed color takes the new color, shadows and highlights
-    // included, not only the flat areas. Model per pixel:
-    // pixel ~= a * source + b * white, where a is the shading and b
-    // the specular/white mix. Least-squares fit of (a, b); the output
-    // is a * target + b * white, so shading and highlights survive.
-    // Requiring a >= 0.2 keeps the opaque plate/grid (a ~= 0, mostly
-    // white term) untouched, and transparent background never changes.
     struct Pair { double from[3]; double to[3]; };
     std::vector<Pair> pairs;
     for (const auto& ft : from_to) {
@@ -303,18 +317,128 @@ inline void recolor_rgba(std::vector<uint8_t>& rgba,
         if (!parse_hex_color(ft.first, pr.from) ||
             !parse_hex_color(ft.second, pr.to))
             continue;
-        pairs.push_back(pr);
+        bool duplicate = false;
+        for (const Pair& kept : pairs)
+            if (kept.from[0] == pr.from[0] && kept.from[1] == pr.from[1] &&
+                kept.from[2] == pr.from[2])
+                duplicate = true; // same source twice: first wins
+        if (!duplicate)
+            pairs.push_back(pr);
     }
-    if (pairs.empty()) return;
-    for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
-        if (rgba[i + 3] < 16) continue; // transparent background
+    if (pairs.empty() || width <= 0 || height <= 0 ||
+        rgba.size() < size_t(width) * size_t(height) * 4)
+        return;
+    auto chroma = [](const double c[3]) {
+        return std::max(c[0], std::max(c[1], c[2])) -
+               std::min(c[0], std::min(c[1], c[2]));
+    };
+    auto luminance = [](const double c[3]) {
+        return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+    };
+
+    // Background/plate mask: flood fill from the border through
+    // transparent or near-uniform achromatic pixels close to the
+    // border reference color. Saturated object pixels never expand.
+    const size_t npix = size_t(width) * size_t(height);
+    std::vector<bool> protected_px(npix, false);
+    {
+        double ref[3] = {0, 0, 0};
+        size_t ref_count = 0;
+        auto border_pixel = [&](int x, int y) {
+            const size_t i = (size_t(y) * width + x) * 4;
+            if (rgba[i + 3] < 16) return;
+            const double px[3] = {double(rgba[i]), double(rgba[i + 1]),
+                                  double(rgba[i + 2])};
+            if (chroma(px) <= 22.0) {
+                ref[0] += px[0]; ref[1] += px[1]; ref[2] += px[2];
+                ++ref_count;
+            }
+        };
+        for (int x = 0; x < width; ++x) {
+            border_pixel(x, 0);
+            border_pixel(x, height - 1);
+        }
+        for (int y = 0; y < height; ++y) {
+            border_pixel(0, y);
+            border_pixel(width - 1, y);
+        }
+        const bool have_ref = ref_count > 0;
+        if (have_ref) {
+            ref[0] /= ref_count; ref[1] /= ref_count; ref[2] /= ref_count;
+        }
+        auto expandable = [&](size_t idx) {
+            const size_t i = idx * 4;
+            if (rgba[i + 3] < 16) return true;
+            if (!have_ref) return false;
+            const double px[3] = {double(rgba[i]), double(rgba[i + 1]),
+                                  double(rgba[i + 2])};
+            if (chroma(px) > 22.0) return false;
+            double dist = 0.0;
+            for (int c = 0; c < 3; ++c) {
+                const double d = px[c] - ref[c];
+                dist += d * d;
+            }
+            return std::sqrt(dist) <= 42.0;
+        };
+        std::vector<size_t> stack;
+        auto seed = [&](int x, int y) {
+            const size_t idx = size_t(y) * width + x;
+            if (!protected_px[idx] && expandable(idx)) {
+                protected_px[idx] = true;
+                stack.push_back(idx);
+            }
+        };
+        for (int x = 0; x < width; ++x) { seed(x, 0); seed(x, height - 1); }
+        for (int y = 0; y < height; ++y) { seed(0, y); seed(width - 1, y); }
+        while (!stack.empty()) {
+            const size_t idx = stack.back();
+            stack.pop_back();
+            const int x = int(idx % size_t(width));
+            const int y = int(idx / size_t(width));
+            const int dx[4] = {1, -1, 0, 0};
+            const int dy[4] = {0, 0, 1, -1};
+            for (int dir = 0; dir < 4; ++dir) {
+                const int nx = x + dx[dir], ny = y + dy[dir];
+                if (nx < 0 || ny < 0 || nx >= width || ny >= height)
+                    continue;
+                const size_t nidx = size_t(ny) * width + nx;
+                if (protected_px[nidx] || !expandable(nidx))
+                    continue;
+                // Gradual plate gradient yes, sharp object edge no.
+                const size_t i = idx * 4, j = nidx * 4;
+                if (rgba[i + 3] >= 16 && rgba[j + 3] >= 16) {
+                    double step = 0.0;
+                    for (int c = 0; c < 3; ++c) {
+                        const double d = double(rgba[j + c]) - rgba[i + c];
+                        step += d * d;
+                    }
+                    if (std::sqrt(step) > 20.0)
+                        continue;
+                }
+                protected_px[nidx] = true;
+                stack.push_back(nidx);
+            }
+        }
+    }
+
+    for (size_t idx = 0; idx < npix; ++idx) {
+        const size_t i = idx * 4;
+        if (rgba[i + 3] < 16 || protected_px[idx])
+            continue; // transparent background / plate: untouched
         const double px[3] = {double(rgba[i]), double(rgba[i + 1]),
                               double(rgba[i + 2])};
+        const double px_mean = (px[0] + px[1] + px[2]) / 3.0;
+        const double px_chroma = chroma(px);
+        double px_dir[3] = {px[0] - px_mean, px[1] - px_mean,
+                            px[2] - px_mean};
+        const double px_dir_len = std::sqrt(px_dir[0] * px_dir[0] +
+                                            px_dir[1] * px_dir[1] +
+                                            px_dir[2] * px_dir[2]);
         int best = -1;
-        double best_err = 1e18, best_a = 0.0, best_b = 0.0;
+        double best_score = 1e18, best_a = 0.0, best_b = 0.0;
         for (size_t k = 0; k < pairs.size(); ++k) {
             const double* f = pairs[k].from;
-            // Normal equations for [f, 1] basis.
+            const double f_chroma = chroma(f);
             const double ff = f[0]*f[0] + f[1]*f[1] + f[2]*f[2];
             const double f1 = f[0] + f[1] + f[2];
             const double fp = f[0]*px[0] + f[1]*px[1] + f[2]*px[2];
@@ -325,26 +449,78 @@ inline void recolor_rgba(std::vector<uint8_t>& rgba,
                 a = (fp * 3.0 - f1 * p1) / det;
                 b = (ff * p1 - f1 * fp) / det;
             } else {
-                // Near-grey source: shading only, no white term.
                 a = ff > 1.0 ? fp / ff : 0.0;
-                b = 0.0;
+                b = px_mean - a * (f1 / 3.0);
             }
-            if (a < 0.2 || a > 1.8 || b < -24.0 || b > 220.0) continue;
             double err = 0.0;
             for (int c = 0; c < 3; ++c) {
                 const double d = px[c] - (a * f[c] + b);
                 err += d * d;
             }
             err = std::sqrt(err);
-            if (err < best_err) {
-                best_err = err; best = int(k); best_a = a; best_b = b;
+            double score;
+            if (f_chroma >= 36.0) {
+                // Saturated source: direction decides, deep shadow
+                // (tiny a) and highlight (large b) included.
+                if (px_chroma < 9.0 || px_dir_len < 1.0) continue;
+                const double f_mean = f1 / 3.0;
+                const double f_dir[3] = {f[0] - f_mean, f[1] - f_mean,
+                                         f[2] - f_mean};
+                const double f_dir_len = std::sqrt(
+                    f_dir[0] * f_dir[0] + f_dir[1] * f_dir[1] +
+                    f_dir[2] * f_dir[2]);
+                if (f_dir_len < 1.0) continue;
+                const double cosine =
+                    (px_dir[0] * f_dir[0] + px_dir[1] * f_dir[1] +
+                     px_dir[2] * f_dir[2]) / (px_dir_len * f_dir_len);
+                if (cosine < 0.88 || a < 0.02 || a > 2.6 ||
+                    b < -100.0 || b > 248.0)
+                    continue;
+                score = err + (1.0 - cosine) * 220.0;
+                // Mostly-white fit = weak evidence (beige/white zone
+                // must not be stolen by a saturated source).
+                if (b > 120.0 && a < 0.35)
+                    score += (b - 120.0) * 0.45;
+            } else {
+                // Pale source: white / beige / grey / black.
+                if (err > 58.0 || a < -0.2 || a > 2.4 ||
+                    b < -110.0 || b > 248.0)
+                    continue;
+                const double f_warm = f[0] - f[2];
+                const double px_warm = px[0] - px[2];
+                if (f_warm >= 12.0 && px_warm < -6.0) continue;
+                if (f_warm <= -12.0 && px_warm > 6.0) continue;
+                if (std::abs(f_warm) < 12.0 && px_chroma > 40.0) continue;
+                score = err + 6.0;
+            }
+            if (score < best_score) {
+                best_score = score; best = int(k); best_a = a; best_b = b;
             }
         }
-        if (best < 0 || best_err > 36.0) continue;
-        for (int c = 0; c < 3; ++c) {
-            const double v = best_a * pairs[best].to[c] + best_b;
-            rgba[i + c] = uint8_t(std::max(0.0, std::min(255.0, v + 0.5)));
+        if (best < 0)
+            continue;
+        const Pair& pair = pairs[best];
+        double out[3];
+        if (chroma(pair.from) >= 36.0) {
+            for (int c = 0; c < 3; ++c)
+                out[c] = best_a * pair.to[c] + best_b;
+        } else {
+            // Pale source: luminance-ratio shading toward the target,
+            // highlight mixed back toward white.
+            const double src_lum = std::max(luminance(pair.from), 32.0);
+            const double ratio = std::max(
+                0.0, std::min(1.7, luminance(px) / src_lum));
+            const double white_mix = std::max(
+                0.0, std::min(0.55,
+                              (luminance(px) - luminance(pair.from)) /
+                                  255.0));
+            for (int c = 0; c < 3; ++c)
+                out[c] = pair.to[c] * ratio * (1.0 - white_mix) +
+                         255.0 * white_mix;
         }
+        for (int c = 0; c < 3; ++c)
+            rgba[i + c] = uint8_t(
+                std::max(0.0, std::min(255.0, out[c] + 0.5)));
     }
 }
 

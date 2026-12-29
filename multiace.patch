@@ -231,8 +231,178 @@ index 829ef41..d65e195 100644
      m_imgui->set_language(into_u8(language_info->CanonicalName));
  
      //FIXME This is a temporary workaround, the correct solution is to switch to "C" locale during file import / export only.
+diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
+index d8d4bd4..857b134 100644
+--- a/src/slic3r/GUI/MainFrame.cpp
++++ b/src/slic3r/GUI/MainFrame.cpp
+@@ -72,6 +72,10 @@
+ #include "ConfigWizard.hpp"
+ #include "Widgets/WebView.hpp"
+ #include "DailyTips.hpp"
++#include "libslic3r/MultiAceSync.hpp" // MultiACE rev5 tab address guard
++#include <wx/button.h>
++#include <wx/stattext.h>
++#include <wx/textdlg.h>
+ 
+ #ifdef _WIN32
+ #include <dbt.h>
+@@ -1245,6 +1249,9 @@ void MainFrame::init_tabpanel() {
+             }
+         }
+ 
++        if (panel == m_multiace_page)
++            multiace_tab_activated();
++
+         if (panel)
+             panel->SetFocus();
+ 
+@@ -1311,6 +1318,55 @@ void MainFrame::init_tabpanel() {
+     m_project->SetBackgroundColour(*wxWHITE);
+     m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
+ 
++    // MultiACE durable rev5 (Fabrice 2026-12-29): "MultiACE" tab right
++    // beside Project, showing the printer's own stock MultiACE site
++    // (http://<printer>/multiace/) in a second PrinterWebView, exactly
++    // as served. We only display it: no multiACE setting is touched by
++    // us, the user acts in the stock page. Loaded lazily on first
++    // activation, LAN/Tailscale address only (same guard and same
++    // stored address as MultiACE Sync / direct print).
++    {
++        m_multiace_page = new wxPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
++        m_multiace_page->SetBackgroundColour(*wxWHITE);
++        auto* multiace_sizer = new wxBoxSizer(wxVERTICAL);
++        auto* multiace_bar = new wxBoxSizer(wxHORIZONTAL);
++        auto* multiace_title = new wxStaticText(m_multiace_page, wxID_ANY,
++            wxString::FromUTF8("Site MultiACE d'origine de l'imprimante"));
++        multiace_title->SetForegroundColour(wxColour(30, 35, 42));
++        auto* multiace_reload = new wxButton(m_multiace_page, wxID_ANY,
++            wxString::FromUTF8("Recharger"));
++        auto* multiace_address = new wxButton(m_multiace_page, wxID_ANY,
++            wxString::FromUTF8("Changer d'adresse"));
++        multiace_bar->Add(multiace_title, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(10));
++        multiace_bar->Add(multiace_reload, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
++        multiace_bar->Add(multiace_address, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
++        auto* multiace_status = new wxStaticText(m_multiace_page, wxID_ANY, wxEmptyString);
++        multiace_status->SetForegroundColour(wxColour(105, 115, 128));
++        m_multiace_status = multiace_status;
++        m_multiace_view = new PrinterWebView(m_multiace_page);
++        multiace_sizer->Add(multiace_bar, 0, wxEXPAND | wxTOP | wxBOTTOM, FromDIP(6));
++        multiace_sizer->Add(multiace_status, 0, wxEXPAND | wxLEFT | wxBOTTOM, FromDIP(10));
++        multiace_sizer->Add(m_multiace_view, 1, wxEXPAND);
++        m_multiace_page->SetSizer(multiace_sizer);
++        multiace_reload->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
++            multiace_tab_activated(true);
++        });
++        multiace_address->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
++            multiace_prompt_address();
++        });
++        // Clear message instead of a silent blank page when the printer
++        // cannot be reached (stock page itself stays untouched).
++        m_multiace_page->Bind(wxEVT_WEBVIEW_ERROR, [this](wxWebViewEvent& evt) {
++            if (auto* status = dynamic_cast<wxStaticText*>(m_multiace_status))
++                status->SetLabel(wxString::FromUTF8(
++                    "Imprimante injoignable ou site MultiACE absent : "
++                    "vérifie que la U1 est allumée, sur le même réseau "
++                    "local ou Tailscale, puis Recharger."));
++            evt.Skip();
++        });
++        m_tabpanel->AddPage(m_multiace_page, "MultiACE", std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
++    }
++
+     m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
+     m_calibration->SetBackgroundColour(*wxWHITE);
+     m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
+@@ -1329,6 +1385,70 @@ void MainFrame::init_tabpanel() {
+     }
+ }
+ 
++// MultiACE durable rev5: stock MultiACE site tab (see constructor).
++// Address resolution mirrors MultiACE Sync / direct print exactly:
++// stored multiace/printer_host first, else the printer preset
++// print_host, LAN/Tailscale guard, prompt when missing or refused.
++void MainFrame::multiace_prompt_address()
++{
++    std::string host = wxGetApp().app_config->get("multiace", "printer_host");
++    const wxString entered = wxGetTextFromUser(
++        wxString::FromUTF8("Adresse de la U1 sur le réseau local ou Tailscale\n"
++                           "(exemple : 192.168.1.50 ou 100.x.x.x, sans http://) :"),
++        wxString::FromUTF8("Onglet MultiACE"),
++        wxString::FromUTF8(host), this);
++    if (entered.empty())
++        return;
++    host = multiace::normalize_printer_host(entered.ToStdString());
++    if (!multiace::printer_host_allowed(host)) {
++        if (auto* status = dynamic_cast<wxStaticText*>(m_multiace_status))
++            status->SetLabel(wxString::FromUTF8(
++                "Adresse refusée : réseau local ou Tailscale seulement."));
++        return;
++    }
++    wxGetApp().app_config->set("multiace", "printer_host", host);
++    m_multiace_loaded_url.clear();
++    multiace_tab_activated(true);
++}
++
++void MainFrame::multiace_tab_activated(bool force_reload)
++{
++    if (m_multiace_view == nullptr)
++        return;
++    auto* status = dynamic_cast<wxStaticText*>(m_multiace_status);
++    // Other printers / no ACE: tab stays visible (discoverable) with a
++    // clear message, nothing is loaded and nothing is touched.
++    const std::string model = wxGetApp().preset_bundle
++        ? wxGetApp().preset_bundle->printers.get_edited_preset().config.opt_string("printer_model")
++        : std::string();
++    if (!boost::icontains(model, "Snapmaker") || !boost::icontains(model, "U1")) {
++        if (status)
++            status->SetLabel(wxString::FromUTF8(
++                "Onglet MultiACE : imprimante Snapmaker U1 avec MultiACE seulement."));
++        return;
++    }
++    std::string host = wxGetApp().app_config->get("multiace", "printer_host");
++    if (host.empty() && wxGetApp().preset_bundle)
++        host = wxGetApp().preset_bundle->printers.get_edited_preset().config.opt_string("print_host");
++    host = multiace::normalize_printer_host(host);
++    if (!multiace::printer_host_allowed(host)) {
++        if (status)
++            status->SetLabel(wxString::FromUTF8(
++                "Adresse de la U1 non configurée : clique Changer d'adresse."));
++        return;
++    }
++    const std::string url = multiace::multiace_page_url(host);
++    if (url.empty())
++        return;
++    if (!force_reload && url == m_multiace_loaded_url)
++        return; // already showing the stock page, keep its state
++    m_multiace_loaded_url = url;
++    if (status)
++        status->SetLabel(wxString::FromUTF8("Chargement du site MultiACE d'origine…"));
++    wxString wx_url = wxString::FromUTF8(url);
++    m_multiace_view->load_url(wx_url);
++}
++
+ // SoftFever
+ void MainFrame::show_device(bool bBBLPrinter) {
+     auto idx = -1;
+diff --git a/src/slic3r/GUI/MainFrame.hpp b/src/slic3r/GUI/MainFrame.hpp
+index b56d19e..df7c31e 100644
+--- a/src/slic3r/GUI/MainFrame.hpp
++++ b/src/slic3r/GUI/MainFrame.hpp
+@@ -389,6 +389,13 @@ public:
+     //AuxiliaryPanel*       m_auxiliary{ nullptr };
+     MultiMachinePage*     m_multi_machine{ nullptr };
+     ProjectPanel*         m_project{ nullptr };
++    // MultiACE durable rev5: stock MultiACE site tab, beside Project.
++    wxPanel*              m_multiace_page{ nullptr };
++    PrinterWebView*       m_multiace_view{ nullptr };
++    wxWindow*             m_multiace_status{ nullptr };
++    std::string           m_multiace_loaded_url;
++    void multiace_tab_activated(bool force_reload = false);
++    void multiace_prompt_address();
+ 
+     CalibrationPanel*     m_calibration{ nullptr };
+     WebViewPanel*         m_webview { nullptr };
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index e8894df..1b7cfb0 100644
+index e8894df..ba3d910 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
 @@ -10,6 +10,9 @@
@@ -245,7 +415,7 @@ index e8894df..1b7cfb0 100644
  #include "libslic3r/filament_mixer.h"
  #include "common_func/common_func.hpp"
  #include "slic3r/Utils/SnapLogClient.hpp"
-@@ -69,6 +72,13 @@
+@@ -69,6 +72,14 @@
  #include <wx/gauge.h>
  #include <wx/slider.h>
  #include <wx/textctrl.h>
@@ -254,12 +424,13 @@ index e8894df..1b7cfb0 100644
 +#include <wx/utils.h> // MultiACE step 3 direct launch helper
 +#include <wx/stdpaths.h>
 +#include <wx/mstream.h> // MultiACE rev3 thumbnail
++#include <wx/display.h> // MultiACE rev7 Sync window fit
 +#include <fstream> // MultiACE step 3 job file
 +#include "libslic3r/MultiAceDirect.hpp" // MultiACE step 3 direct core
  #include <wx/weakref.h>
  #ifdef _WIN32
  #include <wx/richtooltip.h>
-@@ -3142,6 +3152,16 @@ Sidebar::Sidebar(Plater *parent)
+@@ -3142,6 +3153,16 @@ Sidebar::Sidebar(Plater *parent)
      });
      p->m_bpButton_add_filament = add_btn;
  
@@ -276,7 +447,7 @@ index e8894df..1b7cfb0 100644
      h_physical_title->Add(sync_filament_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
      h_physical_title->Add(del_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(4));
      h_physical_title->Add(add_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-@@ -3610,7 +3630,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
+@@ -3610,7 +3631,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
  
              p_mainframe->set_print_button_to_default(print_btn_type);
          } else {
@@ -289,7 +460,7 @@ index e8894df..1b7cfb0 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9125,1642 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9126,1870 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -598,12 +769,49 @@ index e8894df..1b7cfb0 100644
 +// manual / outside-ACE rows preserved. Read-only printer state,
 +// LAN/Tailscale only, no multiACE/firmware setting touched. Other
 +// printers keep the stock dialog exactly.
++//
++// Rev7 (Fabrice 2026-12-29, real photos): routing like before, never
++// blocked. No prepared project (no object on any plate) = direct sync
++// of every spool present into Prepare (8 in Multi 2 ACE at Fabrice),
++// no attribution window. Prepared project = this attribution window
++// on the colors present. The window always fits entirely inside the
++// usable screen area (laptop included): tabs/status and Sync Now /
++// Cancel stay visible, only the middle scrolls, cards and texts are
++// bigger, and an unsliced plate shows a clear message instead of big
++// black Original/Mapped squares. Printer state and project colors are
++// re-read at opening, and "Actualiser" re-reads both without closing.
 +// ---------------------------------------------------------------------------
 +void Sidebar::multiace_sync_dialog()
 +{
 +    PresetBundle* pb = wxGetApp().preset_bundle;
 +    if (pb == nullptr)
 +        return;
++
++    // Rev7 routing first, before any window: objects really present
++    // on a plate decide. Empty project = direct sync of all spools.
++    std::vector<size_t> objects_per_plate;
++    int current_plate = 0;
++    if (auto* plater = wxGetApp().plater()) {
++        auto& plates = plater->get_partplate_list();
++        current_plate = plates.get_curr_plate_index();
++        const int count = std::max(plates.get_plate_count(), 1);
++        for (int i = 0; i < count; ++i) {
++            auto* plate = plates.get_plate(i);
++            objects_per_plate.push_back(
++                plate != nullptr
++                    ? plate->get_objects_on_this_plate().size() : 0);
++        }
++    }
++    size_t objects_total = 0;
++    for (size_t n : objects_per_plate)
++        objects_total += n;
++    if (!multiace::sync_project_prepared(objects_total,
++                                         pb->filament_presets.size())) {
++        sync_multiace_filaments();
++        return;
++    }
++    const int initial_plate =
++        multiace::first_prepared_plate(objects_per_plate, current_plate);
 +
 +    std::string host = wxGetApp().app_config->get("multiace", "printer_host");
 +    if (host.empty())
@@ -650,78 +858,105 @@ index e8894df..1b7cfb0 100644
 +    };
 +
 +    multiace::ParsedState parsed;
-+    const auto state_body = fetch(multiace::kStatePath);
-+    if (!state_body) {
-+        show_error(this, wxString::FromUTF8(
-+            "U1 injoignable ou multiACE absent : palette gardée telle quelle."));
-+        return;
-+    }
-+    try {
-+        multiace::Json state = multiace::Json::parse(*state_body);
-+        if (const auto live_body = fetch(multiace::kLiveDataPath)) {
-+            const multiace::Json live = multiace::Json::parse(*live_body);
-+            if (live.contains("head_ctx") && live["head_ctx"].is_object())
-+                state["head_ctx"] = live["head_ctx"];
++    // Rev7: one fresh-read path, used at opening and by "Actualiser".
++    // Reads into a temporary: a failed refresh keeps the shown state.
++    auto fetch_parsed = [&](std::string& error) -> bool {
++        multiace::ParsedState fresh;
++        const auto state_body = fetch(multiace::kStatePath);
++        if (!state_body) {
++            error = "U1 injoignable ou multiACE absent : "
++                    "palette gardée telle quelle.";
++            return false;
 +        }
-+        if (multiace::detect_mode(state) == multiace::Mode::Head) {
-+            if (const auto query_body =
-+                    fetch("/printer/objects/query?print_task_config")) {
-+                const multiace::Json query = multiace::Json::parse(*query_body);
-+                const multiace::Json status =
-+                    query.value("result", multiace::Json::object())
-+                        .value("status", multiace::Json::object());
-+                if (status.contains("print_task_config") &&
-+                    status["print_task_config"].is_object())
-+                    state["print_task_config"] = status["print_task_config"];
++        try {
++            multiace::Json state = multiace::Json::parse(*state_body);
++            if (const auto live_body = fetch(multiace::kLiveDataPath)) {
++                const multiace::Json live =
++                    multiace::Json::parse(*live_body);
++                if (live.contains("head_ctx") &&
++                    live["head_ctx"].is_object())
++                    state["head_ctx"] = live["head_ctx"];
 +            }
++            if (multiace::detect_mode(state) == multiace::Mode::Head) {
++                if (const auto query_body =
++                        fetch("/printer/objects/query?print_task_config")) {
++                    const multiace::Json query =
++                        multiace::Json::parse(*query_body);
++                    const multiace::Json status =
++                        query.value("result", multiace::Json::object())
++                            .value("status", multiace::Json::object());
++                    if (status.contains("print_task_config") &&
++                        status["print_task_config"].is_object())
++                        state["print_task_config"] =
++                            status["print_task_config"];
++                }
++            }
++            fresh = multiace::parse_state(state, host);
++        } catch (const std::exception&) {
++            error = "Réponse illisible de la U1 : "
++                    "palette gardée telle quelle.";
++            return false;
 +        }
-+        parsed = multiace::parse_state(state, host);
-+    } catch (const std::exception&) {
-+        show_error(this, wxString::FromUTF8(
-+            "Réponse illisible de la U1 : palette gardée telle quelle."));
-+        return;
-+    }
-+    if (parsed.lanes.empty()) {
-+        show_error(this, wxString::FromUTF8(
-+            "Aucune bobine lisible sur la U1 : palette gardée telle quelle."));
-+        return;
++        if (fresh.lanes.empty()) {
++            error = "Aucune bobine lisible sur la U1 : "
++                    "palette gardée telle quelle.";
++            return false;
++        }
++        parsed = fresh;
++        return true;
++    };
++    {
++        std::string error;
++        if (!fetch_parsed(error)) {
++            show_error(this, wxString::FromUTF8(error));
++            return;
++        }
 +    }
 +
 +    std::vector<std::string> colors, types, lane_ids;
-+    if (const auto* opt =
-+            pb->project_config.option<ConfigOptionStrings>("filament_colour"))
-+        colors = opt->values;
-+    if (const auto* opt =
-+            pb->project_config.option<ConfigOptionStrings>("filament_type"))
-+        types = opt->values;
-+    if (const auto* opt =
-+            pb->project_config.option<ConfigOptionStrings>("multiace_lane_id"))
-+        lane_ids = opt->values;
-+    const size_t project_count = pb->filament_presets.size();
++    size_t project_count = 0;
++    std::string fingerprint_before;
++    std::vector<multiace::PaletteRow> current;
++    std::vector<multiace::ProjectColor> project;
++    // Rev7: project colors re-read at opening and by "Actualiser".
++    auto reload_project = [&]() {
++        colors.clear();
++        types.clear();
++        lane_ids.clear();
++        if (const auto* opt = pb->project_config
++                .option<ConfigOptionStrings>("filament_colour"))
++            colors = opt->values;
++        if (const auto* opt = pb->project_config
++                .option<ConfigOptionStrings>("filament_type"))
++            types = opt->values;
++        if (const auto* opt = pb->project_config
++                .option<ConfigOptionStrings>("multiace_lane_id"))
++            lane_ids = opt->values;
++        project_count = pb->filament_presets.size();
++        fingerprint_before = multiace_palette_fingerprint(pb);
++        current.clear();
++        project.clear();
++        for (size_t i = 0; i < project_count; ++i) {
++            multiace::PaletteRow row;
++            row.stable_id =
++                i < lane_ids.size() ? lane_ids[i] : std::string();
++            if (i < colors.size())
++                row.color = colors[i];
++            if (i < types.size() && !types[i].empty())
++                row.material = types[i];
++            row.manual = row.stable_id.empty();
++            current.push_back(row);
++            multiace::ProjectColor pc;
++            if (i < colors.size() && colors[i].size() == 7)
++                pc.color = colors[i];
++            if (i < types.size() && !types[i].empty())
++                pc.material = types[i];
++            project.push_back(pc);
++        }
++    };
++    reload_project();
 +    if (project_count == 0)
 +        return;
-+    const std::string fingerprint_before = multiace_palette_fingerprint(pb);
-+
-+    std::vector<multiace::PaletteRow> current;
-+    for (size_t i = 0; i < project_count; ++i) {
-+        multiace::PaletteRow row;
-+        row.stable_id = i < lane_ids.size() ? lane_ids[i] : std::string();
-+        if (i < colors.size())
-+            row.color = colors[i];
-+        if (i < types.size() && !types[i].empty())
-+            row.material = types[i];
-+        row.manual = row.stable_id.empty();
-+        current.push_back(row);
-+    }
-+    std::vector<multiace::ProjectColor> project;
-+    for (size_t i = 0; i < project_count; ++i) {
-+        multiace::ProjectColor pc;
-+        if (i < colors.size() && colors[i].size() == 7)
-+            pc.color = colors[i];
-+        if (i < types.size() && !types[i].empty())
-+            pc.material = types[i];
-+        project.push_back(pc);
-+    }
 +
 +    auto multiace_color = [](const std::string& hex) {
 +        unsigned int r = 200, g = 200, b = 200;
@@ -770,9 +1005,22 @@ index e8894df..1b7cfb0 100644
 +
 +    auto& plate_list = wxGetApp().plater()->get_partplate_list();
 +    const int plate_count = std::max(plate_list.get_plate_count(), 1);
-+    int plate_index = plate_list.get_curr_plate_index();
++    int plate_index = initial_plate;
 +    if (plate_index < 0 || plate_index >= plate_count)
 +        plate_index = 0;
++
++    // Rev7 fit: whole window inside the usable screen area of the
++    // display holding the slicer, at any resolution / DPI scaling.
++    const wxRect client_area = wxDisplay(this).GetClientArea();
++    const multiace::SyncWindowFit fit = multiace::sync_window_fit(
++        client_area.width, client_area.height,
++        FromDIP(1180), FromDIP(940), FromDIP(24),
++        FromDIP(1080), FromDIP(800));
++    const int thumb_side = fit.columns == 2 ? FromDIP(240) : FromDIP(320);
++    const int content_wrap = std::max(fit.width - FromDIP(72), FromDIP(320));
++    bool plate_has_objects = true;
++    wxString freshness = wxString::FromUTF8(
++        "Imprimante et projet relus à l'ouverture");
 +
 +    bool match_mode = true;
 +    multiace::UsedFilaments shown;
@@ -784,8 +1032,17 @@ index e8894df..1b7cfb0 100644
 +        shown = multiace::UsedFilaments{};
 +        thumb_rgba.clear();
 +        thumb_w = thumb_h = 0;
++        plate_has_objects = false;
 +        std::map<size_t, double> volumes;
 +        if (auto* plate = plate_list.get_plate(index)) {
++            plate_has_objects =
++                !plate->get_objects_on_this_plate().empty();
++            if (!plate_has_objects) {
++                // Empty plate reached by navigation: no source card,
++                // no fallback palette, clear message in rebuild().
++                assignment.assign(project_count, -1);
++                return;
++            }
 +            if (plate->is_slice_result_valid()) {
 +                if (auto* result = plate->get_slice_result())
 +                    volumes = result->print_statistics
@@ -802,7 +1059,7 @@ index e8894df..1b7cfb0 100644
 +                        wxMemoryInputStream stream(png->data(), png->size());
 +                        wxImage image(stream, wxBITMAP_TYPE_PNG);
 +                        if (image.IsOk()) {
-+                            const int side = FromDIP(260);
++                            const int side = thumb_side;
 +                            image = image.Scale(side, side,
 +                                                wxIMAGE_QUALITY_HIGH);
 +                            thumb_w = image.GetWidth();
@@ -836,68 +1093,120 @@ index e8894df..1b7cfb0 100644
 +                 wxDefaultPosition, wxDefaultSize,
 +                 wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
 +    dlg.SetBackgroundColour(wxColour(255, 255, 255));
++    // Rev7: bigger base font for the whole window (children inherit
++    // it at creation), explicit dark-on-white everywhere below.
++    {
++        wxFont font = dlg.GetFont();
++        font.SetPointSize(font.GetPointSize() + 2);
++        dlg.SetFont(font);
++    }
++    auto big_font = [](wxWindow* widget, int delta, bool bold) {
++        wxFont font = widget->GetFont();
++        font.SetPointSize(font.GetPointSize() + delta);
++        if (bold)
++            font.SetWeight(wxFONTWEIGHT_BOLD);
++        widget->SetFont(font);
++    };
 +    auto* outer = new wxBoxSizer(wxVERTICAL);
 +
++    // Tabs + status stay OUTSIDE the scrolled middle: always visible.
 +    auto* tabs = new wxBoxSizer(wxHORIZONTAL);
 +    tabs->AddStretchSpacer(1);
 +    auto* match_btn = new wxButton(&dlg, wxID_ANY, "Match Mapping");
 +    auto* direct_btn = new wxButton(&dlg, wxID_ANY, "Direct Override");
 +    for (wxButton* tab : {match_btn, direct_btn}) {
-+        tab->SetMinSize(wxSize(FromDIP(180), FromDIP(40)));
++        tab->SetMinSize(wxSize(FromDIP(220), FromDIP(52)));
++        big_font(tab, 1, true);
 +        tabs->Add(tab, 0, wxALL, FromDIP(4));
 +    }
 +    tabs->AddStretchSpacer(1);
 +    outer->Add(tabs, 0, wxEXPAND | wxTOP, FromDIP(8));
 +
++    auto* status_label = new wxStaticText(&dlg, wxID_ANY, wxEmptyString);
++    status_label->SetForegroundColour(wxColour(20, 70, 60));
++    status_label->SetBackgroundColour(wxColour(224, 242, 238));
++    big_font(status_label, 1, true);
++    outer->Add(status_label, 0,
++               wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, FromDIP(10));
++
 +    auto* scrolled = new wxScrolledWindow(&dlg, wxID_ANY, wxDefaultPosition,
-+                                          wxDefaultSize, wxVSCROLL);
-+    scrolled->SetScrollRate(0, FromDIP(12));
++                                          wxDefaultSize,
++                                          wxVSCROLL | wxALWAYS_SHOW_SB);
++    scrolled->SetScrollRate(0, FromDIP(24));
 +    scrolled->SetBackgroundColour(wxColour(255, 255, 255));
 +    auto* sizer = new wxBoxSizer(wxVERTICAL);
 +
 +    auto* source_label = new wxStaticText(
-+        scrolled, wxID_ANY, wxString::FromUTF8("Source Filament"));
-+    auto* printer_label = new wxStaticText(
-+        scrolled, wxID_ANY, wxString::FromUTF8("Printer Filament"));
-+    for (wxStaticText* label : {source_label, printer_label}) {
-+        label->SetForegroundColour(wxColour(45, 54, 66));
-+        wxFont font = label->GetFont();
-+        font.SetPointSize(font.GetPointSize() + 1);
-+        label->SetFont(font);
-+        sizer->Add(label, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
-+    }
++        scrolled, wxID_ANY,
++        wxString::FromUTF8("Source Filament  →  Printer Filament"));
++    source_label->SetForegroundColour(wxColour(25, 33, 44));
++    big_font(source_label, 2, true);
++    sizer->Add(source_label, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(14));
 +    auto* grid_panel = new wxPanel(scrolled, wxID_ANY);
 +    grid_panel->SetBackgroundColour(wxColour(255, 255, 255));
-+    auto* grid = new wxFlexGridSizer(0, 4, FromDIP(10), FromDIP(10));
-+    for (int c = 0; c < 4; ++c) grid->AddGrowableCol(c, 1);
++    // Columns follow the fitted window width: no card cut sideways.
++    auto* grid = new wxFlexGridSizer(0, fit.columns,
++                                     FromDIP(16), FromDIP(16));
++    for (int c = 0; c < fit.columns; ++c) grid->AddGrowableCol(c, 1);
 +    grid_panel->SetSizer(grid);
 +    sizer->Add(grid_panel, 0, wxEXPAND | wxALL, FromDIP(12));
 +
 +    auto* note = new wxStaticText(scrolled, wxID_ANY, wxEmptyString);
-+    note->SetForegroundColour(wxColour(90, 100, 112));
-+    sizer->Add(note, 0, wxLEFT | wxRIGHT, FromDIP(12));
++    note->SetForegroundColour(wxColour(35, 44, 56));
++    big_font(note, 1, false);
++    sizer->Add(note, 0, wxLEFT | wxRIGHT, FromDIP(14));
 +
 +    auto* models = new wxBoxSizer(wxHORIZONTAL);
-+    auto* original_box = new wxBoxSizer(wxVERTICAL);
-+    original_box->Add(new wxStaticText(scrolled, wxID_ANY, "Original Model"),
-+                      0, wxBOTTOM, FromDIP(6));
-+    auto* original_view = new wxStaticBitmap(
-+        scrolled, wxID_ANY, wxBitmap(FromDIP(260), FromDIP(260)));
-+    original_box->Add(original_view, 0);
-+    auto* mapped_box = new wxBoxSizer(wxVERTICAL);
-+    mapped_box->Add(new wxStaticText(scrolled, wxID_ANY, "Mapped Model"),
-+                    0, wxBOTTOM, FromDIP(6));
-+    auto* mapped_view = new wxStaticBitmap(
-+        scrolled, wxID_ANY, wxBitmap(FromDIP(260), FromDIP(260)));
-+    mapped_box->Add(mapped_view, 0);
-+    models->Add(original_box, 1, wxALL, FromDIP(12));
-+    models->Add(mapped_box, 1, wxALL, FromDIP(12));
++    auto make_model_box = [&](const char* title, wxStaticBitmap*& view,
++                              wxPanel*& message_panel) {
++        auto* box = new wxBoxSizer(wxVERTICAL);
++        auto* label = new wxStaticText(scrolled, wxID_ANY, title);
++        label->SetForegroundColour(wxColour(25, 33, 44));
++        big_font(label, 1, true);
++        box->Add(label, 0, wxBOTTOM, FromDIP(8));
++        view = new wxStaticBitmap(scrolled, wxID_ANY,
++                                  wxBitmap(thumb_side, thumb_side));
++        box->Add(view, 0);
++        // Unsliced plate: clear light message, never a black square.
++        message_panel = new wxPanel(scrolled, wxID_ANY);
++        message_panel->SetBackgroundColour(wxColour(238, 242, 245));
++        message_panel->SetMinSize(wxSize(thumb_side, FromDIP(150)));
++        auto* message_sizer = new wxBoxSizer(wxVERTICAL);
++        auto* message = new wxStaticText(
++            message_panel, wxID_ANY,
++            wxString::FromUTF8("Miniature indisponible\n"
++                               "Découpe la plaque pour voir\n"
++                               "le modèle ici."));
++        message->SetForegroundColour(wxColour(35, 44, 56));
++        big_font(message, 1, false);
++        message_sizer->AddStretchSpacer(1);
++        message_sizer->Add(message, 0, wxALIGN_CENTER_HORIZONTAL);
++        message_sizer->AddStretchSpacer(1);
++        message_panel->SetSizer(message_sizer);
++        box->Add(message_panel, 0);
++        return box;
++    };
++    wxStaticBitmap* original_view = nullptr;
++    wxStaticBitmap* mapped_view = nullptr;
++    wxPanel* original_message = nullptr;
++    wxPanel* mapped_message = nullptr;
++    models->Add(make_model_box("Original Model", original_view,
++                               original_message),
++                1, wxALL, FromDIP(14));
++    models->Add(make_model_box("Mapped Model", mapped_view, mapped_message),
++                1, wxALL, FromDIP(14));
 +    sizer->Add(models, 0, wxEXPAND);
 +
 +    auto* plate_row = new wxBoxSizer(wxHORIZONTAL);
 +    auto* prev_btn = new wxButton(scrolled, wxID_ANY, "<");
 +    auto* plate_label = new wxStaticText(scrolled, wxID_ANY, wxEmptyString);
 +    auto* next_btn = new wxButton(scrolled, wxID_ANY, ">");
++    for (wxButton* nav : {prev_btn, next_btn}) {
++        nav->SetMinSize(wxSize(FromDIP(56), FromDIP(48)));
++        big_font(nav, 2, true);
++    }
++    plate_label->SetForegroundColour(wxColour(25, 33, 44));
++    big_font(plate_label, 2, true);
 +    plate_row->Add(prev_btn, 0, wxALL, FromDIP(6));
 +    plate_row->Add(plate_label, 0, wxALIGN_CENTER_VERTICAL | wxALL,
 +                   FromDIP(6));
@@ -907,19 +1216,29 @@ index e8894df..1b7cfb0 100644
 +    scrolled->SetSizer(sizer);
 +    outer->Add(scrolled, 1, wxEXPAND);
 +
++    // Buttons OUTSIDE the scrolled middle: Sync Now / Annuler always
++    // visible, whatever the screen height.
 +    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
++    auto* refresh_btn = new wxButton(&dlg, wxID_ANY,
++                                     wxString::FromUTF8("Actualiser"));
 +    auto* reset_btn = new wxButton(&dlg, wxID_ANY,
 +                                   wxString::FromUTF8("Réinitialiser"));
 +    auto* cancel_btn = new wxButton(&dlg, wxID_CANCEL,
 +                                    wxString::FromUTF8("Annuler"));
 +    auto* sync_btn = new wxButton(&dlg, wxID_OK, "Sync Now");
-+    sync_btn->SetMinSize(wxSize(FromDIP(260), FromDIP(48)));
-+    sync_btn->SetBackgroundColour(wxColour(0, 150, 136));
++    const int side_btn_w = fit.columns == 2 ? FromDIP(128) : FromDIP(170);
++    for (wxButton* btn : {refresh_btn, reset_btn, cancel_btn}) {
++        btn->SetMinSize(wxSize(side_btn_w, FromDIP(56)));
++        big_font(btn, 1, false);
++    }
++    sync_btn->SetMinSize(wxSize(fit.columns == 2 ? FromDIP(210)
++                                                 : FromDIP(300),
++                                FromDIP(60)));
++    sync_btn->SetBackgroundColour(wxColour(0, 140, 126));
 +    sync_btn->SetForegroundColour(wxColour(255, 255, 255));
-+    wxFont sync_font = sync_btn->GetFont();
-+    sync_font.SetWeight(wxFONTWEIGHT_BOLD);
-+    sync_font.SetPointSize(sync_font.GetPointSize() + 2);
-+    sync_btn->SetFont(sync_font);
++    big_font(sync_btn, 3, true);
++    buttons->Add(refresh_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT,
++                 FromDIP(10));
 +    buttons->Add(reset_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT,
 +                 FromDIP(10));
 +    buttons->Add(cancel_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT,
@@ -927,8 +1246,14 @@ index e8894df..1b7cfb0 100644
 +    buttons->Add(sync_btn, 1, wxEXPAND);
 +    outer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(12));
 +    dlg.SetSizer(outer);
-+    dlg.SetSize(FromDIP(920), FromDIP(900));
-+    dlg.CentreOnParent();
++    // Rev7 fit: never wider/taller than the usable screen area,
++    // centred inside it (nothing cut top/bottom/sides on a laptop).
++    dlg.SetMinSize(wxSize(std::min(FromDIP(680), fit.width),
++                          std::min(FromDIP(520), fit.height)));
++    dlg.SetSize(fit.width, fit.height);
++    dlg.SetPosition(wxPoint(
++        client_area.x + std::max((client_area.width - fit.width) / 2, 0),
++        client_area.y + std::max((client_area.height - fit.height) / 2, 0)));
 +
 +    std::vector<std::pair<size_t, wxBitmapComboBox*>> choices;
 +    auto bitmap_from_rgba = [&](const std::vector<uint8_t>& rgba) {
@@ -945,10 +1270,14 @@ index e8894df..1b7cfb0 100644
 +        return wxBitmap(image);
 +    };
 +    std::function<void()> refresh_models = [&]() {
-+        if (thumb_rgba.empty()) {
-+            wxBitmap blank(FromDIP(260), FromDIP(260));
-+            original_view->SetBitmap(blank);
-+            mapped_view->SetBitmap(blank);
++        const bool has_thumb = !thumb_rgba.empty();
++        original_view->Show(has_thumb);
++        mapped_view->Show(has_thumb);
++        original_message->Show(!has_thumb);
++        mapped_message->Show(!has_thumb);
++        if (!has_thumb) {
++            scrolled->Layout();
++            scrolled->FitInside();
 +            return;
 +        }
 +        original_view->SetBitmap(bitmap_from_rgba(thumb_rgba));
@@ -969,10 +1298,12 @@ index e8894df..1b7cfb0 100644
 +                                         *parsed.lanes[idx].color);
 +        }
 +        std::vector<uint8_t> rgba = thumb_rgba;
-+        multiace::recolor_rgba(rgba, from_to);
++        multiace::recolor_rgba(rgba, thumb_w, thumb_h, from_to);
 +        mapped_view->SetBitmap(bitmap_from_rgba(rgba));
 +        original_view->Refresh();
 +        mapped_view->Refresh();
++        scrolled->Layout();
++        scrolled->FitInside();
 +    };
 +    std::function<void()> rebuild = [&]() {
 +        choices.clear();
@@ -991,23 +1322,30 @@ index e8894df..1b7cfb0 100644
 +                auto* head = new wxBoxSizer(wxHORIZONTAL);
 +                head->Add(new wxStaticBitmap(
 +                    grid_panel, wxID_ANY,
-+                    multiace_swatch(i < colors.size() ? colors[i] : "", 26)),
-+                    0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
++                    multiace_swatch(i < colors.size() ? colors[i] : "", 38)),
++                    0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
 +                wxString title = wxString::Format(
 +                    wxString::FromUTF8("Filament %d"),
 +                    static_cast<int>(i + 1));
 +                if (i < types.size() && !types[i].empty())
 +                    title += wxString::FromUTF8(" · " + types[i]);
-+                head->Add(new wxStaticText(grid_panel, wxID_ANY, title),
-+                          1, wxALIGN_CENTER_VERTICAL);
-+                cell->Add(head, 0, wxEXPAND | wxBOTTOM, FromDIP(6));
++                auto* title_label =
++                    new wxStaticText(grid_panel, wxID_ANY, title);
++                title_label->SetForegroundColour(wxColour(25, 33, 44));
++                big_font(title_label, 1, true);
++                head->Add(title_label, 1, wxALIGN_CENTER_VERTICAL);
++                cell->Add(head, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
 +                auto* choice = new wxBitmapComboBox(
 +                    grid_panel, wxID_ANY, wxEmptyString, wxDefaultPosition,
-+                    wxSize(FromDIP(200), -1), 0, nullptr, wxCB_READONLY);
++                    wxSize(FromDIP(210), FromDIP(48)), 0, nullptr,
++                    wxCB_READONLY);
++                choice->SetForegroundColour(wxColour(25, 33, 44));
++                choice->SetBackgroundColour(wxColour(255, 255, 255));
++                big_font(choice, 1, false);
 +                for (const multiace::Lane& lane : parsed.lanes)
 +                    choice->Append(wxString::FromUTF8(lane_text(lane)),
 +                                   multiace_swatch(
-+                                       lane.color ? *lane.color : "", 18));
++                                       lane.color ? *lane.color : "", 26));
 +                if (assignment[i] >= 0)
 +                    choice->SetSelection(assignment[i]);
 +                choice->Bind(wxEVT_COMBOBOX, [&](wxCommandEvent&) {
@@ -1017,7 +1355,11 @@ index e8894df..1b7cfb0 100644
 +                cell->Add(choice, 0, wxEXPAND);
 +                grid->Add(cell, 0, wxEXPAND);
 +            }
-+            note->SetLabel(shown.from_slice
++            note->SetLabel(!plate_has_objects
++                ? wxString::FromUTF8(
++                      "Cette plaque est vide : choisis une plaque avec "
++                      "un objet avec les flèches ci-dessous.")
++                : shown.from_slice
 +                ? wxString::FromUTF8(
 +                      "Seules les couleurs présentes sur cette plaque sont "
 +                      "montrées. Choisis la bobine présente pour chacune, "
@@ -1032,12 +1374,14 @@ index e8894df..1b7cfb0 100644
 +                auto* head = new wxBoxSizer(wxHORIZONTAL);
 +                head->Add(new wxStaticBitmap(
 +                    grid_panel, wxID_ANY,
-+                    multiace_swatch(lane.color ? *lane.color : "", 26)),
-+                    0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-+                head->Add(new wxStaticText(
++                    multiace_swatch(lane.color ? *lane.color : "", 38)),
++                    0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
++                auto* lane_label = new wxStaticText(
 +                    grid_panel, wxID_ANY,
-+                    wxString::FromUTF8(lane_text(lane))),
-+                    1, wxALIGN_CENTER_VERTICAL);
++                    wxString::FromUTF8(lane_text(lane)));
++                lane_label->SetForegroundColour(wxColour(25, 33, 44));
++                big_font(lane_label, 1, false);
++                head->Add(lane_label, 1, wxALIGN_CENTER_VERTICAL);
 +                cell->Add(head, 0, wxEXPAND);
 +                grid->Add(cell, 0, wxEXPAND);
 +            }
@@ -1047,7 +1391,20 @@ index e8894df..1b7cfb0 100644
 +                "ACE sont gardés après."),
 +                static_cast<int>(parsed.lanes.size())));
 +        }
-+        note->Wrap(FromDIP(820));
++        note->Wrap(content_wrap);
++        // Status: what was re-read, mode, spools present, colors shown.
++        const char* mode_label = parsed.mode == multiace::Mode::Head
++            ? "Head" : parsed.mode == multiace::Mode::Multi ? "Multi"
++            : "Normal";
++        status_label->SetLabel(wxString::Format(wxString::FromUTF8(
++            "  %s · Mode %s · %d bobines présentes · "
++            "%d couleurs sur la plaque"),
++            freshness, mode_label,
++            static_cast<int>(parsed.lanes.size()),
++            static_cast<int>(shown.indices.size())));
++        status_label->Wrap(content_wrap);
++        // Empty plate in Match Mapping: nothing to sync from here.
++        sync_btn->Enable(!match_mode || !shown.indices.empty());
 +        plate_label->SetLabel(wxString::Format(
 +            "Plate %02d / %02d", plate_index + 1, plate_count));
 +        prev_btn->Enable(plate_index > 0);
@@ -1081,6 +1438,18 @@ index e8894df..1b7cfb0 100644
 +    reset_btn->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
 +        assignment = multiace::default_assignment_used(
 +            project, parsed.lanes, lane_ids, shown.indices);
++        rebuild();
++    });
++    refresh_btn->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
++        std::string error;
++        if (!fetch_parsed(error)) {
++            show_error(&dlg, wxString::FromUTF8(error));
++            return;
++        }
++        reload_project();
++        freshness = wxString::FromUTF8(
++            "Imprimante et projet actualisés");
++        load_plate(plate_index);
 +        rebuild();
 +    });
 +    rebuild();
@@ -1417,6 +1786,23 @@ index e8894df..1b7cfb0 100644
 +    // (ACE + feeders Head), seulement couleurs presentes sur
 +    // l'objet. Display only: assignment, options and the direct
 +    // launch below are unchanged.
++    // Rev7 (Fabrice laptop photo: "Fenêtre coupé aussi", thumbnail
++    // cut at top, filament card 4 cut right, options not visible):
++    // whole window fitted inside the usable screen area at any
++    // resolution/DPI, compact model/printer visuals on short
++    // screens, filament grid columns/choice width from the fitted
++    // width (no card cut sideways), ONE scroll area for the middle
++    // (no nested filament scroll hiding the options), options in
++    // one row, Imprimer/Annuler always visible below the scroll.
++    const wxRect client_area = wxDisplay(this).GetClientArea();
++    const multiace::SyncWindowFit fit = multiace::sync_window_fit(
++        client_area.width, client_area.height,
++        FromDIP(920), FromDIP(1020), FromDIP(24),
++        FromDIP(860), FromDIP(680));
++    const bool compact = fit.height < FromDIP(860);
++    const int thumb_side = compact ? FromDIP(160) : FromDIP(220);
++    const int content_wrap =
++        std::max(fit.width - FromDIP(72), FromDIP(320));
 +    wxDialog dlg(this, wxID_ANY,
 +                 wxString::FromUTF8("Print Preprocessing — MultiACE"),
 +                 wxDefaultPosition, wxDefaultSize,
@@ -1424,8 +1810,9 @@ index e8894df..1b7cfb0 100644
 +    dlg.SetBackgroundColour(wxColour(243, 245, 247));
 +    auto* outer = new wxBoxSizer(wxVERTICAL);
 +    auto* scrolled = new wxScrolledWindow(&dlg, wxID_ANY, wxDefaultPosition,
-+                                          wxDefaultSize, wxVSCROLL);
-+    scrolled->SetScrollRate(0, FromDIP(12));
++                                          wxDefaultSize,
++                                          wxVSCROLL | wxALWAYS_SHOW_SB);
++    scrolled->SetScrollRate(0, FromDIP(24));
 +    scrolled->SetBackgroundColour(wxColour(243, 245, 247));
 +    auto* columns = new wxBoxSizer(wxVERTICAL);
 +
@@ -1472,7 +1859,7 @@ index e8894df..1b7cfb0 100644
 +            wxMemoryInputStream stream(png->data(), png->size());
 +            wxImage image(stream, wxBITMAP_TYPE_PNG);
 +            if (image.IsOk()) {
-+                const int side = FromDIP(240);
++                const int side = thumb_side;
 +                image = image.Scale(side, side, wxIMAGE_QUALITY_HIGH);
 +                thumb_w = image.GetWidth();
 +                thumb_h = image.GetHeight();
@@ -1540,6 +1927,9 @@ index e8894df..1b7cfb0 100644
 +        dc.SetPen(wxPen(wxColour(35, 180, 90), 1));
 +        dc.DrawCircle(FromDIP(168), FromDIP(132), FromDIP(7));
 +        dc.SelectObject(wxNullBitmap);
++        if (compact)
++            visual = wxBitmap(visual.ConvertToImage().Scale(
++                FromDIP(165), FromDIP(128), wxIMAGE_QUALITY_HIGH));
 +        printer_row->Add(new wxStaticBitmap(
 +            printer_card.second, wxID_ANY, visual),
 +            0, wxALL, FromDIP(8));
@@ -1560,14 +1950,16 @@ index e8894df..1b7cfb0 100644
 +    // vertical scroll beyond 8 cards), each menu offering every
 +    // lane: all ACE spools and Head feeders.
 +    auto spools_card = card(columns, "Configure Filaments");
-+    auto* spools_scroll = new wxScrolledWindow(
-+        spools_card.second, wxID_ANY, wxDefaultPosition,
-+        wxSize(FromDIP(760), FromDIP(300)), wxVSCROLL);
-+    spools_scroll->SetScrollRate(0, FromDIP(12));
-+    spools_scroll->SetBackgroundColour(wxColour(255, 255, 255));
-+    const int per_row = used.indices.size() <= 4
-+        ? int(std::max<size_t>(used.indices.size(), 1)) : 4;
-+    auto* grid = new wxFlexGridSizer(0, per_row, FromDIP(10), FromDIP(10));
++    // Rev7: grid directly in the card (single outer scroll), columns
++    // from the fitted width so the last card is never cut right.
++    wxWindow* spools_scroll = spools_card.second;
++    const int per_row = std::min<int>(
++        fit.columns,
++        int(std::max<size_t>(used.indices.size(), 1)));
++    const int choice_width = std::max(
++        (fit.width - FromDIP(72) - (per_row - 1) * FromDIP(12)) / per_row,
++        FromDIP(170));
++    auto* grid = new wxFlexGridSizer(0, per_row, FromDIP(12), FromDIP(12));
 +    for (int c = 0; c < per_row; ++c) grid->AddGrowableCol(c, 1);
 +    std::vector<std::pair<size_t, wxBitmapComboBox*>> choices;
 +    for (size_t i : used.indices) {
@@ -1609,7 +2001,9 @@ index e8894df..1b7cfb0 100644
 +        cell->Add(head_row, 0, wxEXPAND | wxBOTTOM, FromDIP(6));
 +        auto* choice = new wxBitmapComboBox(
 +            spools_scroll, wxID_ANY, wxEmptyString, wxDefaultPosition,
-+            wxSize(FromDIP(230), -1), 0, nullptr, wxCB_READONLY);
++            wxSize(choice_width, FromDIP(44)), 0, nullptr, wxCB_READONLY);
++        choice->SetForegroundColour(wxColour(25, 33, 44));
++        choice->SetBackgroundColour(wxColour(255, 255, 255));
 +        for (const multiace::Lane& lane : parsed.lanes)
 +            choice->Append(
 +                wxString::FromUTF8(multiace_lane_text(lane)),
@@ -1619,9 +2013,7 @@ index e8894df..1b7cfb0 100644
 +        cell->Add(choice, 0, wxEXPAND);
 +        grid->Add(cell, 0, wxEXPAND);
 +    }
-+    spools_scroll->SetSizer(grid);
-+    spools_scroll->FitInside();
-+    spools_card.first->Add(spools_scroll, 1, wxEXPAND | wxALL, FromDIP(8));
++    spools_card.first->Add(grid, 0, wxEXPAND | wxALL, FromDIP(8));
 +
 +    // Live thumbnail recolor: whole object, every part of a changed
 +    // color (shadows/highlights kept by the core remap), background
@@ -1637,7 +2029,7 @@ index e8894df..1b7cfb0 100644
 +                from_to.emplace_back(colors[idx], *lane.color);
 +        }
 +        std::vector<uint8_t> rgba = thumb_rgba;
-+        multiace::recolor_rgba(rgba, from_to);
++        multiace::recolor_rgba(rgba, thumb_w, thumb_h, from_to);
 +        wxImage image(thumb_w, thumb_h);
 +        unsigned char* rgb = image.GetData();
 +        image.InitAlpha();
@@ -1667,13 +2059,15 @@ index e8894df..1b7cfb0 100644
 +                                wxString::FromUTF8("Dynamic flow"));
 +    auto* cam = new wxCheckBox(options_card.second, wxID_ANY,
 +                               wxString::FromUTF8("Timelapse"));
++    auto* options_row = new wxBoxSizer(wxHORIZONTAL);
 +    for (wxCheckBox* option : {bed, flow, cam}) {
-+        option->SetForegroundColour(wxColour(45, 54, 66));
++        option->SetForegroundColour(wxColour(35, 44, 56));
 +        wxFont font = option->GetFont();
-+        font.SetPointSize(font.GetPointSize() + 1);
++        font.SetPointSize(font.GetPointSize() + 2);
 +        option->SetFont(font);
-+        options_card.first->Add(option, 0, wxALL, FromDIP(10));
++        options_row->Add(option, 1, wxALL, FromDIP(10));
 +    }
++    options_card.first->Add(options_row, 0, wxEXPAND);
 +    bed->SetValue(remembered("print_bed"));
 +    flow->SetValue(remembered("print_flow"));
 +    cam->SetValue(remembered("print_cam"));
@@ -1681,7 +2075,7 @@ index e8894df..1b7cfb0 100644
 +        "Lancement direct, sans Preflight · échanges ACE "
 +        "automatiques. Si le direct refuse avant envoi, la "
 +        "confirmation Preflight reste proposée en secours."), false);
-+    note->Wrap(FromDIP(700));
++    note->Wrap(content_wrap);
 +    options_card.first->Add(note, 0, wxALL, FromDIP(10));
 +    scrolled->SetSizer(columns);
 +    scrolled->FitInside();
@@ -1692,7 +2086,7 @@ index e8894df..1b7cfb0 100644
 +    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
 +    auto* send_btn = new wxButton(&dlg, wxID_OK,
 +                                  wxString::FromUTF8("Imprimer"));
-+    send_btn->SetMinSize(wxSize(FromDIP(520), FromDIP(64)));
++    send_btn->SetMinSize(wxSize(FromDIP(320), FromDIP(60)));
 +    send_btn->SetBackgroundColour(wxColour(30, 95, 235));
 +    send_btn->SetForegroundColour(wxColour(255, 255, 255));
 +    wxFont send_font = send_btn->GetFont();
@@ -1701,14 +2095,19 @@ index e8894df..1b7cfb0 100644
 +    send_btn->SetFont(send_font);
 +    auto* cancel_btn = new wxButton(&dlg, wxID_CANCEL,
 +                                    wxString::FromUTF8("Annuler"));
-+    cancel_btn->SetMinSize(wxSize(FromDIP(140), FromDIP(64)));
++    cancel_btn->SetMinSize(wxSize(FromDIP(150), FromDIP(60)));
 +    buttons->Add(cancel_btn, 0, wxEXPAND | wxRIGHT, FromDIP(10));
 +    buttons->Add(send_btn, 1, wxEXPAND);
 +    outer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(12));
 +    dlg.SetSizer(outer);
-+    dlg.SetMinSize(wxSize(FromDIP(760), FromDIP(720)));
-+    dlg.SetSize(FromDIP(920), FromDIP(1020));
-+    dlg.CentreOnParent();
++    // Rev7 fit: entirely inside the usable screen area, centred in
++    // it; minimum size capped to the fit so it can never overflow.
++    dlg.SetMinSize(wxSize(std::min(FromDIP(620), fit.width),
++                          std::min(FromDIP(520), fit.height)));
++    dlg.SetSize(fit.width, fit.height);
++    dlg.SetPosition(wxPoint(
++        client_area.x + std::max((client_area.width - fit.width) / 2, 0),
++        client_area.y + std::max((client_area.height - fit.height) / 2, 0)));
 +    if (dlg.ShowModal() != wxID_OK)
 +        return;
 +
@@ -1932,7 +2331,7 @@ index e8894df..1b7cfb0 100644
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9291,6 +10950,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +11179,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -1957,7 +2356,7 @@ index e8894df..1b7cfb0 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -15838,6 +17515,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +17744,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -1978,7 +2377,7 @@ index e8894df..1b7cfb0 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +17654,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +17883,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -2005,7 +2404,7 @@ index e8894df..1b7cfb0 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +17699,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +17928,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
@@ -2128,171 +2527,3 @@ index d550eb4..d1d7850 100644
  
  if(NOT DEFINED BBL_RELEASE_TO_PUBLIC)
  set(BBL_RELEASE_TO_PUBLIC "1")
-diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
---- a/src/slic3r/GUI/MainFrame.cpp
-+++ b/src/slic3r/GUI/MainFrame.cpp
-@@ -72,6 +72,10 @@
- #include "ConfigWizard.hpp"
- #include "Widgets/WebView.hpp"
- #include "DailyTips.hpp"
-+#include "libslic3r/MultiAceSync.hpp" // MultiACE rev5 tab address guard
-+#include <wx/button.h>
-+#include <wx/stattext.h>
-+#include <wx/textdlg.h>
- 
- #ifdef _WIN32
- #include <dbt.h>
-@@ -1245,6 +1249,9 @@
-             }
-         }
- 
-+        if (panel == m_multiace_page)
-+            multiace_tab_activated();
-+
-         if (panel)
-             panel->SetFocus();
- 
-@@ -1311,6 +1318,55 @@
-     m_project->SetBackgroundColour(*wxWHITE);
-     m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
- 
-+    // MultiACE durable rev5 (Fabrice 2026-12-29): "MultiACE" tab right
-+    // beside Project, showing the printer's own stock MultiACE site
-+    // (http://<printer>/multiace/) in a second PrinterWebView, exactly
-+    // as served. We only display it: no multiACE setting is touched by
-+    // us, the user acts in the stock page. Loaded lazily on first
-+    // activation, LAN/Tailscale address only (same guard and same
-+    // stored address as MultiACE Sync / direct print).
-+    {
-+        m_multiace_page = new wxPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-+        m_multiace_page->SetBackgroundColour(*wxWHITE);
-+        auto* multiace_sizer = new wxBoxSizer(wxVERTICAL);
-+        auto* multiace_bar = new wxBoxSizer(wxHORIZONTAL);
-+        auto* multiace_title = new wxStaticText(m_multiace_page, wxID_ANY,
-+            wxString::FromUTF8("Site MultiACE d'origine de l'imprimante"));
-+        multiace_title->SetForegroundColour(wxColour(30, 35, 42));
-+        auto* multiace_reload = new wxButton(m_multiace_page, wxID_ANY,
-+            wxString::FromUTF8("Recharger"));
-+        auto* multiace_address = new wxButton(m_multiace_page, wxID_ANY,
-+            wxString::FromUTF8("Changer d'adresse"));
-+        multiace_bar->Add(multiace_title, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(10));
-+        multiace_bar->Add(multiace_reload, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
-+        multiace_bar->Add(multiace_address, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
-+        auto* multiace_status = new wxStaticText(m_multiace_page, wxID_ANY, wxEmptyString);
-+        multiace_status->SetForegroundColour(wxColour(105, 115, 128));
-+        m_multiace_status = multiace_status;
-+        m_multiace_view = new PrinterWebView(m_multiace_page);
-+        multiace_sizer->Add(multiace_bar, 0, wxEXPAND | wxTOP | wxBOTTOM, FromDIP(6));
-+        multiace_sizer->Add(multiace_status, 0, wxEXPAND | wxLEFT | wxBOTTOM, FromDIP(10));
-+        multiace_sizer->Add(m_multiace_view, 1, wxEXPAND);
-+        m_multiace_page->SetSizer(multiace_sizer);
-+        multiace_reload->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-+            multiace_tab_activated(true);
-+        });
-+        multiace_address->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-+            multiace_prompt_address();
-+        });
-+        // Clear message instead of a silent blank page when the printer
-+        // cannot be reached (stock page itself stays untouched).
-+        m_multiace_page->Bind(wxEVT_WEBVIEW_ERROR, [this](wxWebViewEvent& evt) {
-+            if (auto* status = dynamic_cast<wxStaticText*>(m_multiace_status))
-+                status->SetLabel(wxString::FromUTF8(
-+                    "Imprimante injoignable ou site MultiACE absent : "
-+                    "vérifie que la U1 est allumée, sur le même réseau "
-+                    "local ou Tailscale, puis Recharger."));
-+            evt.Skip();
-+        });
-+        m_tabpanel->AddPage(m_multiace_page, "MultiACE", std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
-+    }
-+
-     m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-     m_calibration->SetBackgroundColour(*wxWHITE);
-     m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1327,6 +1383,70 @@
-             m_plater->on_filaments_change(full_config.option<ConfigOptionStrings>("filament_colour")->values.size());
-         }
-     }
-+}
-+
-+// MultiACE durable rev5: stock MultiACE site tab (see constructor).
-+// Address resolution mirrors MultiACE Sync / direct print exactly:
-+// stored multiace/printer_host first, else the printer preset
-+// print_host, LAN/Tailscale guard, prompt when missing or refused.
-+void MainFrame::multiace_prompt_address()
-+{
-+    std::string host = wxGetApp().app_config->get("multiace", "printer_host");
-+    const wxString entered = wxGetTextFromUser(
-+        wxString::FromUTF8("Adresse de la U1 sur le réseau local ou Tailscale\n"
-+                           "(exemple : 192.168.1.50 ou 100.x.x.x, sans http://) :"),
-+        wxString::FromUTF8("Onglet MultiACE"),
-+        wxString::FromUTF8(host), this);
-+    if (entered.empty())
-+        return;
-+    host = multiace::normalize_printer_host(entered.ToStdString());
-+    if (!multiace::printer_host_allowed(host)) {
-+        if (auto* status = dynamic_cast<wxStaticText*>(m_multiace_status))
-+            status->SetLabel(wxString::FromUTF8(
-+                "Adresse refusée : réseau local ou Tailscale seulement."));
-+        return;
-+    }
-+    wxGetApp().app_config->set("multiace", "printer_host", host);
-+    m_multiace_loaded_url.clear();
-+    multiace_tab_activated(true);
-+}
-+
-+void MainFrame::multiace_tab_activated(bool force_reload)
-+{
-+    if (m_multiace_view == nullptr)
-+        return;
-+    auto* status = dynamic_cast<wxStaticText*>(m_multiace_status);
-+    // Other printers / no ACE: tab stays visible (discoverable) with a
-+    // clear message, nothing is loaded and nothing is touched.
-+    const std::string model = wxGetApp().preset_bundle
-+        ? wxGetApp().preset_bundle->printers.get_edited_preset().config.opt_string("printer_model")
-+        : std::string();
-+    if (!boost::icontains(model, "Snapmaker") || !boost::icontains(model, "U1")) {
-+        if (status)
-+            status->SetLabel(wxString::FromUTF8(
-+                "Onglet MultiACE : imprimante Snapmaker U1 avec MultiACE seulement."));
-+        return;
-+    }
-+    std::string host = wxGetApp().app_config->get("multiace", "printer_host");
-+    if (host.empty() && wxGetApp().preset_bundle)
-+        host = wxGetApp().preset_bundle->printers.get_edited_preset().config.opt_string("print_host");
-+    host = multiace::normalize_printer_host(host);
-+    if (!multiace::printer_host_allowed(host)) {
-+        if (status)
-+            status->SetLabel(wxString::FromUTF8(
-+                "Adresse de la U1 non configurée : clique Changer d'adresse."));
-+        return;
-+    }
-+    const std::string url = multiace::multiace_page_url(host);
-+    if (url.empty())
-+        return;
-+    if (!force_reload && url == m_multiace_loaded_url)
-+        return; // already showing the stock page, keep its state
-+    m_multiace_loaded_url = url;
-+    if (status)
-+        status->SetLabel(wxString::FromUTF8("Chargement du site MultiACE d'origine…"));
-+    wxString wx_url = wxString::FromUTF8(url);
-+    m_multiace_view->load_url(wx_url);
- }
- 
- // SoftFever
-diff --git a/src/slic3r/GUI/MainFrame.hpp b/src/slic3r/GUI/MainFrame.hpp
---- a/src/slic3r/GUI/MainFrame.hpp
-+++ b/src/slic3r/GUI/MainFrame.hpp
-@@ -389,6 +389,13 @@
-     //AuxiliaryPanel*       m_auxiliary{ nullptr };
-     MultiMachinePage*     m_multi_machine{ nullptr };
-     ProjectPanel*         m_project{ nullptr };
-+    // MultiACE durable rev5: stock MultiACE site tab, beside Project.
-+    wxPanel*              m_multiace_page{ nullptr };
-+    PrinterWebView*       m_multiace_view{ nullptr };
-+    wxWindow*             m_multiace_status{ nullptr };
-+    std::string           m_multiace_loaded_url;
-+    void multiace_tab_activated(bool force_reload = false);
-+    void multiace_prompt_address();
- 
-     CalibrationPanel*     m_calibration{ nullptr };
-     WebViewPanel*         m_webview { nullptr };

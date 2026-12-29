@@ -138,6 +138,50 @@ int main() {
         assert(direct.rows[7].color == std::optional<std::string>("#FF0000"));
     }
 
+    // Rev7 routing: prepared project = attribution window, otherwise
+    // direct sync of every spool (never blocked). Empty project
+    // (default palette rows, no object) = direct sync route.
+    assert(!sync_project_prepared(0, 0));
+    assert(!sync_project_prepared(0, 4));   // palette seule, aucun objet
+    assert(!sync_project_prepared(0, 8));
+    assert(!sync_project_prepared(3, 0));   // objets, aucun filament projet
+    assert(sync_project_prepared(1, 1));
+    assert(sync_project_prepared(5, 8));
+    // First prepared plate: current when it holds objects, else the
+    // first plate that does, -1 = no project (direct sync).
+    assert(first_prepared_plate({0, 0, 0}, 0) == -1);
+    assert(first_prepared_plate({}, 0) == -1);
+    assert(first_prepared_plate({2, 0, 1}, 0) == 0);
+    assert(first_prepared_plate({2, 0, 1}, 2) == 2);
+    assert(first_prepared_plate({0, 3, 1}, 0) == 1);
+    assert(first_prepared_plate({0, 0, 4}, 1) == 2);
+    assert(first_prepared_plate({0, 3}, 9) == 1);
+    assert(first_prepared_plate({0, 3}, -1) == 1);
+
+    // Rev7 window fit: never larger than the usable screen area.
+    // Desired 1180x940, margin 24, 4 cols >= 1080, 3 cols >= 800.
+    {
+        auto fit = [](int cw, int ch) {
+            return sync_window_fit(cw, ch, 1180, 940, 24, 1080, 800);
+        };
+        SyncWindowFit big = fit(1920, 1040);       // grand écran
+        assert(big.width == 1180 && big.height == 940 && big.columns == 4);
+        SyncWindowFit laptop = fit(1366, 728);     // portable 1366x768
+        assert(laptop.width == 1180 && laptop.height == 704);
+        assert(laptop.height <= 728 && laptop.columns == 4);
+        SyncWindowFit scaled = fit(1024, 576);     // 1280x720 à 125 %
+        assert(scaled.width == 1000 && scaled.height == 552);
+        assert(scaled.width <= 1024 && scaled.height <= 576);
+        assert(scaled.columns == 3);
+        SyncWindowFit small = fit(800, 500);
+        assert(small.width == 776 && small.height == 476);
+        assert(small.columns == 2);
+        SyncWindowFit tiny = fit(640, 400);
+        assert(tiny.width <= 640 && tiny.height <= 400 && tiny.columns == 2);
+        SyncWindowFit exact = fit(1180, 940);
+        assert(exact.width <= 1180 && exact.height <= 940);
+    }
+
     std::puts("test_multiace_sync OK");
     return 0;
 }
