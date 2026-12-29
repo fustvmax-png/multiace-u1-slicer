@@ -74,6 +74,35 @@ inline bool printer_host_allowed(const std::string& raw) {
     return ends(".local") || ends(".ts.net") || ends(".lan") || ends(".home");
 }
 
+// Rev5 tab: normalize a user/preset printer address the same way the
+// GUI always has (strip scheme, credentials and path), then build the
+// stock MultiACE site URL. The page is the printer's own
+// http://<host>/multiace/ (same origin as /multiace/api/state; the
+// tablet app loads exactly origin + "/multiace/"). Empty when the
+// LAN/Tailscale guard refuses the host: nothing is loaded then.
+inline std::string normalize_printer_host(std::string host) {
+    const size_t scheme = host.find("://");
+    if (scheme != std::string::npos)
+        host = host.substr(scheme + 3);
+    const size_t at = host.rfind('@');
+    if (at != std::string::npos)
+        host = host.substr(at + 1);
+    const size_t slash = host.find('/');
+    if (slash != std::string::npos)
+        host = host.substr(0, slash);
+    const size_t b = host.find_first_not_of(" \t");
+    if (b == std::string::npos)
+        return std::string();
+    return host.substr(b, host.find_last_not_of(" \t") - b + 1);
+}
+
+inline std::string multiace_page_url(const std::string& raw_host) {
+    const std::string host = normalize_printer_host(raw_host);
+    if (!printer_host_allowed(host))
+        return std::string();
+    return "http://" + host + "/multiace/";
+}
+
 inline constexpr const char* kStatePath = "/multiace/api/state";
 inline constexpr const char* kLiveDataPath = "/multiace/api/preflight/livedata";
 inline constexpr int kConnectTimeoutSec = 3;
@@ -145,6 +174,82 @@ inline SyncPlan plan_sync(const std::vector<PaletteRow>& current,
     }
     plan.apply = true;
     return plan;
+}
+
+// --- Rev4 Sync window (replaces stock Sync Filament Information) -----
+// Fabrice 2026-12-29: source cards = only colors present/used on the
+// object/plate (same slice-volume source as rev3, fallback all when
+// unsliced), printer menus = spools present on the printer, every
+// ACE lane / Head feeder. No absent color imposed.
+//
+// Match Mapping: palette count unchanged; each shown source row takes
+// the chosen lane's real color/material/identity. Rows not shown
+// (unused on this plate) stay byte-identical. One lane cannot be
+// mapped twice (duplicate identity would corrupt later syncs), and
+// an empty / colorless lane cannot be mapped (no invented color).
+// assignment is full project size, -1 for rows not shown.
+inline SyncPlan plan_match_mapping(const std::vector<PaletteRow>& current,
+                                   const std::vector<size_t>& shown,
+                                   const std::vector<Lane>& lanes,
+                                   const std::vector<int>& assignment) {
+    SyncPlan plan;
+    plan.lane_count = static_cast<int>(lanes.size());
+    if (lanes.empty()) {
+        plan.reason = "Aucune voie lisible : palette gardée telle quelle.";
+        return plan;
+    }
+    if (shown.empty() || assignment.size() != current.size()) {
+        plan.reason = "Aucune couleur présente à associer : palette gardée telle quelle.";
+        return plan;
+    }
+    plan.rows = current;
+    plan.old_to_new.resize(current.size());
+    for (size_t i = 0; i < current.size(); ++i)
+        plan.old_to_new[i] = static_cast<int>(i);
+    std::vector<bool> lane_taken(lanes.size(), false);
+    for (size_t idx : shown) {
+        if (idx >= current.size()) {
+            plan.rows.clear();
+            plan.reason = "Couleur source inconnue : palette gardée telle quelle.";
+            return plan;
+        }
+        const int lane_idx = assignment[idx];
+        if (lane_idx < 0 || lane_idx >= static_cast<int>(lanes.size())) {
+            plan.rows.clear();
+            plan.reason = "Choisis une bobine pour chaque couleur présente.";
+            return plan;
+        }
+        if (lane_taken[lane_idx]) {
+            plan.rows.clear();
+            plan.reason = "La même bobine est choisie deux fois : "
+                          "une bobine par couleur présente.";
+            return plan;
+        }
+        lane_taken[lane_idx] = true;
+        const Lane& lane = lanes[lane_idx];
+        if (!lane.ready || !lane.color) {
+            plan.rows.clear();
+            plan.reason = "Bobine vide choisie : choisis une bobine présente.";
+            return plan;
+        }
+        PaletteRow& row = plan.rows[idx];
+        row.stable_id = lane.stable_id;
+        row.color = lane.color;
+        row.material = lane.material;
+        row.manual = false;
+    }
+    plan.apply = true;
+    return plan;
+}
+
+// Direct Override: palette becomes every lane present on the printer
+// (Normal 4, Multi 4/8/12/16, Head 7/10/13/16 feeders included),
+// manual / outside-ACE rows preserved after the lanes. Same proven
+// plan as the MultiACE Sync button; kept as its own name so the two
+// stock tabs keep their real, different meanings.
+inline SyncPlan plan_direct_override(const std::vector<PaletteRow>& current,
+                                     const ParsedState& state) {
+    return plan_sync(current, state);
 }
 
 } // namespace multiace

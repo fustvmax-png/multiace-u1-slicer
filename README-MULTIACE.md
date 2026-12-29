@@ -33,3 +33,38 @@ entièrement et en direct quand on change une bobine, ombres et
 reflets gardés, fond inchangé. Indices d'origine préservés :
 les filaments non utilisés ne décalent rien dans le lancement
 direct.
+Rev4 (2026-12-29) : la fenêtre d'origine « Sync Filament
+Information » est remplacée, pour la Snapmaker U1 seulement, par
+notre fenêtre Sync même présentation (Match Mapping / Direct
+Override, Source Filament, Printer Filament, Original Model /
+Mapped Model, navigation plaques, Sync Now). Cartes Source =
+seulement les couleurs présentes/utilisées sur la plaque choisie
+(volumes du tranchage, repli toutes couleurs si non découpée) ;
+menus Printer = bobines présentes sur l'imprimante, toutes voies
+ACE et feeders Head, vraies couleurs. Match Mapping écrit
+couleur/matière/identité des lignes montrées seulement, annulation
+sans changement, rollback si échec ; Direct Override = palette
+devient toutes les bobines présentes, manuels/hors ACE gardés.
+Miniature réelle recolorée entièrement en direct. Le bouton
+MultiACE Sync ouvre la même fenêtre. Autres imprimantes : fenêtre
+d'origine inchangée. Limites : preset filament non renommé par
+Match Mapping (couleur/matière/identité écrites), miniature
+seulement si la plaque est découpée.
+
+## Rev5 — onglet MultiACE (demande Fabrice 2026-12-29)
+
+- Onglet **MultiACE** en haut, juste à côté de **Projet**, affichant le
+  site MultiACE d'origine de l'imprimante tel quel
+  (`http://<adresse U1>/multiace/`, même origine que
+  `/multiace/api/state`), dans une deuxième vue web du type de
+  l'onglet Appareil. Chargement au premier clic seulement, boutons
+  **Recharger** et **Changer d'adresse**, message clair si adresse
+  non configurée, imprimante injoignable ou autre imprimante que la
+  Snapmaker U1 (onglet visible, rien chargé alors).
+- Même adresse mémorisée et même garde réseau local/Tailscale que
+  MultiACE Sync et l'impression directe. Nous ne touchons aucun
+  réglage multiACE : l'utilisateur agit dans la page d'origine.
+- Basé sur rev4 (fenêtre Sync incluse, impression directe intacte).
+- À prouver en vrai : onglet visible à côté de Projet, page
+  d'origine affichée et utilisable, rechargement, adresse changée,
+  message si U1 éteinte, autre imprimante sans chargement.

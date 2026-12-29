@@ -23,6 +23,12 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev4 : la fenêtre d'origine **Sync Filament Information** est
+  remplacée pour la U1 par notre fenêtre Sync (Match Mapping /
+  Direct Override, Original/Mapped Model, plaques, Sync Now) :
+  Source = couleurs présentes sur la plaque, Printer = toutes les
+  bobines présentes ACE/feeders. Le bouton MultiACE Sync ouvre la
+  même fenêtre. Autres imprimantes inchangées.
 - **Imprimer lance directement, sans confirmation Preflight.**
   Il n'existe aucun endpoint multiACE/Moonraker d'origine qui prépare
   un fichier avec nos choix (l'inbox ouvre le Preflight web, la file
@@ -94,3 +100,21 @@ séparée, **artefact seulement, aucune Release, rien publié**.
 Rien n'est « réglé » avant ce test réel, puis Head 7 et Normal 4.
 Non officiel, non affilié à Snapmaker. AGPL-3.0, crédits dans
 `NOTICE-MULTIACE.md`. Aucune donnée personnelle dans ce paquet.
+
+## Rev5 — onglet MultiACE (demande Fabrice 2026-12-29)
+
+- Onglet **MultiACE** en haut, juste à côté de **Projet**, affichant le
+  site MultiACE d'origine de l'imprimante tel quel
+  (`http://<adresse U1>/multiace/`, même origine que
+  `/multiace/api/state`), dans une deuxième vue web du type de
+  l'onglet Appareil. Chargement au premier clic seulement, boutons
+  **Recharger** et **Changer d'adresse**, message clair si adresse
+  non configurée, imprimante injoignable ou autre imprimante que la
+  Snapmaker U1 (onglet visible, rien chargé alors).
+- Même adresse mémorisée et même garde réseau local/Tailscale que
+  MultiACE Sync et l'impression directe. Nous ne touchons aucun
+  réglage multiACE : l'utilisateur agit dans la page d'origine.
+- Basé sur rev4 (fenêtre Sync incluse, impression directe intacte).
+- À prouver en vrai : onglet visible à côté de Projet, page
+  d'origine affichée et utilisable, rechargement, adresse changée,
+  message si U1 éteinte, autre imprimante sans chargement.
