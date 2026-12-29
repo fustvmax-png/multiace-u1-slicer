@@ -19,11 +19,11 @@ jobs:
         with:
           path: overlay-repo
           lfs: 'false'
-      - name: Checkout OrcaSlicer 2.5.4
+      - name: Checkout OrcaSlicer 2.5.5
         uses: actions/checkout@v7
         with:
           repository: OrcaSlicer/OrcaSlicer
-          ref: v2.5.4
+          ref: v2.5.5
           path: orca-src
           lfs: 'false'
       - name: Apply MultiACE modifications
@@ -67,7 +67,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: orca-src/deps/build/OrcaSlicer_dep
-          key: windows-x64-clang-deps-orca254-${{ hashFiles('orca-src/deps/**') }}
+          key: windows-x64-clang-deps-orca255-${{ hashFiles('orca-src/deps/**') }}
       - name: Build dependencies
         if: steps.deps-cache.outputs.cache-hit != 'true'
         shell: pwsh
@@ -142,7 +142,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-      - name: Attach assets to draft release v2.5.8
+      - name: Attach assets to draft release v2.5.9
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -151,14 +151,14 @@ jobs:
           git -C overlay-repo archive --format=zip -o "$env:RUNNER_TEMP/MultiACE-U1-Slicer-source.zip" HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $assets += Get-Item "$env:RUNNER_TEMP/MultiACE-U1-Slicer-source.zip"
-          gh release view v2.5.8 --repo $env:GITHUB_REPOSITORY *> $null
+          gh release view v2.5.9 --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create v2.5.8 --repo $env:GITHUB_REPOSITORY --draft --title "MultiACE U1 Slicer v2.5.8 — Windows x64 + Mac universel" --notes-file overlay-repo/RELEASE-NOTES.md
+            gh release create v2.5.9 --repo $env:GITHUB_REPOSITORY --draft --title "MultiACE U1 Slicer v2.5.9 — Windows x64 + Mac universel" --notes-file overlay-repo/RELEASE-NOTES.md
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          gh release upload v2.5.8 $assets.FullName --clobber --repo $env:GITHUB_REPOSITORY
+          gh release upload v2.5.9 $assets.FullName --clobber --repo $env:GITHUB_REPOSITORY
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Host "Assets attached to DRAFT release v2.5.8 (not published yet)."
+          Write-Host "Assets attached to DRAFT release v2.5.9 (not published yet)."
 
       - name: Upload failure logs
         if: failure()
