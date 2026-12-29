@@ -1,0 +1,38 @@
+name: Extract Etape2 Zip Temporary
+on:
+  push:
+    branches: [test-snapmaker-durable-etape2-20261229]
+    paths: ['.github/workflows/extract-etape2.yml']
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape2-20261229
+          fetch-depth: 0
+      - name: Verify and extract
+        run: |
+          set -euo pipefail
+          echo "6cf1a929314371542c11ae23cac7d0553f94f0d9f2472da15f4f775ba9eb1905  snapmaker-durable-step2-build-repo.zip" | sha256sum -c -
+          unzip -l snapmaker-durable-step2-build-repo.zip
+          mkdir -p /tmp/etape2 && unzip -o snapmaker-durable-step2-build-repo.zip -d /tmp/etape2
+          find /tmp/etape2 -type f | sort
+          test -f /tmp/etape2/.github/workflows/build-windows.yml
+          test -f /tmp/etape2/multiace.patch
+          test -d /tmp/etape2/overlay
+          test -d /tmp/etape2/tests
+          test -f /tmp/etape2/README.md
+          test -f /tmp/etape2/README-MULTIACE.md
+          test -f /tmp/etape2/NOTICE-MULTIACE.md
+          grep -q "MultiACE Snapmaker Durable Etape 2" /tmp/etape2/.github/workflows/build-windows.yml
+          git rm -r --quiet --ignore-unmatch .github docs overlay tests .gitignore LICENSE README.md README-MULTIACE.md NOTICE-MULTIACE.md RELEASE.md multiace.patch snapmaker-durable-step2-build-repo.zip || true
+          cp -a /tmp/etape2/. .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "test(etape2): extraction du zip slicer durable Snapmaker a la racine"
+          git push origin HEAD:test-snapmaker-durable-etape2-20261229
