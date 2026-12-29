@@ -28,8 +28,11 @@ jobs:
           test -f /tmp/etape2/README-MULTIACE.md
           test -f /tmp/etape2/NOTICE-MULTIACE.md
           grep -q "MultiACE Snapmaker Durable Etape 2" /tmp/etape2/.github/workflows/build-windows.yml
+          mkdir -p /tmp/oldwf && cp -a .github/workflows/. /tmp/oldwf/
           git rm -r --quiet --ignore-unmatch .github docs overlay tests .gitignore LICENSE README.md README-MULTIACE.md NOTICE-MULTIACE.md RELEASE.md multiace.patch snapmaker-durable-step2-build-repo.zip || true
           cp -a /tmp/etape2/. .
+          cp .github/workflows/build-windows.yml ./build-windows-etape2.yml.txt
+          rm -rf .github/workflows && mkdir -p .github/workflows && cp -a /tmp/oldwf/. .github/workflows/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
