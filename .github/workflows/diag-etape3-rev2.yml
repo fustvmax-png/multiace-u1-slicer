@@ -15,27 +15,26 @@ jobs:
       - name: Diagnose escape sequences
         shell: bash
         run: |
-          echo '--- backslash-x in patch ---'
-          grep -n '\\x' patches/multiace.patch || true
-          echo '--- non-ascii in patch ---'
-          grep -nP '[^\x00-\x7F]' patches/multiace.patch | head -n 50 || true
-          echo '--- xa9 context ---'
-          grep -n -C 3 'xa9' patches/multiace.patch || true
+          ls -la
+          grep -n 'xa9' multiace.patch || true
+          grep -n -C 2 'xa9' multiace.patch || true
       - name: Fix hex escape followed by hex digit
         shell: bash
         run: |
           cat > /tmp/fix.py <<'PY'
           import re, pathlib
-          p = pathlib.Path('patches/multiace.patch')
+          p = pathlib.Path('multiace.patch')
           s = p.read_text(encoding='utf-8', errors='surrogateescape')
           orig = s
-          s, n = re.subn(r'(\\x[0-9a-fA-F]{2})([0-9a-fA-F])', r'\1" "\2', s)
+          bs = chr(92)
+          pat = re.escape(bs + 'x') + r'([0-9a-fA-F]{2})([0-9a-fA-F])'
+          s, n = re.subn(pat, bs + r'x\1" "\2', s)
           print('replacements', n)
           if s != orig:
               p.write_text(s, encoding='utf-8', errors='surrogateescape')
           PY
           python3 /tmp/fix.py
-          grep -n '\\x' patches/multiace.patch || true
+          grep -n 'xa9' multiace.patch || true
           rm -f .github/workflows/diag-etape3-rev2.yml
           git status --short
           git diff --stat
