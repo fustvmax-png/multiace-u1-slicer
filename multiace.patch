@@ -289,7 +289,7 @@ index e8894df..1b7cfb0 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9125,1577 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9125,1642 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -1409,8 +1409,16 @@ index e8894df..1b7cfb0 100644
 +        }
 +    }
 +
++    // Rev6: page VERTICALE en hauteur comme l'originale Print
++    // Preprocessing (correction Fabrice : "C'est en hauteur
++    // l'original"), de haut en bas : Model Information,
++    // Select Printer, Configure Filaments, Print Preferences,
++    // gros bouton bleu Imprimer en bas. Menus = toutes les voies
++    // (ACE + feeders Head), seulement couleurs presentes sur
++    // l'objet. Display only: assignment, options and the direct
++    // launch below are unchanged.
 +    wxDialog dlg(this, wxID_ANY,
-+                 wxString::FromUTF8("Imprimer la plaque — MultiACE"),
++                 wxString::FromUTF8("Print Preprocessing — MultiACE"),
 +                 wxDefaultPosition, wxDefaultSize,
 +                 wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
 +    dlg.SetBackgroundColour(wxColour(243, 245, 247));
@@ -1419,9 +1427,9 @@ index e8894df..1b7cfb0 100644
 +                                          wxDefaultSize, wxVSCROLL);
 +    scrolled->SetScrollRate(0, FromDIP(12));
 +    scrolled->SetBackgroundColour(wxColour(243, 245, 247));
-+    auto* sizer = new wxBoxSizer(wxVERTICAL);
++    auto* columns = new wxBoxSizer(wxVERTICAL);
 +
-+    auto card = [&](const char* title) {
++    auto card = [&](wxSizer* parent_sizer, const char* title) {
 +        auto* box = new wxStaticBox(scrolled, wxID_ANY,
 +                                    wxString::FromUTF8(title));
 +        box->SetBackgroundColour(wxColour(255, 255, 255));
@@ -1431,8 +1439,9 @@ index e8894df..1b7cfb0 100644
 +        font.SetPointSize(font.GetPointSize() + 1);
 +        box->SetFont(font);
 +        auto* card_sizer = new wxStaticBoxSizer(box, wxVERTICAL);
-+        sizer->Add(card_sizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP,
-+                   FromDIP(12));
++        parent_sizer->Add(card_sizer, 0,
++                          wxEXPAND | wxLEFT | wxRIGHT | wxTOP,
++                          FromDIP(12));
 +        return std::pair<wxStaticBoxSizer*, wxStaticBox*>(card_sizer, box);
 +    };
 +    auto card_text = [&](wxWindow* parent, const wxString& text, bool bold) {
@@ -1447,11 +1456,10 @@ index e8894df..1b7cfb0 100644
 +        return label;
 +    };
 +
-+    auto model_card = card("Modèle");
-+    // Rev3: real sliced-plate thumbnail from the G-code header (the
-+    // same 300x300 PNG the original screen shows), left of the model
-+    // infos like the original page. Recolored live below when a spool
-+    // choice changes; absent thumbnail = no image, nothing invented.
++    // Model Information, real sliced-plate thumbnail
++    // (same 300x300 G-code header PNG as the original screen),
++    // recolored live below; absent thumbnail = no image invented.
++    auto model_card = card(columns, "Model Information");
 +    wxStaticBitmap* thumb_view = nullptr;
 +    std::vector<uint8_t> thumb_rgba;
 +    int thumb_w = 0, thumb_h = 0;
@@ -1464,7 +1472,7 @@ index e8894df..1b7cfb0 100644
 +            wxMemoryInputStream stream(png->data(), png->size());
 +            wxImage image(stream, wxBITMAP_TYPE_PNG);
 +            if (image.IsOk()) {
-+                const int side = FromDIP(190);
++                const int side = FromDIP(240);
 +                image = image.Scale(side, side, wxIMAGE_QUALITY_HIGH);
 +                thumb_w = image.GetWidth();
 +                thumb_h = image.GetHeight();
@@ -1508,18 +1516,55 @@ index e8894df..1b7cfb0 100644
 +    model_row->Add(model_infos, 1, wxEXPAND);
 +    model_card.first->Add(model_row, 0, wxEXPAND);
 +
-+    auto printer_card = card("Imprimante");
-+    printer_card.first->Add(card_text(printer_card.second,
++    // Select Printer, U1 visual, name, mode and lanes.
++    auto printer_card = card(columns, "Select Printer");
++    auto* printer_row = new wxBoxSizer(wxHORIZONTAL);
++    {
++        wxBitmap visual(FromDIP(220), FromDIP(170));
++        wxMemoryDC dc(visual);
++        dc.SetBackground(wxBrush(wxColour(255, 255, 255)));
++        dc.Clear();
++        dc.SetPen(wxPen(wxColour(90, 100, 112), 3));
++        dc.SetBrush(wxBrush(wxColour(248, 249, 250)));
++        dc.DrawRoundedRectangle(FromDIP(35), FromDIP(45),
++                                FromDIP(150), FromDIP(105), FromDIP(8));
++        for (int head = 0; head < 4; ++head) {
++            const int x = FromDIP(58 + head * 36);
++            dc.DrawLine(x, FromDIP(45), x, FromDIP(22));
++            dc.SetBrush(wxBrush(wxColour(35, 42, 52)));
++            dc.DrawRectangle(x - FromDIP(7), FromDIP(58),
++                             FromDIP(14), FromDIP(20));
++            dc.SetBrush(wxBrush(wxColour(248, 249, 250)));
++        }
++        dc.SetBrush(wxBrush(wxColour(35, 180, 90)));
++        dc.SetPen(wxPen(wxColour(35, 180, 90), 1));
++        dc.DrawCircle(FromDIP(168), FromDIP(132), FromDIP(7));
++        dc.SelectObject(wxNullBitmap);
++        printer_row->Add(new wxStaticBitmap(
++            printer_card.second, wxID_ANY, visual),
++            0, wxALL, FromDIP(8));
++    }
++    auto* printer_infos = new wxBoxSizer(wxVERTICAL);
++    printer_infos->Add(card_text(printer_card.second,
 +        wxString::FromUTF8(printer_name), true),
 +        0, wxALL, FromDIP(8));
-+    printer_card.first->Add(card_text(printer_card.second, wxString::Format(
-+        wxString::FromUTF8("Mode %s · %d voies synchronisé" "es"),
++    printer_infos->Add(card_text(printer_card.second, wxString::Format(
++        wxString::FromUTF8("Mode %s · %d voies synchronisées"),
 +        mode_text, static_cast<int>(parsed.lanes.size())), false),
 +        0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
++    printer_row->Add(printer_infos, 1, wxEXPAND);
++    printer_card.first->Add(printer_row, 0, wxEXPAND);
 +
-+    auto spools_card = card("Choisir les bobines");
-+    // Horizontal filament cards like the original Configure
-+    // Filaments row, wrapping after 4; only used filaments.
++    // Configure Filaments, only colors present on the
++    // object (1 color = 1 card, N = N cards, grid in the column,
++    // vertical scroll beyond 8 cards), each menu offering every
++    // lane: all ACE spools and Head feeders.
++    auto spools_card = card(columns, "Configure Filaments");
++    auto* spools_scroll = new wxScrolledWindow(
++        spools_card.second, wxID_ANY, wxDefaultPosition,
++        wxSize(FromDIP(760), FromDIP(300)), wxVSCROLL);
++    spools_scroll->SetScrollRate(0, FromDIP(12));
++    spools_scroll->SetBackgroundColour(wxColour(255, 255, 255));
 +    const int per_row = used.indices.size() <= 4
 +        ? int(std::max<size_t>(used.indices.size(), 1)) : 4;
 +    auto* grid = new wxFlexGridSizer(0, per_row, FromDIP(10), FromDIP(10));
@@ -1527,24 +1572,43 @@ index e8894df..1b7cfb0 100644
 +    std::vector<std::pair<size_t, wxBitmapComboBox*>> choices;
 +    for (size_t i : used.indices) {
 +        auto* cell = new wxBoxSizer(wxVERTICAL);
-+        auto* head_row = new wxBoxSizer(wxHORIZONTAL);
-+        head_row->Add(new wxStaticBitmap(
-+            spools_card.second, wxID_ANY,
-+            multiace_swatch(i < colors.size() ? colors[i] : "", 26)),
-+            0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-+        wxString head = wxString::Format(
-+            wxString::FromUTF8("Filament %d"), static_cast<int>(i + 1));
++        const wxColour fil_color =
++            multiace_color(i < colors.size() ? colors[i] : "");
++        auto* band = new wxPanel(spools_scroll, wxID_ANY);
++        band->SetBackgroundColour(fil_color);
++        auto* band_sizer = new wxBoxSizer(wxVERTICAL);
++        wxString band_text = wxString::Format(
++            wxString::FromUTF8("%d"), static_cast<int>(i + 1));
 +        if (i < types.size() && !types[i].empty())
-+            head += wxString::FromUTF8(" · " + types[i]);
++            band_text += wxString::FromUTF8(" " + types[i]);
 +        const auto grams_it = grams_per_filament.find(i);
 +        if (grams_it != grams_per_filament.end() && grams_it->second > 0.0)
-+            head += wxString::Format(wxString::FromUTF8(" · %.1f g"),
-+                                     grams_it->second);
-+        head_row->Add(card_text(spools_card.second, head, true),
-+                      1, wxALIGN_CENTER_VERTICAL);
++            band_text += wxString::Format(wxString::FromUTF8(" · %.1f g"),
++                                          grams_it->second);
++        auto* band_label = new wxStaticText(band, wxID_ANY, band_text);
++        const int luminance = (299 * fil_color.Red() +
++                               587 * fil_color.Green() +
++                               114 * fil_color.Blue()) / 1000;
++        band_label->SetForegroundColour(luminance > 160
++            ? wxColour(35, 42, 52) : wxColour(255, 255, 255));
++        wxFont band_font = band_label->GetFont();
++        band_font.SetWeight(wxFONTWEIGHT_BOLD);
++        band_label->SetFont(band_font);
++        band_sizer->Add(band_label, 0,
++                        wxALIGN_CENTER_HORIZONTAL | wxALL, FromDIP(6));
++        band->SetSizer(band_sizer);
++        cell->Add(band, 0, wxEXPAND | wxBOTTOM, FromDIP(6));
++        auto* head_row = new wxBoxSizer(wxHORIZONTAL);
++        head_row->Add(new wxStaticBitmap(
++            spools_scroll, wxID_ANY,
++            multiace_swatch(i < colors.size() ? colors[i] : "", 34)),
++            0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
++        head_row->Add(card_text(spools_scroll, wxString::Format(
++            wxString::FromUTF8("Filament %d"), static_cast<int>(i + 1)),
++            true), 1, wxALIGN_CENTER_VERTICAL);
 +        cell->Add(head_row, 0, wxEXPAND | wxBOTTOM, FromDIP(6));
 +        auto* choice = new wxBitmapComboBox(
-+            spools_card.second, wxID_ANY, wxEmptyString, wxDefaultPosition,
++            spools_scroll, wxID_ANY, wxEmptyString, wxDefaultPosition,
 +            wxSize(FromDIP(230), -1), 0, nullptr, wxCB_READONLY);
 +        for (const multiace::Lane& lane : parsed.lanes)
 +            choice->Append(
@@ -1555,7 +1619,9 @@ index e8894df..1b7cfb0 100644
 +        cell->Add(choice, 0, wxEXPAND);
 +        grid->Add(cell, 0, wxEXPAND);
 +    }
-+    spools_card.first->Add(grid, 0, wxEXPAND | wxALL, FromDIP(8));
++    spools_scroll->SetSizer(grid);
++    spools_scroll->FitInside();
++    spools_card.first->Add(spools_scroll, 1, wxEXPAND | wxALL, FromDIP(8));
 +
 +    // Live thumbnail recolor: whole object, every part of a changed
 +    // color (shadows/highlights kept by the core remap), background
@@ -1590,10 +1656,11 @@ index e8894df..1b7cfb0 100644
 +                     [&](wxCommandEvent&) { refresh_thumbnail(); });
 +    refresh_thumbnail();
 +
++    // Print Preferences.
 +    auto remembered = [](const char* key) {
 +        return wxGetApp().app_config->get("multiace", key) == "1";
 +    };
-+    auto options_card = card("Options d'impression");
++    auto options_card = card(columns, "Print Preferences");
 +    auto* bed = new wxCheckBox(options_card.second, wxID_ANY,
 +                               wxString::FromUTF8("Nivellement"));
 +    auto* flow = new wxCheckBox(options_card.second, wxID_ANY,
@@ -1605,44 +1672,42 @@ index e8894df..1b7cfb0 100644
 +        wxFont font = option->GetFont();
 +        font.SetPointSize(font.GetPointSize() + 1);
 +        option->SetFont(font);
-+        auto* opt_row = new wxBoxSizer(wxHORIZONTAL);
-+        opt_row->AddStretchSpacer(1);
-+        opt_row->Add(option, 0, wxALIGN_CENTER_VERTICAL);
-+        options_card.first->Add(opt_row, 0,
-+            wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, FromDIP(8));
++        options_card.first->Add(option, 0, wxALL, FromDIP(10));
 +    }
 +    bed->SetValue(remembered("print_bed"));
 +    flow->SetValue(remembered("print_flow"));
 +    cam->SetValue(remembered("print_cam"));
-+
-+    auto* note = card_text(scrolled, wxString::FromUTF8(
-+        "Lancement direct, sans Preflight · é" "changes ACE "
-+        "automatiques. Si le direct refuse avant envoi, la confirmation "
-+        "Preflight reste proposé" "e en secours."), false);
-+    note->Wrap(FromDIP(600));
-+    sizer->Add(note, 0, wxALL, FromDIP(12));
-+    scrolled->SetSizer(sizer);
++    auto* note = card_text(options_card.second, wxString::FromUTF8(
++        "Lancement direct, sans Preflight · échanges ACE "
++        "automatiques. Si le direct refuse avant envoi, la "
++        "confirmation Preflight reste proposée en secours."), false);
++    note->Wrap(FromDIP(700));
++    options_card.first->Add(note, 0, wxALL, FromDIP(10));
++    scrolled->SetSizer(columns);
 +    scrolled->FitInside();
 +    outer->Add(scrolled, 1, wxEXPAND);
 +
++    // Bottom: big blue Start Print/Imprimer like the original,
++    // Annuler beside it.
 +    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-+    auto* cancel_btn = new wxButton(&dlg, wxID_CANCEL,
-+                                    wxString::FromUTF8("Annuler"));
-+    cancel_btn->SetMinSize(wxSize(FromDIP(120), FromDIP(44)));
 +    auto* send_btn = new wxButton(&dlg, wxID_OK,
 +                                  wxString::FromUTF8("Imprimer"));
-+    send_btn->SetMinSize(wxSize(FromDIP(320), FromDIP(52)));
++    send_btn->SetMinSize(wxSize(FromDIP(520), FromDIP(64)));
 +    send_btn->SetBackgroundColour(wxColour(30, 95, 235));
 +    send_btn->SetForegroundColour(wxColour(255, 255, 255));
 +    wxFont send_font = send_btn->GetFont();
 +    send_font.SetWeight(wxFONTWEIGHT_BOLD);
 +    send_font.SetPointSize(send_font.GetPointSize() + 3);
 +    send_btn->SetFont(send_font);
-+    buttons->Add(cancel_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
++    auto* cancel_btn = new wxButton(&dlg, wxID_CANCEL,
++                                    wxString::FromUTF8("Annuler"));
++    cancel_btn->SetMinSize(wxSize(FromDIP(140), FromDIP(64)));
++    buttons->Add(cancel_btn, 0, wxEXPAND | wxRIGHT, FromDIP(10));
 +    buttons->Add(send_btn, 1, wxEXPAND);
 +    outer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(12));
 +    dlg.SetSizer(outer);
-+    dlg.SetSize(FromDIP(880), FromDIP(860));
++    dlg.SetMinSize(wxSize(FromDIP(760), FromDIP(720)));
++    dlg.SetSize(FromDIP(920), FromDIP(1020));
 +    dlg.CentreOnParent();
 +    if (dlg.ShowModal() != wxID_OK)
 +        return;
@@ -1867,7 +1932,7 @@ index e8894df..1b7cfb0 100644
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9291,6 +10885,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +10950,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -1892,7 +1957,7 @@ index e8894df..1b7cfb0 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -15838,6 +17450,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +17515,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -1913,7 +1978,7 @@ index e8894df..1b7cfb0 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +17589,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +17654,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -1940,7 +2005,7 @@ index e8894df..1b7cfb0 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +17634,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +17699,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;

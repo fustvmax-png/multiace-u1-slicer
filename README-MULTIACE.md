@@ -68,3 +68,21 @@ seulement si la plaque est découpée.
 - À prouver en vrai : onglet visible à côté de Projet, page
   d'origine affichée et utilisable, rechargement, adresse changée,
   message si U1 éteinte, autre imprimante sans chargement.
+
+## Rev6 — page d'impression verticale comme l'originale (2026-12-29)
+
+- Page d'impression **verticale en hauteur** comme l'originale Print
+  Preprocessing (correction Fabrice : « C'est en hauteur l'original »),
+  de haut en bas : Model Information (miniature réelle recolorée
+  entièrement au changement de bobine, plaque, temps, matière),
+  Select Printer (visuel U1, nom, mode/voies), Configure Filaments
+  (cartes des seules couleurs présentes sur l'objet, bande matière/
+  grammes, pastille numéro, menu choix parmi toutes les voies
+  ACE/feeders, grille 4 par rangée, défilement si beaucoup de cartes),
+  Print Preferences (Nivellement / Dynamic flow / Timelapse), gros
+  bouton bleu Imprimer en bas, Annuler à côté.
+- Disposition seulement : attribution, options, lancement direct,
+  fenêtre Sync rev4 et onglet MultiACE rev5 inchangés.
+- À prouver en vrai : page verticale lisible sans chevauchement,
+  1 couleur = 1 carte, multicolore = cartes des couleurs présentes,
+  miniature recolorée, lancement direct petite pièce surveillée.
