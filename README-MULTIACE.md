@@ -16,3 +16,9 @@ principal ouvrait la page d'origine Print Preprocessing limitée
 aux 4 têtes/palette. Page d'origine gardée pour les autres
 imprimantes, l'export et l'envoi sans impression.
 Non affilié à Snapmaker. Voir NOTICE-MULTIACE.md.
+Rev2 (2026-12-29) : fenêtre d'impression refaite comme la page
+d'origine (cartes Modèle / Imprimante / Choisir les bobines /
+Options, gros bouton bleu Imprimer), vraies couleurs en pastilles
+pour chaque filament et chaque bobine du menu, plus de codes
+hexadécimaux. Affichage seulement : attribution, options et
+lancement direct inchangés.
