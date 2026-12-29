@@ -26,11 +26,11 @@ jobs:
           ls -la
           ls -la .github/workflows/
           test -f multiace.patch
-          test -f overlay/src/libslic3r/MultiAce.hpp
-          test -f overlay/src/slic3r/GUI/MultiAceDialog.cpp
-          test -f overlay/src/slic3r/GUI/MultiAceDialog.hpp
-          grep -n "MultiAceDialog" multiace.patch | head -20
-          grep -n "Snapmaker" overlay/src/slic3r/GUI/MultiAceDialog.cpp | head -20
+          test -f overlay/src/libslic3r/MultiAcePrint.hpp
+          test -f overlay/src/libslic3r/MultiAceLanes.hpp
+          test -f overlay/src/libslic3r/MultiAceSync.hpp
+          test -f tests/test_multiace_print.cpp
+          grep -n "MultiAce" multiace.patch | head -20
           grep -n "MultiACE Snapmaker Durable Etape 3 Test Windows Build" .github/workflows/build-windows.yml
           git status --short
       - name: Commit extracted files
