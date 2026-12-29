@@ -2,6 +2,11 @@ name: Extract rev7 temp etape3
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - test-snapmaker-durable-etape3-20261229
+    paths:
+      - '.github/workflows/extract-rev7-temp.yml'
 
 permissions:
   contents: write
