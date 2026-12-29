@@ -864,7 +864,7 @@ index e8894df..8c06ad4 100644
 +    }
 +    if (total_grams > 0.0) {
 +        model_card.first->Add(card_text(model_card.second, wxString::Format(
-+            wxString::FromUTF8("Mati\xC3\xA8re estim\xC3\xA9e : %.1f g"),
++            wxString::FromUTF8("Mati\xC3\xA8re estim\xC3\xA9" "e : %.1f g"),
 +            total_grams), false),
 +            0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 +    }
