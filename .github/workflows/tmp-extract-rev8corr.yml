@@ -1,0 +1,36 @@
+name: tmp extract rev8corr etape3
+on:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: ['.github/workflows/tmp-extract-rev8corr.yml']
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+      - name: Verify SHA and extract
+        run: |
+          set -eux
+          echo "6409c4467ca6f19503e0cdbdd8f0ace54871eb89e232af6c85b39f534ec791fd  snapmaker-durable-step3-rev8-build-repo.zip" | sha256sum -c -
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+          unzip -q snapmaker-durable-step3-rev8-build-repo.zip -d /tmp/pkg
+          find /tmp/pkg -maxdepth 2 | sort
+          SRC=/tmp/pkg/build-repo
+          if [ ! -d "$SRC" ]; then SRC=/tmp/pkg; fi
+          echo "SRC=$SRC"
+          ls -la "$SRC"
+          diff -ru .github "$SRC/.github" || true
+          cp -a "$SRC/." ./
+          rm -f snapmaker-durable-step3-rev8-build-repo.zip .github/workflows/tmp-extract-rev8corr.yml
+          git status --short
+          git diff --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --stat
+          git commit -m "Extraction rev8 corrigee etape 3 (SHA verifie)"
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
