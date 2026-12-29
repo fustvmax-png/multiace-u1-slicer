@@ -1,0 +1,34 @@
+name: TMP Extract Rev9 Etape3
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+          fetch-depth: 0
+      - name: Verify SHA and extract rev9
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "e26627e65813adc703ffd904c443f5f17d11e6361525aa216c39e9c74b763326  snapmaker-durable-step3-rev9-build-repo.zip" | sha256sum -c -
+          rm -rf .github overlay tests
+          rm -f NOTICE-MULTIACE.md README-MULTIACE.md README.md multiace.patch
+          unzip -o snapmaker-durable-step3-rev9-build-repo.zip
+          rm -f snapmaker-durable-step3-rev9-build-repo.zip .github/workflows/tmp-extract-rev9-etape3.yml
+          ls -la
+          ls -la .github/workflows/
+      - name: Commit extracted rev9
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Extraction rev9 etape 3 Snapmaker durable (SHA verifie)"
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
