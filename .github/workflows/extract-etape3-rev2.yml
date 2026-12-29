@@ -33,7 +33,7 @@ jobs:
       - name: Run direct logic tests
         shell: bash
         run: |
-          python3 -m py_compile overlay/multiace/direct/multiace_direct_prepare.py tests/test_direct_runner.py
+          python3 -m py_compile overlay/resources/multiace/direct/multiace_direct_prepare.py tests/test_direct_runner.py
           python3 -m unittest tests.test_direct_runner -v
       - name: Commit extracted rev2
         shell: bash
