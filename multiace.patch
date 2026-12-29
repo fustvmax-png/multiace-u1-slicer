@@ -245,7 +245,7 @@ index e8894df..8c06ad4 100644
  #include "libslic3r/filament_mixer.h"
  #include "common_func/common_func.hpp"
  #include "slic3r/Utils/SnapLogClient.hpp"
-@@ -69,6 +72,12 @@
+@@ -69,6 +72,13 @@
  #include <wx/gauge.h>
  #include <wx/slider.h>
  #include <wx/textctrl.h>
@@ -253,6 +253,7 @@ index e8894df..8c06ad4 100644
 +#include <wx/checkbox.h>
 +#include <wx/utils.h> // MultiACE step 3 direct launch helper
 +#include <wx/stdpaths.h>
++#include <wx/mstream.h> // MultiACE rev3 thumbnail
 +#include <fstream> // MultiACE step 3 job file
 +#include "libslic3r/MultiAceDirect.hpp" // MultiACE step 3 direct core
  #include <wx/weakref.h>
@@ -288,7 +289,7 @@ index e8894df..8c06ad4 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9124,893 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9125,998 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -712,10 +713,26 @@ index e8894df..8c06ad4 100644
 +            pb->project_config.option<ConfigOptionStrings>("multiace_lane_id"))
 +        lane_ids = opt->values;
 +    const size_t project_count = pb->filament_presets.size();
-+    if (project_count == 0 || project_count > parsed.lanes.size()) {
++    if (project_count == 0) {
 +        show_error(this, wxString::FromUTF8(
-+            "Plus de filaments dans le projet que de voies sur la U1 : "
-+            "lance MultiACE Sync puis réessaie."));
++            "Aucun filament dans le projet : lance MultiACE Sync."));
++        return;
++    }
++    // Rev3: only filaments really used on this sliced plate are
++    // shown and counted (1 color = 1 card). Source: slice result
++    // total volumes per extruder (model + support + wipe tower);
++    // painted tiny volumes count, support-only filaments are shown.
++    // No usable slice data = every filament shown, never hidden.
++    std::map<size_t, double> volumes_per_extruder;
++    if (auto* slice_result = plate->get_slice_result())
++        volumes_per_extruder =
++            slice_result->print_statistics.total_volumes_per_extruder;
++    const multiace::UsedFilaments used =
++        multiace::used_filaments(volumes_per_extruder, project_count);
++    if (used.indices.size() > parsed.lanes.size()) {
++        show_error(this, wxString::FromUTF8(
++            "Plus de couleurs utilisées sur cette plaque que de voies "
++            "sur la U1 : lance MultiACE Sync puis réessaie."));
 +        return;
 +    }
 +    std::vector<multiace::ProjectColor> project;
@@ -729,7 +746,8 @@ index e8894df..8c06ad4 100644
 +    }
 +    std::vector<int> assignment;
 +    try {
-+        assignment = multiace::default_assignment(project, parsed.lanes, lane_ids);
++        assignment = multiace::default_assignment_used(
++            project, parsed.lanes, lane_ids, used.indices);
 +    } catch (const std::exception&) {
 +        show_error(this, wxString::FromUTF8(
 +            "Attribution impossible : lance MultiACE Sync puis réessaie."));
@@ -851,23 +869,65 @@ index e8894df..8c06ad4 100644
 +    };
 +
 +    auto model_card = card("Modèle");
-+    model_card.first->Add(card_text(model_card.second,
++    // Rev3: real sliced-plate thumbnail from the G-code header (the
++    // same 300x300 PNG the original screen shows), left of the model
++    // infos like the original page. Recolored live below when a spool
++    // choice changes; absent thumbnail = no image, nothing invented.
++    wxStaticBitmap* thumb_view = nullptr;
++    std::vector<uint8_t> thumb_rgba;
++    int thumb_w = 0, thumb_h = 0;
++    {
++        std::ifstream gcode_in(gcode_path, std::ios::binary);
++        std::string head(3 * 1024 * 1024, '\0');
++        gcode_in.read(&head[0], std::streamsize(head.size()));
++        head.resize(size_t(gcode_in.gcount()));
++        if (auto png = multiace::thumbnail_png_from_gcode_head(head)) {
++            wxMemoryInputStream stream(png->data(), png->size());
++            wxImage image(stream, wxBITMAP_TYPE_PNG);
++            if (image.IsOk()) {
++                const int side = FromDIP(190);
++                image = image.Scale(side, side, wxIMAGE_QUALITY_HIGH);
++                thumb_w = image.GetWidth();
++                thumb_h = image.GetHeight();
++                thumb_rgba.assign(size_t(thumb_w) * thumb_h * 4, 255);
++                const unsigned char* rgb = image.GetData();
++                const unsigned char* alpha = image.HasAlpha()
++                    ? image.GetAlpha() : nullptr;
++                for (size_t px = 0; px < size_t(thumb_w) * thumb_h; ++px) {
++                    thumb_rgba[px * 4] = rgb[px * 3];
++                    thumb_rgba[px * 4 + 1] = rgb[px * 3 + 1];
++                    thumb_rgba[px * 4 + 2] = rgb[px * 3 + 2];
++                    if (alpha) thumb_rgba[px * 4 + 3] = alpha[px];
++                }
++            }
++        }
++    }
++    auto* model_row = new wxBoxSizer(wxHORIZONTAL);
++    if (!thumb_rgba.empty()) {
++        thumb_view = new wxStaticBitmap(model_card.second, wxID_ANY,
++                                        wxBitmap(thumb_w, thumb_h));
++        model_row->Add(thumb_view, 0, wxALL, FromDIP(8));
++    }
++    auto* model_infos = new wxBoxSizer(wxVERTICAL);
++    model_infos->Add(card_text(model_card.second,
 +        plate_name.empty() ? wxString::FromUTF8("Plaque en cours")
 +                           : wxString::FromUTF8(plate_name), true),
 +        0, wxALL, FromDIP(8));
 +    if (est_seconds > 0.0) {
 +        const int mins = static_cast<int>(est_seconds / 60.0 + 0.5);
-+        model_card.first->Add(card_text(model_card.second, wxString::Format(
++        model_infos->Add(card_text(model_card.second, wxString::Format(
 +            wxString::FromUTF8("Temps estimé : %dh %02dmin"),
 +            mins / 60, mins % 60), false),
 +            0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 +    }
 +    if (total_grams > 0.0) {
-+        model_card.first->Add(card_text(model_card.second, wxString::Format(
-+            wxString::FromUTF8("Matière estimé" "e : %.1f g"),
++        model_infos->Add(card_text(model_card.second, wxString::Format(
++            wxString::FromUTF8("Matière estimée : %.1f g"),
 +            total_grams), false),
 +            0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 +    }
++    model_row->Add(model_infos, 1, wxEXPAND);
++    model_card.first->Add(model_row, 0, wxEXPAND);
 +
 +    auto printer_card = card("Imprimante");
 +    printer_card.first->Add(card_text(printer_card.second,
@@ -879,11 +939,14 @@ index e8894df..8c06ad4 100644
 +        0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 +
 +    auto spools_card = card("Choisir les bobines");
-+    auto* grid = new wxFlexGridSizer(0, 2, FromDIP(10), FromDIP(10));
-+    grid->AddGrowableCol(0, 1);
-+    grid->AddGrowableCol(1, 1);
-+    std::vector<wxBitmapComboBox*> choices;
-+    for (size_t i = 0; i < project_count; ++i) {
++    // Horizontal filament cards like the original Configure
++    // Filaments row, wrapping after 4; only used filaments.
++    const int per_row = used.indices.size() <= 4
++        ? int(std::max<size_t>(used.indices.size(), 1)) : 4;
++    auto* grid = new wxFlexGridSizer(0, per_row, FromDIP(10), FromDIP(10));
++    for (int c = 0; c < per_row; ++c) grid->AddGrowableCol(c, 1);
++    std::vector<std::pair<size_t, wxBitmapComboBox*>> choices;
++    for (size_t i : used.indices) {
 +        auto* cell = new wxBoxSizer(wxVERTICAL);
 +        auto* head_row = new wxBoxSizer(wxHORIZONTAL);
 +        head_row->Add(new wxStaticBitmap(
@@ -909,11 +972,44 @@ index e8894df..8c06ad4 100644
 +                wxString::FromUTF8(multiace_lane_text(lane)),
 +                multiace_swatch(lane.color ? *lane.color : "", 18));
 +        choice->SetSelection(assignment[i]);
-+        choices.push_back(choice);
++        choices.emplace_back(i, choice);
 +        cell->Add(choice, 0, wxEXPAND);
 +        grid->Add(cell, 0, wxEXPAND);
 +    }
 +    spools_card.first->Add(grid, 0, wxEXPAND | wxALL, FromDIP(8));
++
++    // Live thumbnail recolor: whole object, every part of a changed
++    // color (shadows/highlights kept by the core remap), background
++    // untouched, updated at each spool-menu change.
++    auto refresh_thumbnail = [&]() {
++        if (thumb_view == nullptr || thumb_rgba.empty()) return;
++        std::vector<std::pair<std::string, std::string>> from_to;
++        for (const auto& [idx, choice] : choices) {
++            const int sel = choice->GetSelection();
++            if (sel < 0 || sel >= int(parsed.lanes.size())) continue;
++            const auto& lane = parsed.lanes[sel];
++            if (idx < colors.size() && lane.color)
++                from_to.emplace_back(colors[idx], *lane.color);
++        }
++        std::vector<uint8_t> rgba = thumb_rgba;
++        multiace::recolor_rgba(rgba, from_to);
++        wxImage image(thumb_w, thumb_h);
++        unsigned char* rgb = image.GetData();
++        image.InitAlpha();
++        unsigned char* alpha = image.GetAlpha();
++        for (size_t px = 0; px < size_t(thumb_w) * thumb_h; ++px) {
++            rgb[px * 3] = rgba[px * 4];
++            rgb[px * 3 + 1] = rgba[px * 4 + 1];
++            rgb[px * 3 + 2] = rgba[px * 4 + 2];
++            alpha[px] = rgba[px * 4 + 3];
++        }
++        thumb_view->SetBitmap(wxBitmap(image));
++        thumb_view->Refresh();
++    };
++    for (const auto& [idx, choice] : choices)
++        choice->Bind(wxEVT_COMBOBOX,
++                     [&](wxCommandEvent&) { refresh_thumbnail(); });
++    refresh_thumbnail();
 +
 +    auto remembered = [](const char* key) {
 +        return wxGetApp().app_config->get("multiace", key) == "1";
@@ -930,7 +1026,11 @@ index e8894df..8c06ad4 100644
 +        wxFont font = option->GetFont();
 +        font.SetPointSize(font.GetPointSize() + 1);
 +        option->SetFont(font);
-+        options_card.first->Add(option, 0, wxLEFT | wxTOP | wxBOTTOM, FromDIP(8));
++        auto* opt_row = new wxBoxSizer(wxHORIZONTAL);
++        opt_row->AddStretchSpacer(1);
++        opt_row->Add(option, 0, wxALIGN_CENTER_VERTICAL);
++        options_card.first->Add(opt_row, 0,
++            wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, FromDIP(8));
 +    }
 +    bed->SetValue(remembered("print_bed"));
 +    flow->SetValue(remembered("print_flow"));
@@ -963,15 +1063,15 @@ index e8894df..8c06ad4 100644
 +    buttons->Add(send_btn, 1, wxEXPAND);
 +    outer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(12));
 +    dlg.SetSizer(outer);
-+    dlg.SetSize(FromDIP(680), FromDIP(820));
++    dlg.SetSize(FromDIP(880), FromDIP(860));
 +    dlg.CentreOnParent();
 +    if (dlg.ShowModal() != wxID_OK)
 +        return;
 +
-+    for (size_t i = 0; i < choices.size(); ++i)
-+        assignment[i] = choices[i]->GetSelection();
-+    const auto check =
-+        multiace::check_assignment(project_count, parsed.lanes, assignment);
++    for (const auto& [idx, choice] : choices)
++        assignment[idx] = choice->GetSelection();
++    const auto check = multiace::check_assignment_used(
++        project_count, parsed.lanes, assignment, used.indices);
 +    if (!check.ok) {
 +        show_error(this, wxString::FromUTF8(check.error + " : rien envoyé."));
 +        return;
@@ -991,8 +1091,8 @@ index e8894df..8c06ad4 100644
 +
 +    // Step 3 direct launch guard: one launch at a time, empty chosen
 +    // lane refused here before anything is sent.
-+    const auto direct_check =
-+        multiace::check_assignment(project_count, parsed.lanes, assignment);
++    const auto direct_check = multiace::check_assignment_used(
++        project_count, parsed.lanes, assignment, used.indices);
 +    if (!direct_check.ok || !direct_check.empty_lanes.empty()) {
 +        show_error(this, wxString::FromUTF8(
 +            direct_check.ok
@@ -1058,8 +1158,14 @@ index e8894df..8c06ad4 100644
 +            << ",\"timelapse\":" << (options.timelapse ? "true" : "false")
 +            << "},\"assignment\":[";
 +        for (size_t i = 0; i < assignment.size(); ++i) {
-+            const multiace::Lane& lane = parsed.lanes[assignment[i]];
 +            if (i) job << ",";
++            if (assignment[i] < 0) {
++                // Unused on this plate: index kept, runner skips it.
++                job << "{\"kind\":\"unused\",\"unit\":-1,\"slot\":-1,"
++                       "\"head\":-1,\"ready\":false}";
++                continue;
++            }
++            const multiace::Lane& lane = parsed.lanes[assignment[i]];
 +            job << "{\"kind\":\""
 +                << (lane.kind == multiace::LaneKind::Ace ? "ace" : "external")
 +                << "\",\"unit\":" << lane.unit

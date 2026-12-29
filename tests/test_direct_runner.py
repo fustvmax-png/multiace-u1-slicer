@@ -297,6 +297,38 @@ def main():
         except R.DirectError as e:
             assert not e.fallback
 
+
+        # Rev3: unused filaments keep their index, remap keys unshifted.
+        FakePrinter.instances.clear()
+        out = R.run(job(folder, assignment=[
+            {"kind": "unused", "unit": -1, "slot": -1, "head": -1,
+             "ready": False},
+            {"kind": "ace", "unit": 1, "slot": 0, "head": 0, "ready": True},
+            {"kind": "unused", "unit": -1, "slot": -1, "head": -1,
+             "ready": False},
+            {"kind": "ace", "unit": 0, "slot": 2, "head": 2, "ready": True}]))
+        assert out["ok"]
+        assert fake_core.seen["remap"] == {"1": 4, "3": 2}
+        # Head with unused + feeder.
+        FakePrinter.instances.clear()
+        out = R.run(job(folder, mode="head", assignment=[
+            {"kind": "unused", "unit": -1, "slot": -1, "head": -1,
+             "ready": False},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 1,
+             "ready": True}]))
+        assert out["ok"]
+        assert fake_core.seen["head_assignment"] == {"1": "feeder-1"}
+        # Normal identity with unused skipped.
+        FakePrinter.instances.clear()
+        out = R.run(job(folder, mode="normal", assignment=[
+            {"kind": "unused", "unit": -1, "slot": -1, "head": -1,
+             "ready": False},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 1,
+             "ready": True}],
+            options={"bed_leveling": False, "dynamic_flow": False,
+                     "timelapse": False}))
+        assert out["ok"]
+
     print("direct runner tests OK")
     return 0
 

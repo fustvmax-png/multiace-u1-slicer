@@ -116,6 +116,7 @@ inline bool normal_identity_assignment(const std::vector<Lane>& lanes,
                                        const std::vector<int>& assignment) {
     for (size_t t = 0; t < assignment.size(); ++t) {
         const int j = assignment[t];
+        if (j == -1) continue; // unused on this plate
         if (j < 0 || j >= int(lanes.size())) return false;
         const Lane& lane = lanes[j];
         if (lane.kind != LaneKind::External || lane.head != int(t))

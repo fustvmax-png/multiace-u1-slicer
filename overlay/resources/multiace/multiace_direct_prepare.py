@@ -444,6 +444,8 @@ def validate_assignment(job, live):
         except (KeyError, TypeError, ValueError):
             continue
     for t, lane in enumerate(job["assignment"]):
+        if lane.get("kind") == "unused":
+            continue  # not used on this plate, index kept
         if lane.get("kind") == "ace":
             key = (int(lane["unit"]), int(lane["slot"]))
             if key not in present:
@@ -460,6 +462,8 @@ def validate_assignment(job, live):
 def remap_override(job):
     out = {}
     for t, lane in enumerate(job["assignment"]):
+        if lane.get("kind") == "unused":
+            continue
         if lane.get("kind") != "ace":
             raise DirectError("mode Multi : filament %d hors ACE" % (t + 1))
         synth = int(lane["unit"]) * 4 + int(lane["slot"])
@@ -471,6 +475,8 @@ def remap_override(job):
 def head_assignment(job):
     out = {}
     for t, lane in enumerate(job["assignment"]):
+        if lane.get("kind") == "unused":
+            continue
         if lane.get("kind") == "ace":
             out[str(t)] = "slot-%d-%d" % (int(lane["unit"]),
                                           int(lane["slot"]))
@@ -646,6 +652,8 @@ def run(job):
         # No ACE: identity feeder assignment checked by the slicer;
         # options go through the prefs endpoint, refusal = no launch.
         for t, lane in enumerate(job["assignment"]):
+            if lane.get("kind") == "unused":
+                continue
             if lane.get("kind") != "external" or int(lane["head"]) != t:
                 raise DirectError(
                     "sans ACE, le lancement direct garde chaque filament "

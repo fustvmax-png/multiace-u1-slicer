@@ -22,3 +22,14 @@ Options, gros bouton bleu Imprimer), vraies couleurs en pastilles
 pour chaque filament et chaque bobine du menu, plus de codes
 hexadécimaux. Affichage seulement : attribution, options et
 lancement direct inchangés.
+Rev3 (2026-12-29) : page entière comme l'originale Print
+Preprocessing (Modèle avec miniature à gauche, Imprimante,
+cartes filaments horizontales, options à droite, gros bouton
+Imprimer). Seuls les filaments réellement utilisés sur la plaque
+découpée sont affichés et comptés (volumes du résultat de
+tranchage ; 1 couleur = 1 carte), choix parmi toutes les voies.
+Miniature réelle de la plaque (en-tête G-code) recolorée
+entièrement et en direct quand on change une bobine, ombres et
+reflets gardés, fond inchangé. Indices d'origine préservés :
+les filaments non utilisés ne décalent rien dans le lancement
+direct.

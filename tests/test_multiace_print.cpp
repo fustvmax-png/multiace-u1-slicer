@@ -81,4 +81,70 @@ int main() {
     assert(!thumbnail_png_from_gcode_head("; no thumbnail\n"));
     std::cout << "multiace print tests OK\n";
     return 0;
+    // Rev3: only filaments used on the sliced plate.
+    {
+        // 1 color used out of 8 project filaments = 1 card.
+        auto one = used_filaments({{2, 1200.0}}, 8);
+        assert(one.from_slice && one.indices == std::vector<size_t>{2});
+        // 3 used out of 8, painted tiny volume counts, support-only too.
+        auto three = used_filaments({{0, 5000.0}, {3, 0.4}, {7, 80.0}}, 8);
+        assert(three.indices == (std::vector<size_t>{0, 3, 7}));
+        // Zero volume and out-of-range indexes never shown.
+        auto z = used_filaments({{1, 0.0}, {9, 100.0}, {4, 10.0}}, 8);
+        assert(z.indices == std::vector<size_t>{4});
+        // No slice data: fallback shows all, hides nothing.
+        auto all = used_filaments({}, 8);
+        assert(!all.from_slice && all.indices.size() == 8);
+        auto zeros = used_filaments({{0, 0.0}, {1, 0.0}}, 2);
+        assert(!zeros.from_slice && zeros.indices.size() == 2);
+
+        // Assignment expanded to project size, unused = -1, no shift.
+        std::vector<ProjectColor> proj8(8, {{{"#FF0000"}}, {"PLA"}});
+        proj8[3] = {{{"#00FF00"}}, {"PLA"}};
+        proj8[7] = {{{"#0000FF"}}, {"PLA"}};
+        auto ua = default_assignment_used(proj8, lanes, {}, three.indices);
+        assert(ua.size() == 8);
+        assert(ua[1] == -1 && ua[2] == -1 && ua[4] == -1);
+        assert(ua[0] >= 0 && ua[3] >= 0 && ua[7] >= 0);
+        assert(check_assignment_used(8, lanes, ua, three.indices).ok);
+        // Duplicate spool among used refused; unused attributed refused.
+        auto dup = ua; dup[3] = dup[0];
+        assert(!check_assignment_used(8, lanes, dup, three.indices).ok);
+        auto bad = ua; bad[1] = 0;
+        assert(!check_assignment_used(8, lanes, bad, three.indices).ok);
+        // Forced plan keeps original indexes, skips unused.
+        std::string plan = forced_plan_json(Mode::Multi, lanes, ua);
+        assert(plan.find("\"7\":") != std::string::npos);
+        assert(plan.find("\"1\":") == std::string::npos);
+        // Project bigger than lanes but used fits: 10 project, 3 used, 8 lanes.
+        auto ten = used_filaments({{0, 10.0}, {5, 10.0}, {9, 10.0}}, 10);
+        assert(ten.indices.size() == 3 && ten.indices.size() <= lanes.size());
+    }
+
+    // Rev3 thumbnail recolor: whole object, shadows + highlights.
+    {
+        // red flat, red shadow (x0.4), red highlight (mix white),
+        // transparent background, grey plate pixel.
+        std::vector<uint8_t> img = {
+            255,0,0,255,   102,0,0,255,   255,128,128,255,
+            0,0,0,0,       200,200,200,255};
+        recolor_rgba(img, {{"#FF0000", "#0000FF"}});
+        assert(img[0] < 10 && img[2] > 245);          // flat -> blue
+        assert(img[4] < 10 && img[6] > 90 && img[6] < 115); // shadow -> dark blue
+        assert(img[8] > 110 && img[10] > 245);        // highlight -> light blue
+        assert(img[12] == 0 && img[15] == 0);         // background untouched
+        assert(img[16] == 200 && img[17] == 200 && img[18] == 200); // plate
+        // 3 colors at once.
+        std::vector<uint8_t> img3 = {
+            255,0,0,255, 0,200,0,255, 0,0,255,255, 90,90,90,0};
+        recolor_rgba(img3, {{"#FF0000", "#FFFF00"},
+                            {"#00C800", "#FF00FF"},
+                            {"#0000FF", "#00FFFF"}});
+        assert(img3[0] > 245 && img3[1] > 245 && img3[2] < 10);
+        assert(img3[4] > 190 && img3[5] < 10 && img3[6] > 190);
+        assert(img3[8] < 10 && img3[9] > 245 && img3[10] > 245);
+        assert(img3[12] == 90 && img3[15] == 0);
+    }
+
+
 }
