@@ -30,11 +30,11 @@ jobs:
           cp -a /tmp/pkg/. .
           rm -f snapmaker-durable-step3-rev2-build-repo.zip .github/workflows/extract-etape3-rev2.yml
           git status --short
-      - name: Run durable logic tests
+      - name: Run direct logic tests
         shell: bash
         run: |
-          python3 -m py_compile slicer/direct_logic.py slicer/main.py slicer/filament_settings.py tests/test_direct_logic.py tests/test_filament_settings.py
-          python3 -m unittest discover -s tests -v
+          python3 -m py_compile overlay/multiace/direct/multiace_direct_prepare.py tests/test_direct_runner.py
+          python3 -m unittest tests.test_direct_runner -v
       - name: Commit extracted rev2
         shell: bash
         run: |
