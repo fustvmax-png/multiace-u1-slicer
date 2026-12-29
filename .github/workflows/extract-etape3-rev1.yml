@@ -1,6 +1,9 @@
 name: Extract Etape3 rev1 package
 on:
   workflow_dispatch:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: ['.github/workflows/extract-etape3-rev1.yml']
 permissions:
   contents: write
 jobs:
@@ -17,19 +20,23 @@ jobs:
           echo "30758101fd549469cfbebdfc1c7980c1efbfdaa009df0ba366beedd4b9ec5244  snapmaker-durable-step3-rev1-build-repo.zip" | sha256sum -c -
           rm -rf _extract && mkdir _extract
           unzip -o snapmaker-durable-step3-rev1-build-repo.zip -d _extract
-          find _extract -maxdepth 3 -type f | sort
-          if [ -d _extract/src ]; then SRC=_extract; elif [ -d _extract/snapmaker-durable-step3-rev1 ]; then SRC=_extract/snapmaker-durable-step3-rev1; else SRC=$(find _extract -mindepth 1 -maxdepth 1 -type d | head -n1); fi
+          find _extract -type f | sort
+          if [ -f _extract/multiace.patch ]; then SRC=_extract; else SRC=$(find _extract -mindepth 1 -maxdepth 1 -type d | head -n1); fi
           echo "SRC=$SRC"
           test -n "$SRC"
+          test -f "$SRC/multiace.patch"
+          rm -f README*SNAPMAKER* README*Snapmaker* 2>/dev/null || true
           cp -a "$SRC"/. .
           rm -rf _extract snapmaker-durable-step3-rev1-build-repo.zip .github/workflows/extract-etape3-rev1.yml
           ls -la
           ls -la .github/workflows/
-          test -f src/multiace-u1-slicer/src/libslic3r/MultiACE/MultiACE.cpp
-          test -f src/multiace-u1-slicer/src/slic3r/GUI/MultiACE/MultiACEPrintDialog.cpp
-          test -f src/multiace-u1-slicer/src/slic3r/GUI/MultiACE/MultiACEPrintDialog.hpp
-          grep -R "MultiACEPrintDialog" -n src/multiace-u1-slicer/src/slic3r/GUI/Plater.cpp | head
-          grep -R "Snapmaker" -n src/multiace-u1-slicer/src/slic3r/GUI/MultiACE/MultiACEPrintDialog.cpp | head
+          test -f multiace.patch
+          test -f overlay/src/libslic3r/MultiACE/MultiACE.cpp
+          test -f overlay/src/slic3r/GUI/MultiACE/MultiACEPrintDialog.cpp
+          test -f overlay/src/slic3r/GUI/MultiACE/MultiACEPrintDialog.hpp
+          grep -n "MultiACEPrintDialog" multiace.patch | head -20
+          grep -n "Snapmaker U1" overlay/src/slic3r/GUI/MultiACE/MultiACEPrintDialog.cpp | head -20
+          grep -n "MultiACE Snapmaker Durable Etape 3 Test Windows Build" .github/workflows/build-windows.yml
           git status --short
       - name: Commit extracted files
         run: |
