@@ -9,4 +9,10 @@ localement le code Preflight de l'imprimante (lecture seule,
 vérifié statiquement), comme le chemin prouvé MultiACE U1 Pro.
 Échanges ACE automatiques, miniature écran d'origine, secours
 confirmation étape 2 si le direct refuse avant envoi.
+Rev1 (2026-12-29) : tous les chemins Imprimer de la U1 (bouton
+principal, menu Print, Print all, raccourci) ouvrent la fenêtre
+MultiACE avec toutes les voies synchronisées ; avant, le bouton
+principal ouvrait la page d'origine Print Preprocessing limitée
+aux 4 têtes/palette. Page d'origine gardée pour les autres
+imprimantes, l'export et l'envoi sans impression.
 Non affilié à Snapmaker. Voir NOTICE-MULTIACE.md.

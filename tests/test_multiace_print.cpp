@@ -46,6 +46,18 @@ int main() {
     assert(forced_plan_json(Mode::Head, head1, ha).find("\"kind\":\"pin\"") != std::string::npos);
     assert(forced_plan_json(Mode::Multi, lanes, a).find("\"0\":4") != std::string::npos);
 
+    // Rev1 (2026-12-29 real defect): the attribution choice list is
+    // every synced lane, never capped at the 4 heads, in every mode,
+    // and the last lane is selectable for a 2-filament project.
+    assert(build_lanes(Mode::Multi, {ace({})}).size() == 4);
+    assert(build_lanes(Mode::Multi, {ace({}), ace({}), ace({})}).size() == 12);
+    assert(build_lanes(Mode::Head, {ace({}), ace({}), ace({}), ace({})},
+                       {0, 1, 2, 3}, {}).size() == 16);
+    for (const auto& all : {head1, lanes}) {
+        std::vector<int> pick = {0, static_cast<int>(all.size()) - 1};
+        assert(check_assignment(2, all, pick).ok);
+    }
+
     // Options: off by default, prefs keys as the proven Pro path.
     PrintOptions o; assert(!o.any());
     o.bed_leveling = true; o.dynamic_flow = true;

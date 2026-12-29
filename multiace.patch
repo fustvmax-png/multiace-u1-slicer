@@ -1113,3 +1113,74 @@ diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
+diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
+--- a/src/slic3r/GUI/Plater.cpp
++++ b/src/slic3r/GUI/Plater.cpp
+@@ -3610,7 +3610,11 @@
+ 
+             p_mainframe->set_print_button_to_default(print_btn_type);
+         } else {
+-            print_btn_type = preset_bundle.is_bbl_vendor() ? MainFrame::PrintSelectType::ePrintPlate :
++            // MultiACE durable step 3 rev1: for the U1 the main Print
++            // button must be Print plate (MultiACE window, all lanes),
++            // not SendGcode, which opened the stock gateway page with
++            // only the 4 head / palette choices.
++            print_btn_type = (preset_bundle.is_bbl_vendor() || is_snapmaker_u1) ? MainFrame::PrintSelectType::ePrintPlate :
+                                                              MainFrame::PrintSelectType::eSendGcode;
+             p_mainframe->set_print_button_to_default(print_btn_type);
+ 
+@@ -15963,6 +15967,26 @@
+     }
+ 
+     PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
++    // MultiACE durable step 3 rev1: the stock Print button for a
++    // non-BBL vendor posts SEND_GCODE (Print all posts PRINT_ALL),
++    // which used to bypass the MultiACE window and open the stock
++    // gateway Print Preprocessing page, whose filament choices only
++    // know the 4 heads / project palette, never the ACE lanes.
++    // Route every U1 print entry to the MultiACE attribution window
++    // (all synced lanes, direct launch); other printers unchanged,
++    // stock page kept for them and for export / send-to-printer.
++    {
++        const auto multiace_cfg =
++            preset_bundle.printers.get_edited_preset().config;
++        const auto* multiace_model =
++            multiace_cfg.option<ConfigOptionString>("printer_model");
++        if (multiace_model != nullptr &&
++            boost::icontains(multiace_model->value, "Snapmaker") &&
++            boost::icontains(multiace_model->value, "U1")) {
++            q->sidebar().multiace_print_plate();
++            return;
++        }
++    }
+     if (preset_bundle.use_bbl_network()) {
+         // BBS
+         if (!m_select_machine_dlg)
+@@ -15988,6 +16012,27 @@
+ {
+     if (q != nullptr) {
+         BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
++        PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
++        // MultiACE durable step 3 rev1: the stock Print button for a
++        // non-BBL vendor posts SEND_GCODE (Print all posts PRINT_ALL),
++        // which used to bypass the MultiACE window and open the stock
++        // gateway Print Preprocessing page, whose filament choices only
++        // know the 4 heads / project palette, never the ACE lanes.
++        // Route every U1 print entry to the MultiACE attribution window
++        // (all synced lanes, direct launch); other printers unchanged,
++        // stock page kept for them and for export / send-to-printer.
++        {
++            const auto multiace_cfg =
++                preset_bundle.printers.get_edited_preset().config;
++            const auto* multiace_model =
++                multiace_cfg.option<ConfigOptionString>("printer_model");
++            if (multiace_model != nullptr &&
++                boost::icontains(multiace_model->value, "Snapmaker") &&
++                boost::icontains(multiace_model->value, "U1")) {
++                q->sidebar().multiace_print_plate();
++                return;
++            }
++        }
+         q->send_gcode_legacy();
+     }
+ }

@@ -17,8 +17,6 @@
 
 namespace multiace {
 
-inline int multiace_popcount(unsigned int value) { int count = 0; while (value) { value &= value - 1; ++count; } return count; }
-
 inline constexpr int kMaxAce = 4;
 inline constexpr int kSlotsPerAce = 4;
 inline constexpr int kHeads = 4;
@@ -173,6 +171,14 @@ inline double assignment_cost(const ProjectColor& want, const Lane& lane) {
 // Minimum-total-cost injective assignment project color -> lane index.
 // Manual choices (project index -> lane index) always win and are
 // removed from the optimization. Exact DP over lane subsets (<=16 lanes).
+// Portable popcount (MSVC lacks the GNU builtin; rev1 keeps the
+// branch fix inside the package so a fresh extraction still builds).
+inline int popcount_u(unsigned v) {
+    int c = 0;
+    while (v) { v &= v - 1; ++c; }
+    return c;
+}
+
 inline std::vector<int> assign_colors(const std::vector<ProjectColor>& project,
                                       const std::vector<Lane>& lanes,
                                       const std::map<int, int>& manual = {}) {
@@ -202,7 +208,7 @@ inline std::vector<int> assign_colors(const std::vector<ProjectColor>& project,
     std::vector<int> choice(1u << f, -1);
     dp[0] = 0.0;
     for (int mask = 0; mask < (1 << f); ++mask) {
-        int k = multiace_popcount(static_cast<unsigned>(mask)); // colors placed
+        int k = popcount_u(static_cast<unsigned>(mask)); // colors placed
         if (k >= t || dp[mask] >= INF) continue;
         for (int j = 0; j < f; ++j) {
             if (mask & (1 << j)) continue;
@@ -214,13 +220,13 @@ inline std::vector<int> assign_colors(const std::vector<ProjectColor>& project,
     int best_mask = -1;
     double best = INF;
     for (int mask = 0; mask < (1 << f); ++mask)
-        if (multiace_popcount(static_cast<unsigned>(mask)) == t && dp[mask] < best) {
+        if (popcount_u(static_cast<unsigned>(mask)) == t && dp[mask] < best) {
             best = dp[mask];
             best_mask = mask;
         }
     for (int mask = best_mask; mask != 0;) {
         int j = choice[mask];
-        int k = multiace_popcount(static_cast<unsigned>(mask)) - 1;
+        int k = popcount_u(static_cast<unsigned>(mask)) - 1;
         result[todo[k]] = free_lanes[j];
         mask &= ~(1 << j);
     }
