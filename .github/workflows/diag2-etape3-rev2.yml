@@ -1,0 +1,41 @@
+name: Diag2 Etape3 Rev2
+on:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: ['.github/workflows/diag2-etape3-rev2.yml']
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+      - name: Scan patch escapes
+        shell: bash
+        run: |
+          cat > /tmp/scan.py <<'PY'
+          import pathlib
+          bs = chr(92)
+          roots = [pathlib.Path('multiace.patch')]
+          if pathlib.Path('overlay').exists():
+              roots += list(pathlib.Path('overlay').rglob('*'))
+          for p in roots:
+              if not p.is_file():
+                  continue
+              try:
+                  s = p.read_text(encoding='utf-8')
+              except Exception as e:
+                  print(p, e); continue
+              for i, line in enumerate(s.splitlines(), 1):
+                  if bs + 'x' in line:
+                      print(p, i, repr(line[:400]))
+          PY
+          python3 /tmp/scan.py
+          rm -f .github/workflows/diag2-etape3-rev2.yml
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Remove diag2 workflow" || true
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229 || true
