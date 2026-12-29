@@ -1,6 +1,8 @@
 name: TMP Extract rev8 Etape 3
 on:
-  workflow_dispatch:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: ['.github/workflows/tmp-extract-rev8-etape3.yml']
 permissions:
   contents: write
 jobs:
