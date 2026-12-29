@@ -79,6 +79,33 @@ int main() {
     auto thumb = thumbnail_png_from_gcode_head(head);
     assert(thumb && thumb->size() > 24 && (*thumb)[0] == 0x89);
     assert(!thumbnail_png_from_gcode_head("; no thumbnail\n"));
+    // Rev9 pre-slice Sync, plateau par plateau: colors present on
+    // the unsliced plate + stock plate thumbnail conversion.
+    {
+        // Plate extruders 1-based, duplicates/out-of-range cleaned.
+        auto present = present_filaments({3, 1, 3, 9, 0, 8}, 8);
+        assert(present.from_plate && !present.from_slice);
+        assert(present.indices == (std::vector<size_t>{0, 2, 7}));
+        // Empty/unreadable plate list: fallback all, hides nothing.
+        auto fallback = present_filaments({}, 4);
+        assert(!fallback.from_plate && fallback.indices.size() == 4);
+        auto bad_only = present_filaments({0, 99}, 2);
+        assert(!bad_only.from_plate && bad_only.indices.size() == 2);
+        // GL bottom-up rows flipped to top-down, pixels intact.
+        std::vector<unsigned char> px = {
+            10, 0, 0, 255, 20, 0, 0, 255, // bottom row (GL first)
+            30, 0, 0, 255, 40, 0, 0, 128}; // top row
+        auto rgba = plate_thumbnail_rgba(px, 2, 2);
+        assert(rgba && rgba->size() == 16);
+        assert((*rgba)[0] == 30 && (*rgba)[4] == 40);
+        assert((*rgba)[8] == 10 && (*rgba)[12] == 20);
+        assert((*rgba)[7] == 128); // alpha preserved
+        // Strict validation: no invented/black image on bad data.
+        assert(!plate_thumbnail_rgba(px, 0, 2));
+        assert(!plate_thumbnail_rgba(px, 2, 3));
+        assert(!plate_thumbnail_rgba({}, 2, 2));
+        assert(!plate_thumbnail_rgba(px, 5000, 2));
+    }
     std::cout << "multiace print tests OK\n";
     return 0;
     // Rev3: only filaments used on the sliced plate.

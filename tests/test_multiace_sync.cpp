@@ -50,17 +50,17 @@ int main() {
     assert(multiace_page_url("").empty());
     assert(normalize_printer_host(" http://user@192.168.1.50/multiace/ ") == "192.168.1.50");
 
-    // Merge: 8 lanes + 1 hors-ACE project filament preserved (Fabrice 9).
+    // Rev9 exact: 8 lanes, hors-ACE extra NOT preserved any more.
     std::vector<PaletteRow> current = {
         {"", "#FF0000", "PLA", false},                 // hors ACE
         {"U1|ACE:0:0", "#000000", "PETG", true},       // manual lane row
     };
     SyncPlan plan = plan_sync(current, multi8());
-    assert(plan.apply && plan.lane_count == 8);
-    assert(plan.rows.size() == 9);
-    assert(plan.rows[0].color == std::optional<std::string>("#000000")); // manual wins
-    assert(plan.rows[8].color == std::optional<std::string>("#FF0000")); // hors ACE kept
-    assert(plan.old_to_new[0] == 8 && plan.old_to_new[1] == 0);
+    assert(plan.apply && plan.exact && plan.lane_count == 8);
+    assert(plan.rows.size() == 8);
+    assert(plan.rows[0].color == std::optional<std::string>("#112233")); // lane color
+    assert(plan.old_to_new[0] == -1 && plan.old_to_new[1] == 0);
+    assert(plan.dropped_count == 1 && plan.needs_confirmation);
 
     // Empty state: palette untouched.
     ParsedState empty;
@@ -109,8 +109,8 @@ int main() {
                                    state.lanes, assignment).apply);
     }
 
-    // Rev4 Direct Override: all present lanes, Head feeders included
-    // (1 ACE Head = 7), hors-ACE row preserved after the lanes.
+    // Direct Override exact: all present lanes, Head feeders
+    // included (1 ACE Head = 7), hors-ACE row dropped.
     {
         ParsedState head;
         head.mode = Mode::Head;
@@ -133,10 +133,10 @@ int main() {
         }
         std::vector<PaletteRow> project = {{"", "#FF0000", "PLA", false}};
         SyncPlan direct = plan_direct_override(project, head);
-        assert(direct.apply && direct.lane_count == 7);
-        assert(direct.rows.size() == 8);
+        assert(direct.apply && direct.exact && direct.lane_count == 7);
+        assert(direct.rows.size() == 7);
         assert(direct.rows[4].stable_id == "U1|EXTERNAL:1");
-        assert(direct.rows[7].color == std::optional<std::string>("#FF0000"));
+        assert(direct.old_to_new[0] == -1 && direct.needs_confirmation);
     }
 
     // Rev7 routing: prepared project = attribution window, otherwise
@@ -231,10 +231,11 @@ int main() {
         SyncPlan refused_plan = plan_match_mapping(
             rows, unsliced.indices, parsed.lanes, edited);
         assert(!refused_plan.apply && refused_plan.rows.empty());
-        // Direct Override unsliced: palette becomes the 8 spools,
-        // manual/hors-ACE rows preserved, no crash.
+        // Direct Override unsliced: palette becomes exactly the
+        // 8 spools (12 project rows -> 8), no crash.
         SyncPlan direct = plan_sync(rows, parsed);
-        assert(direct.apply && direct.lane_count == 8);
+        assert(direct.apply && direct.exact && direct.lane_count == 8);
+        assert(direct.rows.size() == 8 && direct.needs_confirmation);
         // Cancel simulation: no plan applied, current rows unchanged.
         std::vector<PaletteRow> before = rows;
         assert(rows.size() == before.size());
@@ -261,6 +262,66 @@ int main() {
         SyncPlan match_sliced = plan_match_mapping(
             rows, sliced.indices, parsed.lanes, as);
         assert(match_sliced.apply && match_sliced.rows.size() == 12);
+    }
+
+    // Rev9 exact sync, Fabrice real case 22:34: project with more
+    // colors than spools must give exactly the present spools.
+    for (int project_count : {11, 16}) {
+        ParsedState state = multi8();
+        const char* lane_colors[] = {"#FF0000", "#00FF00", "#0000FF",
+                                     "#FFFF00", "#FF00FF", "#00FFFF",
+                                     "#FFFFFF", "#000000"};
+        for (size_t i = 0; i < state.lanes.size(); ++i)
+            state.lanes[i].color = lane_colors[i];
+        std::vector<PaletteRow> project;
+        for (int i = 0; i < project_count; ++i)
+            project.push_back({"", "#808080", "PLA", true});
+        // Objects use filaments 2 (exact red), 9 (near green) and
+        // the last one (PETG black): used ones remap, never -1.
+        project[1].color = "#FE0101";
+        if (project_count > 9) project[9].color = "#01FE01";
+        project[project_count - 1].color = "#050505";
+        project[project_count - 1].material = "PETG";
+        state.lanes[7].material = "PETG";
+        std::vector<size_t> used = {1, size_t(project_count - 1)};
+        if (project_count > 9) used.push_back(9);
+        SyncPlan exact = plan_exact_sync(project, state, used);
+        assert(exact.apply && exact.exact);
+        assert(exact.rows.size() == 8); // 11/16 -> exactly 8
+        assert(exact.needs_confirmation);
+        assert(exact.old_to_new[1] == 0); // closest red spool
+        if (project_count > 9) assert(exact.old_to_new[9] == 1);
+        assert(exact.old_to_new[project_count - 1] == 7); // PETG black
+        assert(exact.remapped_used_count ==
+               static_cast<int>(used.size()));
+        for (size_t idx : used) assert(exact.old_to_new[idx] >= 0);
+        // Unused extras dropped, identity rows kept in place.
+        assert(exact.old_to_new[0] == -1);
+        assert(exact.dropped_count == project_count);
+    }
+    {
+        // Already exact (8 lane rows): no confirmation needed.
+        ParsedState state = multi8();
+        std::vector<PaletteRow> project;
+        for (const Lane& lane : state.lanes)
+            project.push_back({lane.stable_id, lane.color, lane.material,
+                               false});
+        SyncPlan exact = plan_exact_sync(project, state, {0, 3, 7});
+        assert(exact.apply && exact.rows.size() == 8);
+        assert(!exact.needs_confirmation && exact.dropped_count == 0);
+        for (size_t i = 0; i < 8; ++i)
+            assert(exact.old_to_new[i] == static_cast<int>(i));
+        // Used mixed/virtual index: clear refusal, rows empty.
+        SyncPlan refused_mixed = plan_exact_sync(project, state, {12});
+        assert(!refused_mixed.apply && refused_mixed.rows.empty());
+        // Used filament but no ready spool: refusal, no corruption.
+        for (Lane& lane : state.lanes) {
+            lane.ready = false;
+            lane.color.reset();
+        }
+        std::vector<PaletteRow> extra = {{"", "#FF0000", "PLA", true}};
+        SyncPlan refused_empty = plan_exact_sync(extra, state, {0});
+        assert(!refused_empty.apply && refused_empty.rows.empty());
     }
 
     std::puts("test_multiace_sync OK");

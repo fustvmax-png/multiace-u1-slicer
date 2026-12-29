@@ -23,6 +23,13 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev9 : au lancement, plus de message bloquant « ne ferme pas le
+  slicer » : la page impression reste ouverte avec barre de
+  progression et étape en cours (lecture bobines, préparation,
+  envoi en pourcentage réel, démarrage), boutons désactivés,
+  annulation seulement avant l'envoi, succès = fenêtre fermée
+  automatiquement, échec = message clair sur la page ouverte avec
+  secours Preflight en bouton. Détail dans README-MULTIACE.md.
 - Rev8 : fenêtres Sync et Impression d'un seul bloc entièrement
   visible sur portable (plan compact écran/DPI/couleurs, défilement
   seulement en secours petit écran / beaucoup de couleurs) ;
@@ -93,8 +100,10 @@ séparée, **artefact seulement, aucune Release, rien publié**.
 - Marques de restauration multiACE 1.99+ non écrites dans ce test
   (l'impression est la même, la restauration de l'export d'origine
   depuis le fichier préparé n'est pas promise).
-- Fenêtre gelée pendant préparation/envoi (aide synchrone) : ne pas
-  fermer le slicer pendant un lancement direct.
+- Rev9 : fenêtre non gelée pendant préparation/envoi (barre de
+  progression sur la page, annulation avant envoi seulement) ;
+  fermer le slicer pendant l'envoi reste à éviter, le résultat
+  deviendrait inconnu.
 - Non vérifié avant le test réel : compilation Windows, signatures
   wx/Http relues en texte, dialogue, envoi réel, miniature écran,
   options appliquées, projet Full Spectrum avec voies synchronisées.

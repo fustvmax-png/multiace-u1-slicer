@@ -45,31 +45,43 @@ int main() {
     // 24 DIP window margin the GUI already applies.
     const int laptops[][2] = {{1342, 704}, {1069, 558}, {886, 461},
                               {1512, 840}};
+    // Rev9: the GUI budgets the dialog title bar (36 DIP) on top of
+    // the usable area, and the plans budget every real block with
+    // the reduced color cards. 8 colors (Fabrice real photo) must
+    // fit every laptop scaling with NO scrolling, readable swatches
+    // and menus, thumbnail/options/Imprimer visible.
     for (auto& screen : laptops) {
         for (int colors : {1, 4, 8}) {
-            auto sync = sync_compact_plan(screen[0], screen[1], colors);
-            assert(sync.fits && sync.est_height <= screen[1]);
-            assert(sync.thumb >= 104 && sync.choice_h >= 34);
-            auto print = print_compact_plan(screen[0], screen[1], colors);
-            assert(print.fits && print.est_height <= screen[1]);
-            assert(print.thumb >= 92 && print.choice_h >= 36);
+            auto sync = sync_compact_plan(screen[0], screen[1] - 36, colors);
+            assert(sync.fits && sync.est_height <= screen[1] - 36);
+            assert(sync.est_width <= screen[0]);
+            assert(sync.swatch >= 20 && sync.choice_h >= 30);
+            assert(sync.card_h == sync.swatch + 4 + sync.choice_h);
+            auto print = print_compact_plan(screen[0], screen[1] - 36, colors);
+            assert(print.fits && print.est_height <= screen[1] - 36);
+            assert(print.est_width <= screen[0]);
+            assert(print.swatch >= 20 && print.choice_h >= 30);
+            assert(print.card_h == print.swatch + 4 + print.choice_h);
         }
     }
+    // The exact rev9 case: 8 colors, smallest laptop scaling.
+    assert(sync_compact_plan(886, 461 - 36, 8).thumb >= 110);
+    assert(print_compact_plan(886, 461 - 36, 8).thumb >= 100);
+    assert(print_compact_plan(886, 461 - 36, 8).columns == 4);
     // 16 colors: fits a normal laptop, scroll fallback only on the
     // smallest scaled screen (never a cut window).
-    assert(sync_compact_plan(1069, 558, 16).fits);
-    assert(print_compact_plan(1069, 558, 16).fits);
-    auto tiny = print_compact_plan(700, 420, 16);
-    assert(!tiny.fits && tiny.thumb == 92); // smallest tier, scrolls
+    assert(sync_compact_plan(1069, 558 - 36, 16).fits);
+    assert(print_compact_plan(1069, 558 - 36, 16).fits);
+    auto tiny = print_compact_plan(700, 420 - 36, 16);
+    assert(!tiny.fits && tiny.thumb == 84); // smallest tier, scrolls
     // Bigger screen = bigger thumbnail, never the reverse.
-    assert(sync_compact_plan(1512, 840, 4).thumb >=
-           sync_compact_plan(886, 461, 4).thumb);
-    assert(print_compact_plan(1512, 840, 4).thumb >=
-           print_compact_plan(886, 461, 4).thumb);
+    assert(sync_compact_plan(1512, 840 - 36, 4).thumb >=
+           sync_compact_plan(886, 461 - 36, 4).thumb);
+    assert(print_compact_plan(1512, 840 - 36, 4).thumb >=
+           print_compact_plan(886, 461 - 36, 4).thumb);
     // Columns follow width and color count.
-    assert(print_compact_plan(1069, 558, 4).columns == 4);
-    assert(print_compact_plan(1069, 558, 1).columns == 1);
-    assert(sync_compact_plan(1069, 558, 4).columns == 2);
+    assert(print_compact_plan(1069, 558 - 36, 4).columns == 4);
+    assert(print_compact_plan(1069, 558 - 36, 1).columns == 1);
 
     // --- Device view: loaded vs actually printing ---
     DeviceView view = parse_device_view(multi_state());

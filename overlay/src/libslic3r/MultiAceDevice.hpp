@@ -30,103 +30,143 @@ namespace multiace {
 // ------------------------------------------------------------------
 struct CompactPlan {
     int columns = 2;    // filament cards per row
-    int thumb = 160;    // model thumbnail side
-    int card_h = 80;    // one filament card height
-    int choice_h = 40;  // spool menu height inside a card
-    int gap = 10;
-    int button_h = 52;  // main action buttons row
-    int font_delta = 1; // added to the dialog base font
-    int est_height = 0; // estimated whole content height
-    bool fits = false;  // est_height <= available height
+    int thumb = 150;    // model thumbnail side
+    int card_h = 58;    // one filament card: swatch row + menu
+    int choice_h = 34;  // spool menu height inside a card
+    int swatch = 20;    // color swatch side (readable, rev9 reduced)
+    int choice_w = 164; // minimum spool menu / card width
+    int gap = 8;
+    int button_h = 46;  // main action buttons row
+    int font_delta = 0; // added to the dialog base font
+    int est_height = 0; // estimated whole content height (honest)
+    int est_width = 0;  // estimated whole content width
+    bool fits = false;  // est fits the available area, no scrolling
 };
 
 namespace detail {
 inline int ceil_div(int a, int b) { return b <= 0 ? 0 : (a + b - 1) / b; }
 } // namespace detail
 
-// Sync window rev8 layout: tabs + status header, then ONE main row
-// (filament cards grid on the left, Original/Mapped thumbnails and
-// plate navigation on the right), one note line, buttons row.
-// Putting the models beside the cards instead of under them is what
-// makes the whole window one visible block on a laptop.
+// Rev9 (Fabrice 2026-12-29 22:32, real photo print window 8 colors:
+// top cut, still scrolling, "reduce the color displays"): cards are
+// ONE compact header row (swatch + number/material/grams) over the
+// spool menu -- the old rev8 card stacked a full color band, a big
+// swatch row AND the menu, while the plan only budgeted card_h for
+// part of it, so est_height lied and the window scrolled. The plans
+// below budget every real block (titles, paddings, printer visual,
+// options, note, buttons, safety margin) and search tier x columns
+// for the largest readable layout that fits BOTH dimensions.
+// Readability floor: swatch >= 20, menu >= 30 high (32 in the
+// common 8-color case), buttons >= 42.
+struct CompactTier {
+    int thumb, choice_h, swatch, choice_w, gap, button_h, font;
+};
+
+// Sync window: tabs + status header, then ONE main row (filament
+// cards left, Original/Mapped thumbnails + plate navigation right),
+// one note, buttons. Models beside the cards = one visible block.
 inline CompactPlan sync_compact_plan(int avail_w, int avail_h, int colors) {
     colors = std::max(colors, 1);
-    // Card columns: card at least ~215 DIP wide inside the left part.
-    int columns = avail_w >= 1150 ? 4 : avail_w >= 860 ? 3 : 2;
-    if (colors > 8 && avail_w >= 1000) columns = 4; // many colors
-    if (colors <= 4) columns = std::min(columns, 2);
-    if (colors <= 2) columns = std::min(columns, colors);
-    const int rows = detail::ceil_div(colors, columns);
-    struct Tier { int thumb, card_h, choice_h, gap, button_h, font; };
-    const Tier tiers[] = {{260, 92, 46, 14, 56, 2},
-                          {220, 86, 44, 12, 54, 1},
-                          {185, 80, 40, 10, 52, 1},
-                          {155, 74, 38, 10, 50, 0},
-                          {128, 68, 36, 8, 48, 0},
-                          {104, 62, 34, 8, 46, 0}};
+    const CompactTier tiers[] = {{240, 40, 26, 176, 10, 52, 1},
+                                 {205, 38, 24, 172, 9, 50, 1},
+                                 {175, 36, 22, 168, 8, 48, 0},
+                                 {150, 34, 22, 164, 8, 46, 0},
+                                 {128, 32, 20, 160, 7, 46, 0},
+                                 {110, 32, 20, 158, 6, 44, 0},
+                                 {96, 30, 20, 156, 6, 42, 0}};
     CompactPlan best;
-    for (const Tier& t : tiers) {
-        const int header = 76;  // tabs row + status line
-        const int cards_h = rows * t.card_h + (rows - 1) * t.gap + 30;
-        const int models_h = t.thumb + 30 + 46; // label + thumb + nav
-        const int note = 26;
-        const int margins = 34;
-        const int est = header + std::max(cards_h, models_h) + note +
-                        t.button_h + margins;
-        CompactPlan plan;
-        plan.columns = columns;
-        plan.thumb = t.thumb;
-        plan.card_h = t.card_h;
-        plan.choice_h = t.choice_h;
-        plan.gap = t.gap;
-        plan.button_h = t.button_h;
-        plan.font_delta = t.font;
-        plan.est_height = est;
-        plan.fits = est <= avail_h;
-        best = plan;
-        if (plan.fits)
-            return plan; // largest tier that fits entirely
+    for (size_t ti = 0; ti < sizeof(tiers) / sizeof(tiers[0]); ++ti) {
+        const CompactTier& t = tiers[ti];
+        const bool last_tier = ti + 1 == sizeof(tiers) / sizeof(tiers[0]);
+        const int card_h = t.swatch + 4 + t.choice_h;
+        for (int columns : {4, 3, 2, 1}) {
+            if (columns > colors) continue;
+            if (colors <= 4 && columns > 2) continue;
+            if (colors <= 2 && columns > colors) continue;
+            const int rows = detail::ceil_div(colors, columns);
+            const int header = 84; // tabs row + status line
+            const int cards_h = 26 + rows * card_h +
+                                (rows - 1) * t.gap + 16;
+            // Note sits under the plate navigation (right column),
+            // so it only costs height when the models side is the
+            // taller one.
+            const int models_h = 26 + t.thumb + 46 + 16 + 36;
+            const int est_h = header + std::max(cards_h, models_h) +
+                              t.button_h + 24 + 16;
+            const int est_w = columns * t.choice_w +
+                              (columns - 1) * t.gap + 2 * t.thumb + 64;
+            CompactPlan plan;
+            plan.columns = columns;
+            plan.thumb = t.thumb;
+            plan.card_h = card_h;
+            plan.choice_h = t.choice_h;
+            plan.swatch = t.swatch;
+            plan.choice_w = t.choice_w;
+            plan.gap = t.gap;
+            plan.button_h = t.button_h;
+            plan.font_delta = t.font;
+            plan.est_height = est_h;
+            plan.est_width = est_w;
+            plan.fits = est_h <= avail_h && est_w <= avail_w;
+            if (last_tier && (columns == 2 || colors == 1))
+                best = plan; // fallback: smallest tier (scroll)
+            if (plan.fits)
+                return plan; // largest tier that fits entirely
+        }
     }
-    return best; // smallest tier, fits == false: scroll fallback
+    return best; // fits == false: scroll fallback, never cut
 }
 
-// Direct-print window rev8 layout: vertical order kept (validated
-// rev6/rev7), but Model and Printer cards share one row, filament
-// cards are compact, Printer + options stack beside the model,
-// buttons always visible.
+// Direct-print window: Model left, Printer + Print Preferences
+// stacked right, compact filament cards below, Imprimer always
+// visible. The right stack (printer visual + options + note) is
+// budgeted at its real height, not just the thumbnail height.
 inline CompactPlan print_compact_plan(int avail_w, int avail_h, int colors) {
     colors = std::max(colors, 1);
-    int columns = avail_w >= 840 ? 4 : avail_w >= 660 ? 3 : 2;
-    if (colors < columns) columns = colors;
-    const int rows = detail::ceil_div(colors, columns);
-    struct Tier { int thumb, card_h, choice_h, gap, button_h, font; };
-    const Tier tiers[] = {{215, 98, 46, 12, 58, 2},
-                          {185, 92, 44, 12, 56, 1},
-                          {158, 86, 42, 10, 54, 1},
-                          {134, 80, 40, 10, 52, 0},
-                          {112, 74, 38, 8, 50, 0},
-                          {92, 68, 36, 8, 48, 0}};
+    const CompactTier tiers[] = {{200, 40, 26, 176, 10, 54, 1},
+                                 {175, 38, 24, 172, 9, 52, 1},
+                                 {152, 36, 22, 168, 8, 50, 0},
+                                 {132, 34, 22, 164, 8, 48, 0},
+                                 {114, 32, 20, 160, 7, 46, 0},
+                                 {98, 32, 20, 158, 6, 44, 0},
+                                 {84, 30, 20, 156, 6, 42, 0}};
     CompactPlan best;
-    for (const Tier& t : tiers) {
-        // Top row: Model card left, Printer + Print Preferences
-        // stacked right (rev8), so options cost no extra height.
-        const int titles = 64;              // card titles + margins
-        const int top_row = std::max(t.thumb + 30, 150);
-        const int cards_h = rows * t.card_h + (rows - 1) * t.gap;
-        const int est = titles + top_row + cards_h + t.button_h;
-        CompactPlan plan;
-        plan.columns = columns;
-        plan.thumb = t.thumb;
-        plan.card_h = t.card_h;
-        plan.choice_h = t.choice_h;
-        plan.gap = t.gap;
-        plan.button_h = t.button_h;
-        plan.font_delta = t.font;
-        plan.est_height = est;
-        plan.fits = est <= avail_h;
-        best = plan;
-        if (plan.fits)
-            return plan;
+    for (size_t ti = 0; ti < sizeof(tiers) / sizeof(tiers[0]); ++ti) {
+        const CompactTier& t = tiers[ti];
+        const bool last_tier = ti + 1 == sizeof(tiers) / sizeof(tiers[0]);
+        const int card_h = t.swatch + 4 + t.choice_h;
+        const int visual_h = std::min(t.thumb * 62 / 100, 110);
+        for (int columns : {4, 3, 2, 1}) {
+            if (columns > colors) continue;
+            const int rows = detail::ceil_div(colors, columns);
+            const int model_h = 26 + t.thumb + 12;
+            // Printer card + options card (no note line in rev9:
+            // the direct/Preflight wording lives on the buttons).
+            const int right_h = (26 + visual_h + 12) + (26 + 34 + 6);
+            const int top_row = std::max(model_h, right_h);
+            const int cards_h = 26 + rows * card_h +
+                                (rows - 1) * t.gap + 10;
+            const int est_h = top_row + cards_h + t.button_h + 16 + 16;
+            const int est_w = columns * t.choice_w +
+                              (columns - 1) * t.gap + 40;
+            CompactPlan plan;
+            plan.columns = columns;
+            plan.thumb = t.thumb;
+            plan.card_h = card_h;
+            plan.choice_h = t.choice_h;
+            plan.swatch = t.swatch;
+            plan.choice_w = t.choice_w;
+            plan.gap = t.gap;
+            plan.button_h = t.button_h;
+            plan.font_delta = t.font;
+            plan.est_height = est_h;
+            plan.est_width = est_w;
+            plan.fits = est_h <= avail_h && est_w <= avail_w;
+            if (last_tier && (columns == 2 || colors == 1))
+                best = plan;
+            if (plan.fits)
+                return plan;
+        }
     }
     return best;
 }

@@ -100,7 +100,8 @@ inline std::vector<int> default_assignment(
 // out of range) shows every project filament, never hides a used one.
 struct UsedFilaments {
     std::vector<size_t> indices; // original project indexes, ascending
-    bool from_slice = false;     // false = fallback, all shown
+    bool from_slice = false;     // true = slice volumes decided
+    bool from_plate = false;     // true = plate objects decided
 };
 
 inline UsedFilaments used_filaments(
@@ -116,6 +117,58 @@ inline UsedFilaments used_filaments(
         return out;
     }
     for (size_t i = 0; i < project_count; ++i) out.indices.push_back(i);
+    return out;
+}
+
+// Rev9 (Fabrice 2026-12-29 22:30: Sync before slicing showed no
+// thumbnail, "on peut pas faire avant découpe, plateau par
+// plateau"). Colors present on an UNSLICED plate, from the plate's
+// own extruder list (PartPlate::get_extruders, 1-based: objects /
+// volumes / painting on that plate, support included). Valid,
+// deduplicated, ascending; empty or unreadable list = fallback to
+// every project filament, never hides a color.
+inline UsedFilaments present_filaments(
+    const std::vector<int>& extruders_1based, size_t project_count) {
+    UsedFilaments out;
+    for (int extruder : extruders_1based) {
+        if (extruder < 1 || size_t(extruder) > project_count)
+            continue;
+        const size_t idx = size_t(extruder - 1);
+        if (std::find(out.indices.begin(), out.indices.end(), idx) ==
+            out.indices.end())
+            out.indices.push_back(idx);
+    }
+    std::sort(out.indices.begin(), out.indices.end());
+    if (!out.indices.empty()) {
+        out.from_plate = true;
+        return out;
+    }
+    for (size_t i = 0; i < project_count; ++i) out.indices.push_back(i);
+    return out;
+}
+
+// Plate model thumbnail (PartPlate::thumbnail_data, rendered by the
+// stock GL canvas from the unsliced objects on that plate, the same
+// source the stock Sync AMS dialog shows plate by plate) converted
+// to a top-down RGBA buffer for display/recolor: GL readback rows
+// are bottom-up, so rows are flipped exactly like the stock dialog
+// does. Strict validation (dimensions, exact pixel count): anything
+// unreadable yields nullopt and the GUI shows its clear message,
+// never an invented or black image. Pure function, no GUI/GL here.
+inline std::optional<std::vector<uint8_t>> plate_thumbnail_rgba(
+    const std::vector<unsigned char>& pixels, unsigned int width,
+    unsigned int height) {
+    if (width == 0 || height == 0 || width > 4096 || height > 4096)
+        return std::nullopt;
+    if (pixels.size() != size_t(width) * size_t(height) * 4)
+        return std::nullopt;
+    std::vector<uint8_t> out(pixels.size());
+    const size_t row = size_t(width) * 4;
+    for (unsigned int y = 0; y < height; ++y) {
+        const unsigned char* src =
+            pixels.data() + size_t(height - 1 - y) * row;
+        std::copy(src, src + row, out.data() + size_t(y) * row);
+    }
     return out;
 }
 
@@ -609,5 +662,277 @@ inline std::optional<std::vector<uint8_t>> thumbnail_png_from_gcode_head(
 
 inline const char* kUfpModelEntry = "/3D/model.gcode";
 inline const char* kUfpThumbnailEntry = "/Metadata/thumbnail.png";
+
+
+// Rev9 (Fabrice 2026-12-29 22:23: at print launch a message said not
+// to close the slicer; he wants a progress bar on the print page and
+// the window to close by itself when done). Pure progress logic for
+// the direct launch, shared by the dialog (labels, percent, cancel
+// allowed) and fed by the runner's progress file (stage + upload
+// bytes). No GUI, no network here: the dialog only renders this.
+//
+// Stages in order: spools (lecture bobines) -> prepare (preparation
+// fichier) -> prefs (options) -> upload (envoi, real bytes) ->
+// starting (demarrage) -> done. Cancel is only allowed before the
+// upload starts: once bytes may have reached the printer, cancelling
+// could leave an unknown outcome, so the button is disabled then.
+// Percent is stage based, with the upload slice (60..95) driven by
+// real sent/total bytes; it never goes backwards (the .ufp
+// compression pass reuses the same byte callback before the upload).
+enum class PrintStage {
+    Idle, Spools, Prepare, Prefs, Upload, Starting, Done, Failed,
+    Cancelled
+};
+
+struct PrintProgress {
+    PrintStage stage = PrintStage::Idle;
+    int percent = 0;            // 0..100
+    std::string label;          // French, shown on the print page
+    bool cancel_allowed = false;
+};
+
+inline PrintStage print_stage_from_name(const std::string& name) {
+    if (name == "spools" || name == "check") return PrintStage::Spools;
+    if (name == "prepare") return PrintStage::Prepare;
+    if (name == "prefs") return PrintStage::Prefs;
+    if (name == "upload") return PrintStage::Upload;
+    if (name == "starting" || name == "launch") return PrintStage::Starting;
+    if (name == "done") return PrintStage::Done;
+    if (name == "cancelled") return PrintStage::Cancelled;
+    if (name == "failed" || name == "network" ||
+        name == "upload_http" || name == "upload_unknown")
+        return PrintStage::Failed;
+    return PrintStage::Idle;
+}
+
+inline PrintProgress print_progress(PrintStage stage,
+                                    long long sent = -1,
+                                    long long total = -1) {
+    PrintProgress out;
+    out.stage = stage;
+    switch (stage) {
+    case PrintStage::Spools:
+        out.percent = 10;
+        out.label = "Lecture des bobines…";
+        out.cancel_allowed = true;
+        break;
+    case PrintStage::Prepare:
+        out.percent = 35;
+        out.label = "Préparation du fichier…";
+        out.cancel_allowed = true;
+        break;
+    case PrintStage::Prefs:
+        out.percent = 57;
+        out.label = "Options de lancement…";
+        out.cancel_allowed = true;
+        break;
+    case PrintStage::Upload: {
+        double frac = 0.0;
+        if (sent >= 0 && total > 0)
+            frac = std::max(0.0, std::min(1.0, double(sent) / double(total)));
+        out.percent = 60 + int(35.0 * frac + 0.5);
+        out.label = "Envoi du fichier à la U1…";
+        out.cancel_allowed = false; // bytes may already be there
+        break;
+    }
+    case PrintStage::Starting:
+        out.percent = 97;
+        out.label = "Démarrage de l'impression…";
+        out.cancel_allowed = false;
+        break;
+    case PrintStage::Done:
+        out.percent = 100;
+        out.label = "Impression lancée.";
+        out.cancel_allowed = false;
+        break;
+    case PrintStage::Cancelled:
+        out.percent = 0;
+        out.label = "Annulé avant envoi : rien n'a été lancé.";
+        out.cancel_allowed = false;
+        break;
+    case PrintStage::Failed:
+        out.percent = 0;
+        out.label = "Échec du lancement.";
+        out.cancel_allowed = false;
+        break;
+    case PrintStage::Idle:
+    default:
+        out.percent = 0;
+        out.label = "";
+        out.cancel_allowed = false;
+        break;
+    }
+    return out;
+}
+
+// The bar only moves forward within one launch (compression pass,
+// stage re-reads); a fresh launch resets it explicitly.
+inline int print_percent_monotonic(int previous, int next) {
+    return std::max(0, std::min(100, std::max(previous, next)));
+}
+
+// Minimal field extraction from the runner's small JSON files
+// (progress + result), written by our own helper only. Strings are
+// unescaped (\" \\ \/ \n \r \t \b \f \uXXXX to UTF-8); anything
+// unreadable yields empty/false, never a guess.
+inline std::string json_string_field(const std::string& text,
+                                     const std::string& key) {
+    const std::string needle = "\"" + key + "\"";
+    size_t pos = text.find(needle);
+    if (pos == std::string::npos) return "";
+    pos = text.find(':', pos + needle.size());
+    if (pos == std::string::npos) return "";
+    ++pos;
+    while (pos < text.size() &&
+           (text[pos] == ' ' || text[pos] == '\t' ||
+            text[pos] == '\n' || text[pos] == '\r'))
+        ++pos;
+    if (pos >= text.size() || text[pos] != '"') return "";
+    ++pos;
+    std::string out;
+    auto hex4 = [&](size_t at) -> int {
+        if (at + 4 > text.size()) return -1;
+        int v = 0;
+        for (int i = 0; i < 4; ++i) {
+            const char c = text[at + i];
+            v <<= 4;
+            if (c >= '0' && c <= '9') v |= c - '0';
+            else if (c >= 'a' && c <= 'f') v |= c - 'a' + 10;
+            else if (c >= 'A' && c <= 'F') v |= c - 'A' + 10;
+            else return -1;
+        }
+        return v;
+    };
+    while (pos < text.size() && text[pos] != '"') {
+        const char c = text[pos++];
+        if (c != '\\' || pos >= text.size()) { out += c; continue; }
+        const char esc = text[pos++];
+        switch (esc) {
+        case 'n': out += '\n'; break;
+        case 'r': out += '\r'; break;
+        case 't': out += '\t'; break;
+        case 'b': out += '\b'; break;
+        case 'f': out += '\f'; break;
+        case 'u': {
+            int cp = hex4(pos);
+            if (cp < 0) break;
+            pos += 4;
+            if (cp >= 0xD800 && cp <= 0xDBFF && pos + 6 <= text.size() &&
+                text[pos] == '\\' && text[pos + 1] == 'u') {
+                const int lo = hex4(pos + 2);
+                if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                    pos += 6;
+                }
+            }
+            if (cp < 0x80) {
+                out += char(cp);
+            } else if (cp < 0x800) {
+                out += char(0xC0 | (cp >> 6));
+                out += char(0x80 | (cp & 0x3F));
+            } else if (cp < 0x10000) {
+                out += char(0xE0 | (cp >> 12));
+                out += char(0x80 | ((cp >> 6) & 0x3F));
+                out += char(0x80 | (cp & 0x3F));
+            } else {
+                out += char(0xF0 | (cp >> 18));
+                out += char(0x80 | ((cp >> 12) & 0x3F));
+                out += char(0x80 | ((cp >> 6) & 0x3F));
+                out += char(0x80 | (cp & 0x3F));
+            }
+            break;
+        }
+        default: out += esc; break; // \" \\ \/ and anything else
+        }
+    }
+    return out;
+}
+
+inline bool json_bool_field(const std::string& text,
+                            const std::string& key) {
+    const std::string needle = "\"" + key + "\"";
+    size_t pos = text.find(needle);
+    if (pos == std::string::npos) return false;
+    pos = text.find(':', pos + needle.size());
+    if (pos == std::string::npos) return false;
+    ++pos;
+    while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t'))
+        ++pos;
+    return text.compare(pos, 4, "true") == 0;
+}
+
+inline long long json_int_field(const std::string& text,
+                                const std::string& key,
+                                long long fallback = -1) {
+    const std::string needle = "\"" + key + "\"";
+    size_t pos = text.find(needle);
+    if (pos == std::string::npos) return fallback;
+    pos = text.find(':', pos + needle.size());
+    if (pos == std::string::npos) return fallback;
+    ++pos;
+    while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t'))
+        ++pos;
+    bool negative = false;
+    if (pos < text.size() && text[pos] == '-') { negative = true; ++pos; }
+    long long value = 0;
+    bool any = false;
+    while (pos < text.size() &&
+           std::isdigit((unsigned char)text[pos])) {
+        value = value * 10 + (text[pos++] - '0');
+        any = true;
+    }
+    return any ? (negative ? -value : value) : fallback;
+}
+
+// Runner progress file: {"stage":"upload","sent":N,"total":M}.
+inline std::optional<PrintProgress> parse_progress_json(
+        const std::string& text) {
+    const std::string stage = json_string_field(text, "stage");
+    if (stage.empty()) return std::nullopt;
+    const PrintStage parsed = print_stage_from_name(stage);
+    if (parsed == PrintStage::Idle) return std::nullopt;
+    return print_progress(parsed, json_int_field(text, "sent"),
+                          json_int_field(text, "total"));
+}
+
+// Runner result file, as the dialog needs it to decide what happens
+// next on the print page (close, retry, Preflight fallback, or stop
+// without a blind resend).
+struct DirectResult {
+    bool present = false;       // result file read and parsed
+    bool ok = false;
+    bool fallback_inbox = false;
+    std::string stage;
+    std::string error;
+};
+
+inline DirectResult parse_direct_result(const std::string& text) {
+    DirectResult out;
+    if (text.find("\"ok\"") == std::string::npos) return out;
+    out.present = true;
+    out.ok = json_bool_field(text, "ok");
+    out.fallback_inbox = json_bool_field(text, "fallback_inbox");
+    out.stage = json_string_field(text, "stage");
+    out.error = json_string_field(text, "error");
+    return out;
+}
+
+enum class DirectOutcome {
+    SuccessClose,        // launched: bar 100%, window closes itself
+    CancelledStay,       // cancelled before send: page usable again
+    FailureFallback,     // refused before send: Preflight secours offered
+    FailureUnknownStop   // outcome unknown: no blind resend from here
+};
+
+inline DirectOutcome direct_outcome(const DirectResult& result) {
+    if (result.present && result.ok) return DirectOutcome::SuccessClose;
+    if (result.stage == "cancelled") return DirectOutcome::CancelledStay;
+    if (!result.present) return DirectOutcome::FailureUnknownStop;
+    if (result.fallback_inbox) return DirectOutcome::FailureFallback;
+    // No fallback means the file may have arrived / started: the
+    // runner only clears fallback_inbox for upload_unknown and
+    // launch failures, never for a clean pre-send refusal.
+    return DirectOutcome::FailureUnknownStop;
+}
 
 } // namespace multiace

@@ -1188,7 +1188,7 @@ index e8894df..2ab9789 100644
  #include "libslic3r/filament_mixer.h"
  #include "common_func/common_func.hpp"
  #include "slic3r/Utils/SnapLogClient.hpp"
-@@ -69,6 +73,14 @@
+@@ -69,6 +73,20 @@
  #include <wx/gauge.h>
  #include <wx/slider.h>
  #include <wx/textctrl.h>
@@ -1198,12 +1198,18 @@ index e8894df..2ab9789 100644
 +#include <wx/stdpaths.h>
 +#include <wx/mstream.h> // MultiACE rev3 thumbnail
 +#include <wx/display.h> // MultiACE rev7 Sync window fit
++#include <wx/process.h> // MultiACE rev9 async direct launch
++#include <wx/timer.h> // MultiACE rev9 progress bar polling
++#include <atomic> // MultiACE rev9 fallback thread state
++#include <functional> // MultiACE rev9 dialog callbacks
++#include <memory> // MultiACE rev9 fallback shared state
++#include <thread> // MultiACE rev9 fallback send thread
 +#include <fstream> // MultiACE step 3 job file
 +#include "libslic3r/MultiAceDirect.hpp" // MultiACE step 3 direct core
  #include <wx/weakref.h>
  #ifdef _WIN32
  #include <wx/richtooltip.h>
-@@ -3142,6 +3154,16 @@ Sidebar::Sidebar(Plater *parent)
+@@ -3142,6 +3160,16 @@ Sidebar::Sidebar(Plater *parent)
      });
      p->m_bpButton_add_filament = add_btn;
  
@@ -1220,7 +1226,7 @@ index e8894df..2ab9789 100644
      h_physical_title->Add(sync_filament_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
      h_physical_title->Add(del_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(4));
      h_physical_title->Add(add_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-@@ -3610,7 +3632,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
+@@ -3610,7 +3638,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
  
              p_mainframe->set_print_button_to_default(print_btn_type);
          } else {
@@ -1233,7 +1239,7 @@ index e8894df..2ab9789 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9127,1928 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9133,2399 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -1400,49 +1406,62 @@ index e8894df..2ab9789 100644
 +                    bundle->project_config.option<ConfigOptionStrings>("multiace_lane_id"))
 +                old_ids = ids->values;
 +
-+            bool any_lane_id = false;
-+            for (const std::string& id : old_ids)
-+                if (!id.empty())
-+                    any_lane_id = true;
-+
-+            multiace::SyncPlan plan;
-+            if (any_lane_id) {
-+                std::vector<multiace::PaletteRow> current;
-+                for (size_t i = 0; i < old_count; ++i) {
-+                    multiace::PaletteRow row;
-+                    row.stable_id = i < old_ids.size() ? old_ids[i] : std::string();
-+                    if (i < old_colors.size())
-+                        row.color = old_colors[i];
-+                    row.manual = row.stable_id.empty();
-+                    current.push_back(row);
-+                }
-+                plan = multiace::plan_sync(current, parsed);
-+            } else {
-+                // First sync in this slicer: no lane identity yet, so the
-+                // physical palette becomes exactly the synced lanes.
-+                plan.apply = true;
-+                plan.lane_count = static_cast<int>(parsed.lanes.size());
-+                for (const multiace::Lane& lane : parsed.lanes) {
-+                    multiace::PaletteRow row;
-+                    row.stable_id = lane.stable_id;
-+                    row.color = lane.color;
-+                    row.material = lane.material;
-+                    plan.rows.push_back(row);
-+                }
-+                plan.old_to_new.assign(old_count, -1);
-+                for (size_t i = 0; i < old_count && i < plan.rows.size(); ++i)
-+                    plan.old_to_new[i] = static_cast<int>(i);
-+                if (old_count > plan.rows.size()) {
-+                    MessageDialog dlg(self,
-+                        wxString::Format(wxString::FromUTF8(
-+                            "Première synchro MultiACE : la palette actuelle "
-+                            "(%zu filaments) sera remplacée par les %zu voies "
-+                            "synchronisées. Continuer ?"),
-+                            static_cast<int>(old_count), static_cast<int>(plan.rows.size())),
-+                        wxString::FromUTF8("MultiACE Sync"), wxOK | wxCANCEL);
-+                    if (dlg.ShowModal() != wxID_OK)
-+                        return;
-+                }
++            // Rev9 exact sync (Fabrice 22:34: 11 filaments for 8
++            // spools): palette becomes EXACTLY the present spools,
++            // no project/manual extra kept. Filaments really used
++            // by objects/paint/config are collected first so a
++            // removed one is remapped to the closest present spool
++            // below, never left on a deleted index.
++            std::vector<std::string> old_types;
++            if (const auto* types =
++                    bundle->project_config.option<ConfigOptionStrings>("filament_type"))
++                old_types = types->values;
++            std::vector<multiace::PaletteRow> current;
++            for (size_t i = 0; i < old_count; ++i) {
++                multiace::PaletteRow row;
++                row.stable_id = i < old_ids.size() ? old_ids[i] : std::string();
++                if (i < old_colors.size())
++                    row.color = old_colors[i];
++                if (i < old_types.size() && !old_types[i].empty())
++                    row.material = old_types[i];
++                row.manual = row.stable_id.empty();
++                current.push_back(row);
++            }
++            std::vector<size_t> used_old;
++            {
++                std::set<int> used_1based;
++                auto& plates = wxGetApp().plater()->get_partplate_list();
++                for (int i = 0; i < plates.get_plate_count(); ++i)
++                    if (auto* plate = plates.get_plate(i))
++                        for (int extruder : plate->get_extruders())
++                            used_1based.insert(extruder);
++                for (auto* mo : wxGetApp().model().objects)
++                    for (auto* mv : mo->volumes)
++                        for (int extruder : mv->get_extruders())
++                            used_1based.insert(extruder);
++                for (int extruder : used_1based)
++                    if (extruder >= 1)
++                        used_old.push_back(size_t(extruder - 1));
++            }
++            multiace::SyncPlan plan =
++                multiace::plan_exact_sync(current, parsed, used_old);
++            if (plan.apply && plan.needs_confirmation) {
++                MessageDialog dlg(self,
++                    wxString::Format(wxString::FromUTF8(
++                        "Synchro exacte MultiACE : Préparer passera de "
++                        "%d à %d filaments, exactement les bobines "
++                        "présentes (%d ligne(s) en trop retirée(s)).\n"
++                        "%d filament(s) utilisé(s) par un objet "
++                        "seront associés à la bobine présente la plus "
++                        "proche (matière puis couleur).\n"
++                        "Annuler = rien ne change. Continuer ?"),
++                        static_cast<int>(old_count),
++                        static_cast<int>(plan.rows.size()),
++                        plan.dropped_count, plan.remapped_used_count),
++                    wxString::FromUTF8("MultiACE Sync"),
++                    wxOK | wxCANCEL);
++                if (dlg.ShowModal() != wxID_OK)
++                    return; // cancelled: palette and objects intact
 +            }
 +            if (!plan.apply || plan.rows.empty()) {
 +                show_error(self, wxString::FromUTF8(
@@ -1503,6 +1522,53 @@ index e8894df..2ab9789 100644
 +                return;
 +            }
 +
++            // Remap objects/paint/config BEFORE on_filaments_change
++            // (which would otherwise clip painted extruders above
++            // the new count): stock remap helpers, 1-based table.
++            {
++                std::vector<unsigned int> id_remap(old_count + 1, 0);
++                for (size_t i = 0; i < plan.old_to_new.size(); ++i)
++                    if (plan.old_to_new[i] >= 0)
++                        id_remap[i + 1] =
++                            static_cast<unsigned int>(plan.old_to_new[i] + 1);
++                EnforcerBlockerStateMap state_map;
++                for (size_t i = 0; i < state_map.size(); ++i)
++                    state_map[i] = EnforcerBlockerType(i);
++                for (size_t i = 1; i < id_remap.size(); ++i)
++                    state_map[i] = EnforcerBlockerType(id_remap[i]);
++                for (auto* mo : wxGetApp().model().objects) {
++                    remap_model_config_filament_ids(
++                        mo->config, id_remap, plan.rows.size());
++                    for (auto* mv : mo->volumes) {
++                        remap_model_config_filament_ids(
++                            mv->config, id_remap, plan.rows.size());
++                        mv->remap_extruder_ids(plan.rows.size(), state_map);
++                    }
++                    for (auto& layer_range : mo->layer_config_ranges)
++                        remap_model_config_filament_ids(
++                            layer_range.second, id_remap, plan.rows.size());
++                }
++                remap_dynamic_config_feature_filament_ids(
++                    bundle->project_config, id_remap, plan.rows.size());
++                for (auto& plate_gcodes :
++                     wxGetApp().model().plates_custom_gcodes) {
++                    auto& gcodes = plate_gcodes.second.gcodes;
++                    for (auto it = gcodes.begin(); it != gcodes.end();) {
++                        if (it->type == CustomGCode::Type::ToolChange &&
++                            it->extruder >= 1 &&
++                            size_t(it->extruder) < id_remap.size()) {
++                            const unsigned int mapped =
++                                id_remap[size_t(it->extruder)];
++                            if (mapped == 0) {
++                                it = gcodes.erase(it);
++                                continue;
++                            }
++                            it->extruder = static_cast<int>(mapped);
++                        }
++                        ++it;
++                    }
++                }
++            }
 +            wxGetApp().plater()->on_filaments_change(plan.rows.size());
 +            for (auto* combo : self->combos_filament())
 +                if (combo != nullptr)
@@ -1538,8 +1604,8 @@ index e8894df..2ab9789 100644
 +// writes the chosen lane color/material/identity into the shown
 +// rows only (count unchanged, unused rows untouched, cancel =
 +// nothing written, rollback on failure). Direct Override runs the
-+// proven MultiACE Sync plan: palette becomes every present lane,
-+// manual / outside-ACE rows preserved. Read-only printer state,
++// exact MultiACE Sync plan (rev9): palette becomes exactly every
++// present lane, no extra row kept, confirmation on shrink. Read-only printer state,
 +// LAN/Tailscale only, no multiACE/firmware setting touched. Other
 +// printers keep the stock dialog exactly.
 +//
@@ -1791,12 +1857,14 @@ index e8894df..2ab9789 100644
 +    const double dip_scale = std::max(FromDIP(100) / 100.0, 0.5);
 +    const int avail_w_dip = int((client_area.width - FromDIP(24)) / dip_scale);
 +    const int avail_h_dip = int((client_area.height - FromDIP(24)) / dip_scale);
++    // Rev9: budget the dialog title bar too, and the reduced
++    // color cards, so 8 colors fit the laptop with no scrolling.
 +    const multiace::CompactPlan layout = multiace::sync_compact_plan(
-+        avail_w_dip, avail_h_dip,
++        avail_w_dip, avail_h_dip - 36,
 +        int(std::max(project_count, parsed.lanes.size())));
 +    const multiace::SyncWindowFit fit = multiace::sync_window_fit(
 +        client_area.width, client_area.height,
-+        FromDIP(1240), FromDIP(layout.est_height + 10), FromDIP(24),
++        FromDIP(1240), FromDIP(layout.est_height + 46), FromDIP(24),
 +        FromDIP(1080), FromDIP(800));
 +    const int thumb_side = FromDIP(layout.thumb);
 +    const int content_wrap = std::max(fit.width - FromDIP(72), FromDIP(320));
@@ -1863,10 +1931,76 @@ index e8894df..2ab9789 100644
 +                    }
 +                }
 +            }
++            if (thumb_rgba.empty()) {
++                // Rev9, before slicing (Fabrice 22:30, plateau par
++                // plateau): render the unsliced model of THIS plate
++                // through the stock plate thumbnail (same source as
++                // the stock Sync AMS dialog), never the slicer.
++                // update_all_plate_thumbnails(false) only renders
++                // plates whose cached thumbnail is invalid. Any
++                // failure keeps the clear message, no black square,
++                // and the sliced G-code thumbnail above always wins
++                // when present (after-slice path unchanged).
++                try {
++                    if (!plate->thumbnail_data.is_valid())
++                        wxGetApp().plater()
++                            ->update_all_plate_thumbnails(false);
++                    if (auto rgba = multiace::plate_thumbnail_rgba(
++                            plate->thumbnail_data.pixels,
++                            plate->thumbnail_data.width,
++                            plate->thumbnail_data.height)) {
++                        wxImage image(int(plate->thumbnail_data.width),
++                                      int(plate->thumbnail_data.height));
++                        unsigned char* rgb = image.GetData();
++                        image.InitAlpha();
++                        unsigned char* alpha = image.GetAlpha();
++                        for (size_t px = 0;
++                             px < rgba->size() / 4; ++px) {
++                            rgb[px * 3] = (*rgba)[px * 4];
++                            rgb[px * 3 + 1] = (*rgba)[px * 4 + 1];
++                            rgb[px * 3 + 2] = (*rgba)[px * 4 + 2];
++                            alpha[px] = (*rgba)[px * 4 + 3];
++                        }
++                        image = image.Scale(thumb_side, thumb_side,
++                                            wxIMAGE_QUALITY_HIGH);
++                        thumb_w = image.GetWidth();
++                        thumb_h = image.GetHeight();
++                        thumb_rgba.assign(
++                            size_t(thumb_w) * thumb_h * 4, 255);
++                        const unsigned char* srgb = image.GetData();
++                        const unsigned char* salpha = image.HasAlpha()
++                            ? image.GetAlpha() : nullptr;
++                        for (size_t px = 0;
++                             px < size_t(thumb_w) * thumb_h; ++px) {
++                            thumb_rgba[px * 4] = srgb[px * 3];
++                            thumb_rgba[px * 4 + 1] = srgb[px * 3 + 1];
++                            thumb_rgba[px * 4 + 2] = srgb[px * 3 + 2];
++                            if (salpha)
++                                thumb_rgba[px * 4 + 3] = salpha[px];
++                        }
++                    }
++                } catch (const std::exception&) {
++                    thumb_rgba.clear();
++                    thumb_w = thumb_h = 0;
++                }
++            }
 +        }
++        // Sliced: volumes decide. Unsliced: colors present on this
++        // plate (objects/painting), fallback every project color.
 +        shown = multiace::used_filaments(volumes, project_count);
-+        // Rev8 crash fix: unsliced plate = all project colors, no
-+        // thumbnail, no volumes. Assignment must never crash here
++        if (!shown.from_slice && plate_has_objects) {
++            std::vector<int> plate_extruders;
++            if (auto* plate = plate_list.get_plate(index)) {
++                try {
++                    plate_extruders = plate->get_extruders();
++                } catch (const std::exception&) {
++                    plate_extruders.clear();
++                }
++            }
++            shown = multiace::present_filaments(plate_extruders,
++                                                project_count);
++        }
++        // Rev8 crash fix kept: assignment must never crash here
 +        // (more colors than spools, unreadable color, stale index):
 +        // fall back to no preselection, menus stay usable, cancel
 +        // writes nothing, sliced path unchanged.
@@ -1952,7 +2086,8 @@ index e8894df..2ab9789 100644
 +    auto* note = new wxStaticText(scrolled, wxID_ANY, wxEmptyString);
 +    note->SetForegroundColour(wxColour(35, 44, 56));
 +    big_font(note, 0, false);
-+    left_col->Add(note, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
++    // Rev9: note under the plate navigation (right column), so the
++    // reduced color cards keep the full left height.
 +
 +    auto* models = new wxBoxSizer(wxHORIZONTAL);
 +    auto make_model_box = [&](const char* title, wxStaticBitmap*& view,
@@ -1965,7 +2100,7 @@ index e8894df..2ab9789 100644
 +        view = new wxStaticBitmap(scrolled, wxID_ANY,
 +                                  wxBitmap(thumb_side, thumb_side));
 +        box->Add(view, 0);
-+        // Unsliced plate: clear light message, never a black square.
++        // No render available: clear light message, never black.
 +        message_panel = new wxPanel(scrolled, wxID_ANY);
 +        message_panel->SetBackgroundColour(wxColour(238, 242, 245));
 +        message_panel->SetMinSize(wxSize(thumb_side, thumb_side * 3 / 5));
@@ -1973,8 +2108,8 @@ index e8894df..2ab9789 100644
 +        auto* message = new wxStaticText(
 +            message_panel, wxID_ANY,
 +            wxString::FromUTF8("Miniature indisponible\n"
-+                               "Découpe la plaque pour voir\n"
-+                               "le modèle ici."));
++                               "Le modèle de cette plaque\n"
++                               "n'a pas pu être rendu ici."));
 +        message->SetForegroundColour(wxColour(35, 44, 56));
 +        big_font(message, 1, false);
 +        message_sizer->AddStretchSpacer(1);
@@ -2011,6 +2146,7 @@ index e8894df..2ab9789 100644
 +    plate_row->Add(next_btn, 0, wxALL, FromDIP(6));
 +    plate_row->AddStretchSpacer(1);
 +    right_col->Add(plate_row, 0, wxEXPAND);
++    right_col->Add(note, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 +    main_row->Add(left_col, 3, wxEXPAND);
 +    main_row->Add(right_col, 2, wxEXPAND);
 +    sizer->Add(main_row, 1, wxEXPAND);
@@ -2049,8 +2185,8 @@ index e8894df..2ab9789 100644
 +    dlg.SetSizer(outer);
 +    // Rev7 fit: never wider/taller than the usable screen area,
 +    // centred inside it (nothing cut top/bottom/sides on a laptop).
-+    dlg.SetMinSize(wxSize(std::min(FromDIP(680), fit.width),
-+                          std::min(FromDIP(520), fit.height)));
++    dlg.SetMinSize(wxSize(std::min(FromDIP(620), fit.width),
++                          std::min(FromDIP(440), fit.height)));
 +    dlg.SetSize(fit.width, fit.height);
 +    dlg.SetPosition(wxPoint(
 +        client_area.x + std::max((client_area.width - fit.width) / 2, 0),
@@ -2123,8 +2259,9 @@ index e8894df..2ab9789 100644
 +                auto* head = new wxBoxSizer(wxHORIZONTAL);
 +                head->Add(new wxStaticBitmap(
 +                    grid_panel, wxID_ANY,
-+                    multiace_swatch(i < colors.size() ? colors[i] : "", 30)),
-+                    0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
++                    multiace_swatch(i < colors.size() ? colors[i] : "",
++                                    layout.swatch)),
++                    0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
 +                wxString title = wxString::Format(
 +                    wxString::FromUTF8("Filament %d"),
 +                    static_cast<int>(i + 1));
@@ -2135,10 +2272,11 @@ index e8894df..2ab9789 100644
 +                title_label->SetForegroundColour(wxColour(25, 33, 44));
 +                big_font(title_label, 1, true);
 +                head->Add(title_label, 1, wxALIGN_CENTER_VERTICAL);
-+                cell->Add(head, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
++                cell->Add(head, 0, wxEXPAND | wxBOTTOM, FromDIP(4));
 +                auto* choice = new wxBitmapComboBox(
 +                    grid_panel, wxID_ANY, wxEmptyString, wxDefaultPosition,
-+                    wxSize(FromDIP(190), FromDIP(layout.choice_h)), 0, nullptr,
++                    wxSize(FromDIP(layout.choice_w),
++                           FromDIP(layout.choice_h)), 0, nullptr,
 +                    wxCB_READONLY);
 +                choice->SetForegroundColour(wxColour(25, 33, 44));
 +                choice->SetBackgroundColour(wxColour(255, 255, 255));
@@ -2161,29 +2299,25 @@ index e8894df..2ab9789 100644
 +                ? wxString::FromUTF8(
 +                      "Cette plaque est vide : choisis une plaque avec "
 +                      "un objet avec les flèches ci-dessous.")
-+                : shown.from_slice
++                : (shown.from_slice || shown.from_plate)
 +                ? wxString::FromUTF8(
-+                      "Seules les couleurs présentes sur cette plaque sont "
-+                      "montrées. Choisis la bobine présente pour chacune, "
-+                      "puis Sync Now.")
++                      "Couleurs présentes sur cette plaque. "
++                      "Choisis chaque bobine, puis Sync Now.")
 +                : shown.indices.size() > parsed.lanes.size()
 +                ? wxString::FromUTF8(
-+                      "Plaque non découpée : plus de couleurs dans le "
-+                      "projet que de bobines présentes. Découpe la plaque "
-+                      "pour ne voir que les couleurs utilisées, ou utilise "
-+                      "Direct Override.")
++                      "Plus de couleurs dans le projet que de bobines "
++                      "présentes : Direct Override possible.")
 +                : wxString::FromUTF8(
-+                      "Plaque non découpée : toutes les couleurs du projet "
-+                      "sont montrées. Découpe pour ne voir que les couleurs "
-+                      "présentes et la miniature."));
++                      "Toutes les couleurs du projet sont montrées."));
 +        } else {
 +            for (const multiace::Lane& lane : parsed.lanes) {
 +                auto* cell = new wxBoxSizer(wxVERTICAL);
 +                auto* head = new wxBoxSizer(wxHORIZONTAL);
 +                head->Add(new wxStaticBitmap(
 +                    grid_panel, wxID_ANY,
-+                    multiace_swatch(lane.color ? *lane.color : "", 30)),
-+                    0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
++                    multiace_swatch(lane.color ? *lane.color : "",
++                                    layout.swatch)),
++                    0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
 +                auto* lane_label = new wxStaticText(
 +                    grid_panel, wxID_ANY,
 +                    wxString::FromUTF8(lane_text(lane)));
@@ -2194,13 +2328,12 @@ index e8894df..2ab9789 100644
 +                grid->Add(cell, 0, wxEXPAND);
 +            }
 +            note->SetLabel(wxString::Format(wxString::FromUTF8(
-+                "Direct Override : la palette devient les %d bobines "
-+                "présentes sur l'imprimante. Les filaments manuels / hors "
-+                "ACE sont gardés après."),
++                "Direct Override : exactement les %d bobines "
++                "présentes, rien en plus. Confirmation si la "
++                "palette rétrécit."),
 +                static_cast<int>(parsed.lanes.size())));
 +        }
-+        note->Wrap(std::max(fit.width - 2 * thumb_side - FromDIP(80),
-+                            FromDIP(280)));
++        note->Wrap(std::max(2 * thumb_side, FromDIP(240)));
 +        // Status: what was re-read, mode, spools present, colors shown.
 +        const char* mode_label = parsed.mode == multiace::Mode::Head
 +            ? "Head" : parsed.mode == multiace::Mode::Multi ? "Multi"
@@ -2621,11 +2754,13 @@ index e8894df..2ab9789 100644
 +    const double dip_scale = std::max(FromDIP(100) / 100.0, 0.5);
 +    const int avail_w_dip = int((client_area.width - FromDIP(24)) / dip_scale);
 +    const int avail_h_dip = int((client_area.height - FromDIP(24)) / dip_scale);
++    // Rev9: title bar budgeted, color cards reduced (one header
++    // row + menu), honest heights: 8 colors, no scrolling.
 +    const multiace::CompactPlan layout = multiace::print_compact_plan(
-+        avail_w_dip, avail_h_dip, int(used.indices.size()));
++        avail_w_dip, avail_h_dip - 36, int(used.indices.size()));
 +    const multiace::SyncWindowFit fit = multiace::sync_window_fit(
 +        client_area.width, client_area.height,
-+        FromDIP(980), FromDIP(layout.est_height + 10), FromDIP(24),
++        FromDIP(980), FromDIP(layout.est_height + 46), FromDIP(24),
 +        FromDIP(860), FromDIP(680));
 +    const int thumb_side = FromDIP(layout.thumb);
 +    wxDialog dlg(this, wxID_ANY,
@@ -2756,7 +2891,8 @@ index e8894df..2ab9789 100644
 +        dc.DrawCircle(FromDIP(168), FromDIP(132), FromDIP(7));
 +        dc.SelectObject(wxNullBitmap);
 +        {
-+            const int visual_h = std::min(thumb_side, FromDIP(118));
++            const int visual_h = std::min(thumb_side * 62 / 100,
++                                          FromDIP(110));
 +            visual = wxBitmap(visual.ConvertToImage().Scale(
 +                visual_h * 220 / 170, visual_h, wxIMAGE_QUALITY_HIGH));
 +        }
@@ -2795,41 +2931,28 @@ index e8894df..2ab9789 100644
 +    std::vector<std::pair<size_t, wxBitmapComboBox*>> choices;
 +    for (size_t i : used.indices) {
 +        auto* cell = new wxBoxSizer(wxVERTICAL);
-+        const wxColour fil_color =
-+            multiace_color(i < colors.size() ? colors[i] : "");
-+        auto* band = new wxPanel(spools_scroll, wxID_ANY);
-+        band->SetBackgroundColour(fil_color);
-+        auto* band_sizer = new wxBoxSizer(wxVERTICAL);
-+        wxString band_text = wxString::Format(
-+            wxString::FromUTF8("%d"), static_cast<int>(i + 1));
-+        if (i < types.size() && !types[i].empty())
-+            band_text += wxString::FromUTF8(" " + types[i]);
-+        const auto grams_it = grams_per_filament.find(i);
-+        if (grams_it != grams_per_filament.end() && grams_it->second > 0.0)
-+            band_text += wxString::Format(wxString::FromUTF8(" · %.1f g"),
-+                                          grams_it->second);
-+        auto* band_label = new wxStaticText(band, wxID_ANY, band_text);
-+        const int luminance = (299 * fil_color.Red() +
-+                               587 * fil_color.Green() +
-+                               114 * fil_color.Blue()) / 1000;
-+        band_label->SetForegroundColour(luminance > 160
-+            ? wxColour(35, 42, 52) : wxColour(255, 255, 255));
-+        wxFont band_font = band_label->GetFont();
-+        band_font.SetWeight(wxFONTWEIGHT_BOLD);
-+        band_label->SetFont(band_font);
-+        band_sizer->Add(band_label, 0,
-+                        wxALIGN_CENTER_HORIZONTAL | wxALL, FromDIP(6));
-+        band->SetSizer(band_sizer);
-+        cell->Add(band, 0, wxEXPAND | wxBOTTOM, FromDIP(6));
++        // Rev9 reduced color display (Fabrice 22:32): ONE compact
++        // header row -- readable swatch + number/material/grams --
++        // over the spool menu. The old full color band plus big
++        // swatch row duplicated the same color twice and forced
++        // scrolling at 8 colors.
 +        auto* head_row = new wxBoxSizer(wxHORIZONTAL);
 +        head_row->Add(new wxStaticBitmap(
 +            spools_scroll, wxID_ANY,
-+            multiace_swatch(i < colors.size() ? colors[i] : "", 34)),
-+            0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-+        head_row->Add(card_text(spools_scroll, wxString::Format(
-+            wxString::FromUTF8("Filament %d"), static_cast<int>(i + 1)),
-+            true), 1, wxALIGN_CENTER_VERTICAL);
-+        cell->Add(head_row, 0, wxEXPAND | wxBOTTOM, FromDIP(6));
++            multiace_swatch(i < colors.size() ? colors[i] : "",
++                            layout.swatch)),
++            0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
++        wxString head_text = wxString::Format(
++            wxString::FromUTF8("Filament %d"), static_cast<int>(i + 1));
++        if (i < types.size() && !types[i].empty())
++            head_text += wxString::FromUTF8(" · " + types[i]);
++        const auto grams_it = grams_per_filament.find(i);
++        if (grams_it != grams_per_filament.end() && grams_it->second > 0.0)
++            head_text += wxString::Format(wxString::FromUTF8(" · %.1f g"),
++                                          grams_it->second);
++        head_row->Add(card_text(spools_scroll, head_text, true),
++                      1, wxALIGN_CENTER_VERTICAL);
++        cell->Add(head_row, 0, wxEXPAND | wxBOTTOM, FromDIP(4));
 +        auto* choice = new wxBitmapComboBox(
 +            spools_scroll, wxID_ANY, wxEmptyString, wxDefaultPosition,
 +            wxSize(choice_width, FromDIP(layout.choice_h)), 0, nullptr, wxCB_READONLY);
@@ -2896,24 +3019,59 @@ index e8894df..2ab9789 100644
 +        wxFont font = option->GetFont();
 +        font.SetPointSize(font.GetPointSize() + 1);
 +        option->SetFont(font);
-+        options_row->Add(option, 1, wxALL, FromDIP(6));
++        options_row->Add(option, 1, wxALL, FromDIP(4));
 +    }
 +    options_card.first->Add(options_row, 0, wxEXPAND);
 +    bed->SetValue(remembered("print_bed"));
 +    flow->SetValue(remembered("print_flow"));
 +    cam->SetValue(remembered("print_cam"));
-+    auto* note = card_text(options_card.second, wxString::FromUTF8(
-+        "Lancement direct, sans Preflight · échanges ACE "
-+        "automatiques. Si le direct refuse avant envoi, la "
-+        "confirmation Preflight reste proposée en secours."), false);
-+    note->Wrap(FromDIP(380));
-+    options_card.first->Add(note, 0, wxALL, FromDIP(6));
++    // Rev9: no note line here (height); direct/Preflight wording
++    // is on the Imprimer / secours buttons below.
 +    scrolled->SetSizer(columns);
 +    scrolled->FitInside();
 +    outer->Add(scrolled, 1, wxEXPAND);
 +
++    // Rev9 progress block (Fabrice 2026-12-29 22:23: no more
++    // blocking do-not-close message; a progress bar on
++    // this page, and the window closes by itself when done). Hidden
++    // until Imprimer is clicked; the page then stays open during
++    // preparation/send, controls disabled, cancel only before the
++    // upload starts, success closes automatically, failure stays
++    // open with a clear inline message. Direct launch itself
++    // (runner, assignment, options) is the validated rev8 path,
++    // only run asynchronously with a progress file.
++    auto* progress_label = new wxStaticText(&dlg, wxID_ANY, wxEmptyString);
++    {
++        wxFont font = progress_label->GetFont();
++        font.SetWeight(wxFONTWEIGHT_BOLD);
++        font.SetPointSize(font.GetPointSize() + 1);
++        progress_label->SetFont(font);
++    }
++    progress_label->SetForegroundColour(wxColour(35, 44, 56));
++    auto* progress_gauge = new wxGauge(&dlg, wxID_ANY, 100,
++        wxDefaultPosition, wxSize(-1, FromDIP(22)),
++        wxGA_HORIZONTAL | wxGA_SMOOTH);
++    auto* progress_error = new wxStaticText(&dlg, wxID_ANY, wxEmptyString);
++    progress_error->SetForegroundColour(wxColour(178, 34, 34));
++    {
++        wxFont font = progress_error->GetFont();
++        font.SetWeight(wxFONTWEIGHT_BOLD);
++        progress_error->SetFont(font);
++    }
++    progress_label->Hide();
++    progress_gauge->Hide();
++    progress_error->Hide();
++    outer->Add(progress_label, 0,
++               wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(10));
++    outer->Add(progress_gauge, 0,
++               wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(10));
++    outer->Add(progress_error, 0,
++               wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(10));
++
 +    // Bottom: big blue Start Print/Imprimer like the original,
-+    // Annuler beside it.
++    // Annuler beside it, Preflight secours button only after a
++    // direct refusal before send (rev9, inline instead of a modal
++    // question).
 +    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
 +    auto* send_btn = new wxButton(&dlg, wxID_OK,
 +                                  wxString::FromUTF8("Imprimer"));
@@ -2927,242 +3085,561 @@ index e8894df..2ab9789 100644
 +    auto* cancel_btn = new wxButton(&dlg, wxID_CANCEL,
 +                                    wxString::FromUTF8("Annuler"));
 +    cancel_btn->SetMinSize(wxSize(FromDIP(150), FromDIP(layout.button_h)));
++    auto* fallback_btn = new wxButton(&dlg, wxID_ANY,
++        wxString::FromUTF8("Envoyer en confirmation Preflight"));
++    fallback_btn->SetMinSize(wxSize(FromDIP(280), FromDIP(layout.button_h)));
++    fallback_btn->Hide();
 +    buttons->Add(cancel_btn, 0, wxEXPAND | wxRIGHT, FromDIP(10));
++    buttons->Add(fallback_btn, 0, wxEXPAND | wxRIGHT, FromDIP(10));
 +    buttons->Add(send_btn, 1, wxEXPAND);
 +    outer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(8));
 +    dlg.SetSizer(outer);
 +    // Rev7 fit: entirely inside the usable screen area, centred in
 +    // it; minimum size capped to the fit so it can never overflow.
 +    dlg.SetMinSize(wxSize(std::min(FromDIP(620), fit.width),
-+                          std::min(FromDIP(520), fit.height)));
++                          std::min(FromDIP(440), fit.height)));
 +    dlg.SetSize(fit.width, fit.height);
 +    dlg.SetPosition(wxPoint(
 +        client_area.x + std::max((client_area.width - fit.width) / 2, 0),
 +        client_area.y + std::max((client_area.height - fit.height) / 2, 0)));
-+    if (dlg.ShowModal() != wxID_OK)
-+        return;
 +
-+    for (const auto& [idx, choice] : choices)
-+        assignment[idx] = choice->GetSelection();
-+    const auto check = multiace::check_assignment_used(
-+        project_count, parsed.lanes, assignment, used.indices);
-+    if (!check.ok) {
-+        show_error(this, wxString::FromUTF8(check.error + " : rien envoyé."));
-+        return;
-+    }
++    // Rev9 launch state. Everything lives on this stack frame while
++    // ShowModal runs; the runner child and the fallback thread only
++    // touch files / shared atomics, never widgets.
++    bool running = false;
++    bool fallback_running = false;
++    bool cancel_requested = false;
++    bool close_after_cancel = false;
++    bool unknown_stop = false; // outcome unknown: Imprimer stays off
++    long child_pid = 0;
++    int shown_percent = 0;
++    multiace::PrintStage shown_stage = multiace::PrintStage::Idle;
++    wxLongLong cancel_since_ms = 0;
++    wxLongLong close_at_ms = 0; // success: close the page by itself
++    wxLongLong last_creep_ms = 0;
++    boost::filesystem::path work_dir;
++    boost::filesystem::path progress_path;
++    boost::filesystem::path cancel_path;
++    boost::filesystem::path result_path;
++    std::string upload_name;
 +    multiace::PrintOptions options;
-+    options.bed_leveling = bed->GetValue();
-+    options.dynamic_flow = flow->GetValue();
-+    options.timelapse = cam->GetValue();
-+    wxGetApp().app_config->set("multiace", "print_bed",
-+                               options.bed_leveling ? "1" : "0");
-+    wxGetApp().app_config->set("multiace", "print_flow",
-+                               options.dynamic_flow ? "1" : "0");
-+    wxGetApp().app_config->set("multiace", "print_cam",
-+                               options.timelapse ? "1" : "0");
-+    wxGetApp().app_config->set("multiace", "print_plan",
-+        multiace::forced_plan_json(parsed.mode, parsed.lanes, assignment));
++    struct FallbackState {
++        std::atomic<bool> done{false};
++        std::atomic<int> status{0}; // 1 sent, 2 prefs refused, 3 refused
++    };
++    auto fallback_state = std::make_shared<FallbackState>();
++    std::thread fallback_thread;
 +
-+    // Step 3 direct launch guard: one launch at a time, empty chosen
-+    // lane refused here before anything is sent.
-+    const auto direct_check = multiace::check_assignment_used(
-+        project_count, parsed.lanes, assignment, used.indices);
-+    if (!direct_check.ok || !direct_check.empty_lanes.empty()) {
-+        show_error(this, wxString::FromUTF8(
-+            direct_check.ok
-+                ? "Bobine vide choisie : lancement direct refusé, rien envoyé."
-+                : direct_check.error + " : rien envoyé."));
-+        return;
-+    }
-+    if (parsed.mode == multiace::Mode::Normal &&
-+        !multiace::normal_identity_assignment(parsed.lanes, assignment)) {
-+        show_error(this, wxString::FromUTF8(
-+            "Sans ACE, le lancement direct garde chaque filament sur sa "
-+            "tête : rien envoyé."));
-+        return;
-+    }
-+
-+    const boost::filesystem::path res_dir(Slic3r::resources_dir());
-+    const boost::filesystem::path python_exe =
-+        res_dir / "multiace" / "python" / "python.exe";
-+    const boost::filesystem::path runner =
-+        res_dir / "multiace" / "multiace_direct_prepare.py";
-+    if (!boost::filesystem::exists(python_exe) ||
-+        !boost::filesystem::exists(runner)) {
-+        show_error(this, wxString::FromUTF8(
-+            "Lancement direct incomplet dans cette installation "
-+            "(interpréteur embarqué absent) : rien envoyé."));
-+        return;
-+    }
-+
-+    std::string upload_name = multiace::sanitize_upload_name(
-+        boost::filesystem::path(gcode_path).filename().string());
-+    if (upload_name.rfind(".gcode") == std::string::npos)
-+        upload_name += ".gcode";
-+
-+    const boost::filesystem::path work_dir =
-+        boost::filesystem::temp_directory_path() /
-+        ("multiace_direct_" +
-+         std::to_string(static_cast<long long>(wxGetLocalTimeMillis().GetValue())));
-+    boost::system::error_code ec;
-+    boost::filesystem::create_directories(work_dir, ec);
-+    const boost::filesystem::path job_path = work_dir / "job.json";
-+    const boost::filesystem::path result_path = work_dir / "result.json";
-+    {
-+        auto json_escape = [](const std::string& v) {
-+            std::string out;
-+            for (char c : v) {
-+                if (c == '"' || c == '\\') out += '\\';
-+                if (c == '\n') { out += "\\n"; continue; }
-+                out += c;
-+            }
-+            return out;
++    auto set_controls_enabled = [&](bool enabled) {
++        for (const auto& [idx, choice] : choices)
++            choice->Enable(enabled);
++        bed->Enable(enabled);
++        flow->Enable(enabled);
++        cam->Enable(enabled);
++        send_btn->Enable(enabled && !unknown_stop);
++        fallback_btn->Enable(enabled);
++    };
++    auto show_inline_error = [&](const wxString& text) {
++        progress_error->SetLabel(text);
++        progress_error->Wrap(std::max(FromDIP(320),
++            dlg.GetSize().GetWidth() - FromDIP(36)));
++        progress_error->Show();
++        outer->Layout();
++    };
++    std::function<void(const multiace::PrintProgress&)> show_progress =
++        [&](const multiace::PrintProgress& progress) {
++            shown_stage = progress.stage;
++            shown_percent = multiace::print_percent_monotonic(
++                shown_percent, progress.percent);
++            progress_label->SetLabel(wxString::Format(
++                wxString::FromUTF8("%s  %d %%"),
++                wxString::FromUTF8(progress.label), shown_percent));
++            progress_label->Show();
++            progress_gauge->SetValue(shown_percent);
++            progress_gauge->Show();
++            // Cancel only while nothing can have been sent yet.
++            cancel_btn->Enable(running
++                ? (progress.cancel_allowed && !cancel_requested &&
++                   !fallback_running)
++                : true);
++            outer->Layout();
 +        };
-+        std::ofstream job(job_path.string(), std::ios::binary);
-+        job << "{\"host\":\"" << json_escape(host)
-+            << "\",\"name\":\"" << json_escape(upload_name)
-+            << "\",\"gcode_path\":\"" << json_escape(gcode_path)
-+            << "\",\"work_dir\":\"" << json_escape(work_dir.string())
-+            << "\",\"mode\":\""
-+            << (parsed.mode == multiace::Mode::Head ? "head"
-+                : parsed.mode == multiace::Mode::Multi ? "multi" : "normal")
-+            << "\",\"options\":{\"bed_leveling\":"
-+            << (options.bed_leveling ? "true" : "false")
-+            << ",\"dynamic_flow\":" << (options.dynamic_flow ? "true" : "false")
-+            << ",\"timelapse\":" << (options.timelapse ? "true" : "false")
-+            << "},\"assignment\":[";
-+        for (size_t i = 0; i < assignment.size(); ++i) {
-+            if (i) job << ",";
-+            if (assignment[i] < 0) {
-+                // Unused on this plate: index kept, runner skips it.
-+                job << "{\"kind\":\"unused\",\"unit\":-1,\"slot\":-1,"
-+                       "\"head\":-1,\"ready\":false}";
-+                continue;
-+            }
-+            const multiace::Lane& lane = parsed.lanes[assignment[i]];
-+            job << "{\"kind\":\""
-+                << (lane.kind == multiace::LaneKind::Ace ? "ace" : "external")
-+                << "\",\"unit\":" << lane.unit
-+                << ",\"slot\":" << lane.slot
-+                << ",\"head\":" << lane.head
-+                << ",\"ready\":" << (lane.ready ? "true" : "false") << "}";
++    std::function<void(bool)> request_cancel = [&](bool close_after) {
++        if (!running || fallback_running || cancel_requested)
++            return;
++        if (!multiace::print_progress(shown_stage).cancel_allowed)
++            return; // upload started: cancelling could go unknown
++        {
++            std::ofstream flag(cancel_path.string(), std::ios::binary);
++            flag << "1";
 +        }
-+        job << "]}";
-+    }
++        cancel_requested = true;
++        close_after_cancel = close_after;
++        cancel_since_ms = wxGetLocalTimeMillis();
++        cancel_btn->Enable(false);
++        progress_label->SetLabel(wxString::FromUTF8(
++            "Annulation en cours… rien ne sera envoyé."));
++        outer->Layout();
++    };
 +
-+    wxArrayString output, errors;
-+    long exit_code = -1;
-+    {
-+        wxBusyInfo busy(wxString::FromUTF8(
-+            "Préparation et lancement direct… ne ferme pas le slicer."), this);
++    std::function<void()> start_direct = [&]() {
++        if (running)
++            return;
++        for (const auto& [idx, choice] : choices)
++            assignment[idx] = choice->GetSelection();
++        const auto check = multiace::check_assignment_used(
++            project_count, parsed.lanes, assignment, used.indices);
++        if (!check.ok) {
++            show_inline_error(wxString::FromUTF8(
++                check.error + " : rien envoyé."));
++            return;
++        }
++        options.bed_leveling = bed->GetValue();
++        options.dynamic_flow = flow->GetValue();
++        options.timelapse = cam->GetValue();
++        wxGetApp().app_config->set("multiace", "print_bed",
++                                   options.bed_leveling ? "1" : "0");
++        wxGetApp().app_config->set("multiace", "print_flow",
++                                   options.dynamic_flow ? "1" : "0");
++        wxGetApp().app_config->set("multiace", "print_cam",
++                                   options.timelapse ? "1" : "0");
++        wxGetApp().app_config->set("multiace", "print_plan",
++            multiace::forced_plan_json(parsed.mode, parsed.lanes,
++                                       assignment));
++
++        // Step 3 direct launch guard: one launch at a time, empty
++        // chosen lane refused here before anything is sent. Rev9:
++        // refusals are shown on this page, which stays open.
++        const auto direct_check = multiace::check_assignment_used(
++            project_count, parsed.lanes, assignment, used.indices);
++        if (!direct_check.ok || !direct_check.empty_lanes.empty()) {
++            show_inline_error(wxString::FromUTF8(
++                direct_check.ok
++                    ? "Bobine vide choisie : lancement direct refusé, "
++                      "rien envoyé."
++                    : direct_check.error + " : rien envoyé."));
++            return;
++        }
++        if (parsed.mode == multiace::Mode::Normal &&
++            !multiace::normal_identity_assignment(parsed.lanes,
++                                                  assignment)) {
++            show_inline_error(wxString::FromUTF8(
++                "Sans ACE, le lancement direct garde chaque filament "
++                "sur sa tête : rien envoyé."));
++            return;
++        }
++
++        const boost::filesystem::path res_dir(Slic3r::resources_dir());
++        const boost::filesystem::path python_exe =
++            res_dir / "multiace" / "python" / "python.exe";
++        const boost::filesystem::path runner =
++            res_dir / "multiace" / "multiace_direct_prepare.py";
++        if (!boost::filesystem::exists(python_exe) ||
++            !boost::filesystem::exists(runner)) {
++            show_inline_error(wxString::FromUTF8(
++                "Lancement direct incomplet dans cette installation "
++                "(interpréteur embarqué absent) : rien envoyé."));
++            return;
++        }
++
++        upload_name = multiace::sanitize_upload_name(
++            boost::filesystem::path(gcode_path).filename().string());
++        if (upload_name.rfind(".gcode") == std::string::npos)
++            upload_name += ".gcode";
++
++        work_dir = boost::filesystem::temp_directory_path() /
++            ("multiace_direct_" + std::to_string(static_cast<long long>(
++                wxGetLocalTimeMillis().GetValue())));
++        boost::system::error_code ec;
++        boost::filesystem::create_directories(work_dir, ec);
++        const boost::filesystem::path job_path = work_dir / "job.json";
++        result_path = work_dir / "result.json";
++        progress_path = work_dir / "progress.json";
++        cancel_path = work_dir / "cancel.flag";
++        {
++            auto json_escape = [](const std::string& v) {
++                std::string out;
++                for (char c : v) {
++                    if (c == '"' || c == '\\') out += '\\';
++                    if (c == '\n') { out += "\\n"; continue; }
++                    out += c;
++                }
++                return out;
++            };
++            std::ofstream job(job_path.string(), std::ios::binary);
++            job << "{\"host\":\"" << json_escape(host)
++                << "\",\"name\":\"" << json_escape(upload_name)
++                << "\",\"gcode_path\":\"" << json_escape(gcode_path)
++                << "\",\"work_dir\":\"" << json_escape(work_dir.string())
++                << "\",\"progress_path\":\""
++                << json_escape(progress_path.string())
++                << "\",\"cancel_path\":\""
++                << json_escape(cancel_path.string())
++                << "\",\"mode\":\""
++                << (parsed.mode == multiace::Mode::Head ? "head"
++                    : parsed.mode == multiace::Mode::Multi ? "multi"
++                                                           : "normal")
++                << "\",\"options\":{\"bed_leveling\":"
++                << (options.bed_leveling ? "true" : "false")
++                << ",\"dynamic_flow\":"
++                << (options.dynamic_flow ? "true" : "false")
++                << ",\"timelapse\":"
++                << (options.timelapse ? "true" : "false")
++                << "},\"assignment\":[";
++            for (size_t i = 0; i < assignment.size(); ++i) {
++                if (i) job << ",";
++                if (assignment[i] < 0) {
++                    // Unused on this plate: index kept, runner skips it.
++                    job << "{\"kind\":\"unused\",\"unit\":-1,\"slot\":-1,"
++                           "\"head\":-1,\"ready\":false}";
++                    continue;
++                }
++                const multiace::Lane& lane = parsed.lanes[assignment[i]];
++                job << "{\"kind\":\""
++                    << (lane.kind == multiace::LaneKind::Ace ? "ace"
++                                                             : "external")
++                    << "\",\"unit\":" << lane.unit
++                    << ",\"slot\":" << lane.slot
++                    << ",\"head\":" << lane.head
++                    << ",\"ready\":" << (lane.ready ? "true" : "false")
++                    << "}";
++            }
++            job << "]}";
++        }
++
++        // Page stays open, bar live, controls off, cancel on while
++        // the upload has not started. No modal message.
++        running = true;
++        cancel_requested = false;
++        close_after_cancel = false;
++        shown_percent = 0;
++        progress_error->Hide();
++        fallback_btn->Hide();
++        set_controls_enabled(false);
++        show_progress(multiace::print_progress(
++            multiace::PrintStage::Spools));
 +        const wxString command = wxString::Format(
 +            "\"%s\" \"%s\" \"%s\" \"%s\"",
 +            wxString::FromUTF8(python_exe.string()),
 +            wxString::FromUTF8(runner.string()),
 +            wxString::FromUTF8(job_path.string()),
 +            wxString::FromUTF8(result_path.string()));
-+        exit_code = wxExecute(command, output, errors,
-+                              wxEXEC_SYNC | wxEXEC_HIDE_CONSOLE);
-+    }
-+    std::string result_text;
-+    {
-+        std::ifstream in(result_path.string(), std::ios::binary);
-+        result_text.assign(std::istreambuf_iterator<char>(in),
-+                           std::istreambuf_iterator<char>());
-+    }
-+    if (exit_code == 0 &&
-+        result_text.find("\"ok\": true") != std::string::npos) {
-+        show_info(this, wxString::FromUTF8(
-+            "Impression lancée directement, sans Preflight. Les "
-+            "échanges ACE se font automatiquement ; surveille la "
-+            "première pièce et la miniature sur l'écran d'origine."));
-+        return;
-+    }
-+    const bool can_fallback =
-+        result_text.find("\"fallback_inbox\": true") != std::string::npos;
-+    wxString detail = wxString::FromUTF8(result_text);
-+    if (detail.empty() && !errors.IsEmpty())
-+        detail = errors[0];
-+    if (!can_fallback) {
-+        show_error(this, wxString::FromUTF8(
-+            "Lancement direct non confirmé, ne relance pas à l'aveugle : "
-+            "vérifie l'écran de la U1.\n") + detail);
-+        return;
-+    }
-+    const int answer = wxMessageBox(
-+        wxString::FromUTF8(
-+            "Le lancement direct a refusé avant envoi, rien n'a été "
-+            "lancé.\n") + detail + wxString::FromUTF8(
-+            "\n\nEnvoyer en confirmation Preflight (étape 2) à la place ?"),
-+        wxString::FromUTF8("Imprimer la plaque"),
-+        wxYES_NO | wxICON_QUESTION, this);
-+    if (answer != wxYES)
-+        return;
-+    // Step 2 fallback: options prefs, then inbox + confirmation page.
-+    auto post = [&host](const std::string& path, const std::string& body,
-+                        const std::string& content_type, long timeout) {
-+        unsigned status = 0;
-+        Http::post("http://" + host + path)
-+            .header("Content-Type", content_type)
-+            .set_post_body(body)
-+            .timeout_connect(multiace::kConnectTimeoutSec)
-+            .timeout_max(timeout)
-+            .follow_redirects(false)
-+            .on_complete([&status](std::string, unsigned s) { status = s; })
-+            .on_error([&status](std::string, std::string, unsigned s) {
-+                status = s;
-+            })
-+            .perform_sync();
-+        return status;
++        child_pid = wxExecute(command, wxEXEC_ASYNC | wxEXEC_HIDE_CONSOLE);
++        if (child_pid <= 0) {
++            running = false;
++            child_pid = 0;
++            set_controls_enabled(true);
++            cancel_btn->Enable(true);
++            show_inline_error(wxString::FromUTF8(
++                "Lancement direct impossible à démarrer : rien envoyé. "
++                "Tu peux réessayer, ou envoyer en confirmation "
++                "Preflight."));
++            fallback_btn->Show();
++            outer->Layout();
++        }
 +    };
 +
-+    if (options.any()) {
-+        const unsigned status = post("/multiace/api/preflight/prefs",
-+            multiace::prefs_json(options), "application/json", 60);
-+        if (status != 200 && status != 204) {
-+            show_error(this, wxString::FromUTF8(
-+                "Options refusées par la U1 : impression non lancée, "
-+                "fichier non envoyé."));
++    // Step 2 secours, also on this page with the bar (rev9): prefs,
++    // then inbox + confirmation page. Runs on a thread so the bar
++    // and the page stay alive; cancel is off during the send (the
++    // inbox alone never launches a print, confirmation is human).
++    std::function<void()> start_fallback = [&]() {
++        if (running)
++            return;
++        running = true;
++        fallback_running = true;
++        cancel_requested = false;
++        progress_error->Hide();
++        set_controls_enabled(false);
++        cancel_btn->Enable(false);
++        shown_percent = std::max(shown_percent, 65);
++        progress_label->SetLabel(wxString::FromUTF8(
++            "Envoi à multiACE pour confirmation Preflight…"));
++        progress_label->Show();
++        progress_gauge->SetValue(shown_percent);
++        progress_gauge->Show();
++        outer->Layout();
++        fallback_state->done = false;
++        fallback_state->status = 0;
++        const std::string host_copy = host;
++        const std::string gcode_copy = gcode_path;
++        const std::string name_copy = upload_name;
++        const multiace::PrintOptions options_copy = options;
++        auto state = fallback_state;
++        fallback_thread = std::thread(
++            [host_copy, gcode_copy, name_copy, options_copy, state]() {
++                auto post = [&host_copy](const std::string& path,
++                                         const std::string& body,
++                                         const std::string& content_type,
++                                         long timeout) {
++                    unsigned status = 0;
++                    Http::post("http://" + host_copy + path)
++                        .header("Content-Type", content_type)
++                        .set_post_body(body)
++                        .timeout_connect(multiace::kConnectTimeoutSec)
++                        .timeout_max(timeout)
++                        .follow_redirects(false)
++                        .on_complete([&status](std::string, unsigned s) {
++                            status = s;
++                        })
++                        .on_error([&status](std::string, std::string,
++                                            unsigned s) {
++                            status = s;
++                        })
++                        .perform_sync();
++                    return status;
++                };
++                if (options_copy.any()) {
++                    const unsigned status = post(
++                        "/multiace/api/preflight/prefs",
++                        multiace::prefs_json(options_copy),
++                        "application/json", 60);
++                    if (status != 200 && status != 204) {
++                        state->status = 2;
++                        state->done = true;
++                        return;
++                    }
++                }
++                unsigned upload_status = 0;
++                Http::post("http://" + host_copy +
++                           "/multiace/api/preflight/inbox")
++                    .form_add_file("file",
++                                   boost::filesystem::path(gcode_copy),
++                                   name_copy)
++                    .timeout_connect(10)
++                    .timeout_max(3600)
++                    .follow_redirects(false)
++                    .on_complete([&upload_status](std::string, unsigned s) {
++                        upload_status = s;
++                    })
++                    .on_error([&upload_status](std::string, std::string,
++                                               unsigned s) {
++                        upload_status = s;
++                    })
++                    .perform_sync();
++                state->status =
++                    (upload_status == 200 || upload_status == 201 ||
++                     upload_status == 204) ? 1 : 3;
++                state->done = true;
++            });
++    };
++
++    auto finish_direct = [&]() {
++        std::string result_text;
++        {
++            std::ifstream in(result_path.string(), std::ios::binary);
++            result_text.assign(std::istreambuf_iterator<char>(in),
++                               std::istreambuf_iterator<char>());
++        }
++        const multiace::DirectResult result =
++            multiace::parse_direct_result(result_text);
++        // Grace-killed after a cancel request, still pre-upload:
++        // nothing was sent, that is a plain cancellation.
++        const bool killed_cancelled = !result.present &&
++            cancel_requested &&
++            multiace::print_progress(shown_stage).cancel_allowed;
++        cancel_requested = false;
++        if (killed_cancelled ||
++            multiace::direct_outcome(result) ==
++                multiace::DirectOutcome::CancelledStay) {
++            shown_percent = 0;
++            progress_gauge->SetValue(0);
++            progress_label->SetLabel(wxString::FromUTF8(
++                "Annulé avant envoi : rien n'a été lancé."));
++            set_controls_enabled(true);
++            cancel_btn->Enable(true);
++            if (close_after_cancel) {
++                close_after_cancel = false;
++                dlg.EndModal(wxID_CANCEL);
++            }
 +            return;
 +        }
-+    }
++        close_after_cancel = false;
++        switch (multiace::direct_outcome(result)) {
++        case multiace::DirectOutcome::SuccessClose:
++            // Done: bar full, page closes by itself, no modal.
++            show_progress(multiace::print_progress(
++                multiace::PrintStage::Done));
++            set_controls_enabled(false);
++            cancel_btn->Enable(false);
++            close_at_ms = wxGetLocalTimeMillis() + 800;
++            break;
++        case multiace::DirectOutcome::FailureFallback:
++            progress_label->SetLabel(wxString::FromUTF8(
++                "Échec avant envoi : rien n'a été lancé."));
++            shown_percent = 0;
++            progress_gauge->SetValue(0);
++            show_inline_error(wxString::FromUTF8(
++                "Le lancement direct a refusé avant envoi.\n" +
++                result.error +
++                "\nTu peux corriger puis réessayer, ou envoyer en "
++                "confirmation Preflight (étape 2)."));
++            set_controls_enabled(true);
++            cancel_btn->Enable(true);
++            fallback_btn->Show();
++            fallback_btn->Enable(true);
++            outer->Layout();
++            break;
++        case multiace::DirectOutcome::FailureUnknownStop:
++        default:
++            // Never offer a blind resend from here.
++            unknown_stop = true;
++            progress_label->SetLabel(wxString::FromUTF8(
++                "Lancement non confirmé."));
++            show_inline_error(wxString::FromUTF8(
++                "Ne relance pas à l'aveugle : vérifie l'écran de la "
++                "U1.\n" + result.error));
++            set_controls_enabled(false);
++            cancel_btn->SetLabel(wxString::FromUTF8("Fermer"));
++            cancel_btn->Enable(true);
++            break;
++        case multiace::DirectOutcome::CancelledStay:
++            break; // handled above
++        }
++    };
 +
-+    unsigned upload_status = 0;
-+    {
-+        wxBusyInfo busy(wxString::FromUTF8(
-+            "Envoi du fichier découpé à multiACE…"), this);
-+        Http::post("http://" + host + "/multiace/api/preflight/inbox")
-+            .form_add_file("file", boost::filesystem::path(gcode_path),
-+                           upload_name)
-+            .timeout_connect(10)
-+            .timeout_max(3600)
-+            .follow_redirects(false)
-+            .on_complete([&upload_status](std::string, unsigned s) {
-+                upload_status = s;
-+            })
-+            .on_error([&upload_status](std::string, std::string, unsigned s) {
-+                upload_status = s;
-+            })
-+            .perform_sync();
-+    }
-+    if (upload_status != 200 && upload_status != 201 && upload_status != 204) {
-+        show_error(this, wxString::FromUTF8(
-+            "Envoi refusé par multiACE : rien n'a été lancé. "
-+            "Vérifie que la U1 est libre puis réessaie."));
-+        return;
-+    }
-+    show_info(this, wxString::FromUTF8(
-+        "Fichier envoyé à multiACE. Confirme dans son Preflight : "
-+        "vérifie les bobines choisies, puis lance. Les échanges ACE "
-+        "se feront automatiquement pendant l'impression."));
-+    wxLaunchDefaultBrowser(wxString::FromUTF8("http://" + host + "/multiace/"));
++    wxTimer progress_timer(&dlg);
++    dlg.Bind(wxEVT_TIMER, [&](wxTimerEvent&) {
++        const wxLongLong now = wxGetLocalTimeMillis();
++        if (close_at_ms != 0 && now >= close_at_ms) {
++            close_at_ms = 0;
++            progress_timer.Stop();
++            dlg.EndModal(wxID_OK);
++            return;
++        }
++        if (fallback_running) {
++            // Estimated creep while the inbox send runs; the real
++            // confirmation still happens in the Preflight page.
++            if (shown_percent < 92 && now - last_creep_ms >= 400) {
++                last_creep_ms = now;
++                progress_gauge->SetValue(++shown_percent);
++            }
++            if (!fallback_state->done)
++                return;
++            if (fallback_thread.joinable())
++                fallback_thread.join();
++            fallback_running = false;
++            running = false;
++            if (fallback_state->status == 1) {
++                shown_percent = 100;
++                progress_gauge->SetValue(100);
++                progress_label->SetLabel(wxString::FromUTF8(
++                    "Fichier envoyé à multiACE : confirme dans son "
++                    "Preflight, vérifie les bobines choisies, puis "
++                    "lance. Les échanges ACE se feront "
++                    "automatiquement."));
++                set_controls_enabled(false);
++                cancel_btn->Enable(false);
++                wxLaunchDefaultBrowser(
++                    wxString::FromUTF8("http://" + host + "/multiace/"));
++                close_at_ms = now + 1200;
++            } else {
++                shown_percent = 0;
++                progress_gauge->SetValue(0);
++                progress_label->SetLabel(wxString::FromUTF8(
++                    "Échec de l'envoi Preflight : rien n'a été lancé."));
++                show_inline_error(wxString::FromUTF8(
++                    fallback_state->status == 2
++                        ? "Options refusées par la U1 : impression non "
++                          "lancée, fichier non envoyé."
++                        : "Envoi refusé par multiACE : rien n'a été "
++                          "lancé. Vérifie que la U1 est libre puis "
++                          "réessaie."));
++                set_controls_enabled(true);
++                cancel_btn->Enable(true);
++                fallback_btn->Show();
++                fallback_btn->Enable(true);
++                outer->Layout();
++            }
++            return;
++        }
++        if (!running || child_pid <= 0)
++            return;
++        // Live stage from the runner progress file (atomic writes).
++        {
++            std::ifstream in(progress_path.string(), std::ios::binary);
++            const std::string text((std::istreambuf_iterator<char>(in)),
++                                   std::istreambuf_iterator<char>());
++            if (auto progress = multiace::parse_progress_json(text)) {
++                if (cancel_requested &&
++                    !progress->cancel_allowed &&
++                    progress->stage != multiace::PrintStage::Cancelled &&
++                    progress->stage != multiace::PrintStage::Failed) {
++                    // Upload had already started when Annuler was
++                    // clicked: too late, let it finish known.
++                    cancel_requested = false;
++                    close_after_cancel = false;
++                }
++                if (!cancel_requested)
++                    show_progress(*progress);
++            }
++        }
++        // Slow estimated creep inside long local stages so the bar
++        // visibly lives; capped below the next stage, upload percent
++        // itself is real bytes from the runner.
++        if (!cancel_requested && now - last_creep_ms >= 2400) {
++            const int cap = shown_stage == multiace::PrintStage::Spools
++                    ? 18
++                : shown_stage == multiace::PrintStage::Prepare ? 54
++                : shown_stage == multiace::PrintStage::Prefs   ? 59
++                                                               : 0;
++            if (cap > 0 && shown_percent < cap) {
++                last_creep_ms = now;
++                progress_gauge->SetValue(++shown_percent);
++                progress_label->SetLabel(wxString::Format(
++                    wxString::FromUTF8("%s  %d %%"),
++                    wxString::FromUTF8(multiace::print_progress(
++                        shown_stage).label),
++                    shown_percent));
++            }
++        }
++        if (wxProcess::Exists(static_cast<int>(child_pid))) {
++            // Cancel grace: the flag guarantees the runner aborts at
++            // its pre-upload checkpoint, so if it is still stuck in a
++            // pre-upload stage 45 s later, stopping it cannot create
++            // an unknown upload outcome.
++            if (cancel_requested && cancel_since_ms != 0 &&
++                now - cancel_since_ms >= 45000 &&
++                multiace::print_progress(shown_stage).cancel_allowed)
++                wxKill(child_pid, wxSIGKILL);
++            return;
++        }
++        child_pid = 0;
++        running = false;
++        finish_direct();
++    });
++    send_btn->Bind(wxEVT_BUTTON,
++                   [&](wxCommandEvent&) { start_direct(); });
++    fallback_btn->Bind(wxEVT_BUTTON,
++                       [&](wxCommandEvent&) { start_fallback(); });
++    cancel_btn->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
++        if (!running)
++            dlg.EndModal(wxID_CANCEL);
++        else
++            request_cancel(false);
++    });
++    dlg.Bind(wxEVT_CLOSE, [&](wxCloseEvent& event) {
++        if (!running) {
++            event.Skip();
++            return;
++        }
++        // Never close mid-launch: before upload the X asks for the
++        // safe cancel then closes; during upload it is ignored.
++        event.Veto();
++        request_cancel(true);
++    });
++    progress_timer.Start(200);
++    dlg.ShowModal();
++    progress_timer.Stop();
++    if (fallback_thread.joinable())
++        fallback_thread.join();
 +}
  void Sidebar::sync_ams_list()
 +
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9291,6 +11238,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +11602,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -3187,7 +3664,7 @@ index e8894df..2ab9789 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -15838,6 +17803,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +18167,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -3208,7 +3685,7 @@ index e8894df..2ab9789 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +17942,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +18306,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -3235,7 +3712,7 @@ index e8894df..2ab9789 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +17987,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +18351,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;

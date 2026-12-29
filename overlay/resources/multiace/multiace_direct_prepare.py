@@ -32,6 +32,15 @@ ready}], options:{bed_leveling,dynamic_flow,timelapse}, work_dir}
 Result: {ok, stage, error, fallback_inbox, print_started, autoload}
 Exit: 0 launched, 2 failed before upload (fallback possible),
 3 failed with unknown/unsafe outcome (do not resend blindly).
+
+Rev9: the job may carry progress_path + cancel_path. Progress is
+written atomically as {stage, sent, total} (spools, prepare, prefs,
+upload with real bytes, starting, done) so the print page shows a
+live bar instead of a blocking "do not close" message. Cancel is a
+flag file checked only before the upload starts: once the upload
+begins it is never interrupted, so the outcome is never made unknown
+by a cancel. Both paths are optional; without them behaviour is
+exactly the validated rev8 direct launch.
 """
 import ast
 import base64
@@ -80,6 +89,55 @@ class DirectError(Exception):
 
 def log(stage, message=""):
     print("STAGE %s %s" % (stage, message), flush=True)
+
+
+class Progress:
+    """Atomic progress file for the print page bar (rev9).
+
+    Writing must never break a launch: every error is swallowed.
+    Upload byte updates are throttled (0.25 s / 1 % steps)."""
+
+    def __init__(self, job):
+        self.path = (job or {}).get("progress_path") or None
+        self.cancel_path = (job or {}).get("cancel_path") or None
+        self._last_write = 0.0
+        self._last_pct = -1
+
+    def write(self, stage, sent=-1, total=-1, force=False):
+        log(stage)
+        if not self.path:
+            return
+        now = time.monotonic()
+        if stage == "upload" and total and total > 0 and sent >= 0:
+            pct = int(100 * sent / total)
+            if not force and pct == self._last_pct \
+                    and now - self._last_write < 0.25:
+                return
+            self._last_pct = pct
+        elif not force and now - self._last_write < 0.05:
+            return
+        self._last_write = now
+        try:
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"stage": stage, "sent": sent, "total": total}, f)
+            os.replace(tmp, self.path)
+        except Exception:
+            pass
+
+    def upload_bytes(self, sent, total):
+        self.write("upload", sent, total)
+
+    def check_cancel(self):
+        """Safe cancel point: only ever called before the upload."""
+        if self.cancel_path and os.path.exists(self.cancel_path):
+            raise DirectError(
+                "annulé avant envoi : rien n'a été lancé",
+                fallback=True, stage="cancelled")
+
+
+# Set by run() so main() can report failed/cancelled progress too.
+_PROGRESS = None
 
 
 # --- host guard: LAN private + Tailscale + .local/.ts.net only --------
@@ -572,7 +630,11 @@ def prepare(printer, job, live):
     """Run the printer code locally; return (final_path, core, caps)."""
     work = job.get("work_dir") or tempfile.mkdtemp(prefix="multiace_direct_")
     os.makedirs(work, exist_ok=True)
+    if _PROGRESS:
+        _PROGRESS.check_cancel()
     pp, core, caps, _sha = load_printer_code(printer, work)
+    if _PROGRESS:
+        _PROGRESS.check_cancel()
     mode = job["mode"]
     extra = {}
     if mode == "multi":
@@ -637,6 +699,9 @@ def prepare(printer, job, live):
 
 
 def run(job):
+    global _PROGRESS
+    progress = Progress(job)
+    _PROGRESS = progress
     host = host_allowed(job.get("host"))
     if not host:
         raise DirectError("adresse refusée : réseau local ou Tailscale "
@@ -644,8 +709,10 @@ def run(job):
     if not os.path.exists(job.get("gcode_path") or ""):
         raise DirectError("fichier découpé introuvable", stage="check")
     printer = Printer(host)
-    log("check", "vérification de la U1")
+    progress.check_cancel()
+    progress.write("spools", force=True)
     printer.check_free()
+    progress.check_cancel()
     mode = job.get("mode")
     opts = job.get("options") or {}
     if mode == "normal":
@@ -660,20 +727,29 @@ def run(job):
                     "sur sa tête : passe par la confirmation",
                     stage="check")
         if any(opts.values()):
+            progress.write("prefs", force=True)
             printer.post_json("/preflight/prefs", {
                 "bed_mesh": bool(opts.get("bed_leveling")),
                 "camera": bool(opts.get("timelapse")),
                 "flow_cal": bool(opts.get("dynamic_flow"))}, timeout=60)
-        log("upload", "envoi et lancement")
-        resp = printer.upload_start(job["gcode_path"], job["name"])
+        # Last safe cancel point: after this the upload is never
+        # interrupted, so its outcome can never be made unknown.
+        progress.check_cancel()
+        progress.write("upload", 0, -1, force=True)
+        resp = printer.upload_start(job["gcode_path"], job["name"],
+                                    progress.upload_bytes)
+        progress.write("starting", force=True)
         print_started(resp)
+        progress.write("done", force=True)
         return {"ok": True, "stage": "done", "print_started": True,
                 "autoload": []}
     live = printer.livedata()
     validate_assignment(job, live)
+    progress.check_cancel()
     sig = signature(live)
-    log("prepare", "préparation avec le code de la U1")
+    progress.write("prepare", force=True)
     final, core, _caps = prepare(printer, job, live)
+    progress.check_cancel()
     # Spools must not have changed during preparation.
     live2 = printer.livedata()
     if signature(live2) != sig:
@@ -683,16 +759,22 @@ def run(job):
     printer.check_free()
     prefs = launch_prefs(core, final)
     if prefs and any(prefs.values()):
-        log("prefs", "options de lancement")
+        progress.check_cancel()
+        progress.write("prefs", force=True)
         try:
             printer.post_json("/preflight/prefs", prefs, timeout=60)
         except DirectError as e:
             raise DirectError(
                 "options refusées par la U1 : impression non lancée (%s)"
                 % e, stage="prefs") from e
-    log("upload", "envoi et lancement")
-    resp = printer.upload_start(final, job["name"])
+    # Last safe cancel point (see Normal mode above).
+    progress.check_cancel()
+    progress.write("upload", 0, -1, force=True)
+    resp = printer.upload_start(final, job["name"],
+                                progress.upload_bytes)
+    progress.write("starting", force=True)
     print_started(resp)
+    progress.write("done", force=True)
     return {"ok": True, "stage": "done", "print_started": True,
             "autoload": autoload_heads(final)}
 
@@ -717,10 +799,16 @@ def main(argv):
         result.update(error=str(e), stage=e.stage,
                       fallback_inbox=e.fallback)
         code = 2 if e.fallback else 3
+        if _PROGRESS:
+            _PROGRESS.write(
+                "cancelled" if e.stage == "cancelled" else "failed",
+                force=True)
     except Exception as e:  # never crash without a result file
         result.update(error="échec du lancement direct (%s)" % e,
                       stage="prepare", fallback_inbox=True)
         code = 2
+        if _PROGRESS:
+            _PROGRESS.write("failed", force=True)
     try:
         with open(result_path, "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False)

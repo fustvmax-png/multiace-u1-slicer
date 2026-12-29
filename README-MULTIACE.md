@@ -203,3 +203,107 @@ sans défilement dans le cas courant ; puis l'onglet Appareil.
   Audit des déclarations du code ajouté : aucune autre
   redéclaration dans une même portée. À prouver : compilation
   Windows complète, puis test réel rev8 ci-dessus.
+
+## Rev9 — barre de progression sur la page impression (2026-12-29)
+
+Retour réel Fabrice (22 h 23) : au lancement, un message disait de
+ne pas fermer le slicer. Il veut une barre de progression sur la
+page impression, et la fenêtre qui se ferme toute seule une fois
+fini.
+
+- **Page impression gardée ouverte** pendant préparation/envoi :
+  barre de progression + étape en cours en français (Lecture des
+  bobines → Préparation du fichier → Options de lancement → Envoi
+  du fichier à la U1, pourcentage réel en octets → Démarrage de
+  l'impression → Impression lancée). Pourcentage des étapes locales
+  estimé et plafonné sous l'étape suivante ; envoi réel.
+- **Aucun message modal bloquant** : le `wxBusyInfo` synchrone
+  (« ne ferme pas le slicer ») et celui du secours Preflight sont
+  supprimés. Le lancement direct tourne en asynchrone
+  (`wxExecute` async + fichier de progression atomique écrit par
+  l'aide embarquée, relu toutes les 200 ms) ; le secours Preflight
+  tourne sur un fil séparé avec la même barre.
+- **Boutons désactivés proprement** pendant le lancement (menus
+  bobines, options, Imprimer) ; **Annuler seulement avant l'envoi**
+  (drapeau vérifié par l'aide à des points sûrs, dernier point
+  juste avant l'envoi ; une fois l'envoi commencé, Annuler et la
+  croix sont sans effet, l'envoi n'est jamais interrompu donc le
+  résultat n'est jamais rendu inconnu par une annulation).
+- **Succès = fermeture automatique** de la fenêtre (barre à 100 %
+  visible un court instant, aucun message à valider). Secours
+  Preflight envoyé = navigateur ouvert sur la page d'origine puis
+  fermeture automatique aussi.
+- **Échec = message clair sur la page, fenêtre ouverte** :
+  refus avant envoi = erreur en rouge, correction/réessai possible,
+  bouton « Envoyer en confirmation Preflight » proposé sur la page
+  (plus de question modale) ; résultat inconnu = Imprimer reste
+  désactivé (pas de renvoi à l'aveugle), bouton Fermer, vérifier
+  l'écran de la U1 ; annulé avant envoi = page réutilisable.
+- Inchangés : lancement direct validé (même aide, mêmes
+  garde-fous, progression/annulation optionnelles dans le job),
+  fenêtres rev8, panneau Appareil/Device, Sync, onglet MultiACE.
+- À prouver en vrai : barre qui avance par étapes sur petite pièce
+  surveillée, envoi en pourcentage, fenêtre qui se ferme seule au
+  départ, annulation avant envoi (rien lancé), échec propre
+  (U1 occupée) avec fenêtre ouverte, secours Preflight depuis le
+  bouton de la page.
+
+### Rev9, retours réels 22 h 30 / 22 h 32 / 22 h 34
+
+- **Miniature avant découpage, plateau par plateau** (22 h 30 :
+  Sync avant découpe sans miniatures, « on peut pas faire avant
+  découpe, plateau par plateau ») : Original/Mapped affichent le
+  modèle non découpé de la plaque choisie, rendu par la miniature
+  de plaque d'origine (`PartPlate::thumbnail_data`, même source que
+  la fenêtre Sync AMS d'origine, `update_all_plate_thumbnails(false)`
+  seulement si le cache est invalide, aucun tranchage). Navigation
+  plaques = modèle et couleurs de chaque plaque ; cartes = couleurs
+  présentes sur la plaque (`get_extruders`, objets/peinture/support,
+  repli toutes couleurs si illisible) ; Mapped recolorée en direct
+  au changement de bobine. Après découpage, la miniature G-code
+  réelle reste prioritaire, inchangée. Rendu impossible = message
+  clair, jamais de carré noir.
+- **Affichages couleurs réduits, sans défilement à 8 couleurs**
+  (22 h 32, page impression : haut coupé, toujours défilement,
+  « réduit les affichages de couleurs ») : cartes Sync et
+  Impression réduites à une ligne compacte (pastille lisible
+  ≥ 20 + numéro/matière/grammes) au-dessus du menu bobine ; la
+  bande couleur pleine + grosse pastille en double disparaissent.
+  Cause du défilement : le plan compact rev8 sous-estimait la
+  hauteur réelle des cartes et ignorait la barre de titre. Plans
+  rev9 honnêtes (tous les blocs budgétés, recherche palier ×
+  colonnes, largeur et hauteur) : 8 couleurs tiennent sans
+  défilement sur portable 1366×768 à 100/125/150 % et 1920×1080,
+  miniature/options/Imprimer visibles, menus ≥ 30, pastilles ≥ 20.
+  16 couleurs : tient en 125 %, défilement secours seulement en
+  150 %. Note Sync déplacée sous la navigation plaque, note
+  options impression retirée (texte sur les boutons).
+- **Synchro exacte, exactement les bobines présentes** (22 h 34 :
+  « 11 filaments dans Préparer, 8 voies », « il devrait
+  synchroniser que celle que j'ai ») : synchro directe et Direct
+  Override donnent exactement les bobines présentes selon
+  l'installation (Normal 4, Multi 4/8/12/16, Head 7/10/13/16),
+  plus aucun extra projet/manuel conservé. Réduction de palette =
+  confirmation claire (de X à Y, lignes retirées, filaments
+  utilisés remappés ; annuler = rien ne change). Objets utilisant
+  un filament supprimé : remappés proprement vers la bobine
+  présente la plus proche (matière puis couleur) — config
+  objet/volume/plages de couches, peinture MMU, clés
+  support/infill, G-code personnalisé — avant le rafraîchissement
+  qui rognerait la peinture. Filament mixte/virtuel utilisé ou
+  aucune bobine prête : refus clair, palette et objets intacts.
+  Match Mapping inchangé (nombre de lignes gardé).
+- Tests hors ligne verts : plans compacts matrice portable
+  (8 couleurs sans défilement partout), couleurs présentes +
+  retournement miniature plaque, synchro exacte 11 et 16 couleurs
+  projet → 8 exact, déjà-exact sans confirmation, refus mixte et
+  refus sans bobine prête, plus toute la suite rev9 (progression
+  comprise). Patch vérifié applicable proprement sur l'arbre
+  Snapmaker Orca 2.4.3 (`git apply --check`), aucune donnée
+  personnelle. Rien compilé, rien publié.
+- À prouver en vrai : Sync avant découpe sur projet multi-plaques
+  (miniature chaque plaque, Mapped au changement), fenêtres Sync
+  et Impression 8 couleurs entières sans défilement sur le
+  portable, synchro directe projet 11 couleurs → exactement 8
+  après confirmation, objet utilisant une couleur supprimée
+  remappé sans corruption, annulation sans changement.

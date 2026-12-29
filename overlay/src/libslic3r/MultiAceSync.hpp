@@ -3,10 +3,17 @@
 // durable Snapmaker Orca based slicer. Pure logic, no GUI/network:
 // the GUI layer fetches state on a worker thread, then asks here for a
 // plan and applies it in one Undo step, or discards it untouched.
-// Rules (Fabrice, proven on the Orca 2.5 line): real lane colors in
-// Prepare badges AND object, filaments outside the ACE preserved,
-// manual rows preserved, empty lane = no invented color, stale reply
-// or project edited during fetch = abandon, palette stays intact.
+// Rules: real lane colors in Prepare badges AND object, empty lane
+// = no invented color, stale reply or project edited during fetch =
+// abandon, palette stays intact. Rev9 (Fabrice 2026-12-29 22:34,
+// "11 filaments dans Préparer, 8 voies" -- "quand j'ai plus de
+// couleur sur le projet il devrait synchroniser que celle que
+// j'ai"): direct sync / Direct Override gives EXACTLY the spools
+// present for the installation (Normal 4, Multi 4/8/12/16, Head
+// 7/10/13/16). No project/manual extra row is preserved any more.
+// Palette reduction needs a clear confirmation; objects using a
+// removed filament are remapped to the closest present spool
+// (material first, then color), never left on a deleted index.
 #include "MultiAceState.hpp"
 
 #include <cctype>
@@ -123,6 +130,11 @@ struct SyncPlan {
     std::vector<PaletteRow> rows;       // full new palette when applying
     std::vector<int> old_to_new;        // remap for objects/paint, -1 = dropped
     int lane_count = 0;
+    // Rev9 exact direct sync:
+    bool exact = false;                 // rows == present spools only
+    bool needs_confirmation = false;    // palette shrinks / used remap
+    int dropped_count = 0;              // old rows not kept as lanes
+    int remapped_used_count = 0;        // used filaments moved to a spool
 };
 
 // Generation ticket: fetch started at gen N; apply only if the project
@@ -132,48 +144,135 @@ struct SyncTicket {
     bool still_valid(uint64_t current) const { return generation == current; }
 };
 
-inline SyncPlan plan_sync(const std::vector<PaletteRow>& current,
-                          const ParsedState& state) {
+namespace detail {
+inline bool sync_hex_rgb(const std::optional<std::string>& hex,
+                         double rgb[3]) {
+    if (!hex || hex->size() != 7 || (*hex)[0] != '#') return false;
+    auto nibble = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    for (int k = 0; k < 3; ++k) {
+        const int hi = nibble((*hex)[1 + 2 * k]);
+        const int lo = nibble((*hex)[2 + 2 * k]);
+        if (hi < 0 || lo < 0) return false;
+        rgb[k] = hi * 16 + lo;
+    }
+    return true;
+}
+} // namespace detail
+
+// Exact direct sync / Direct Override (rev9). used_old_indices =
+// project filament indexes really used by objects/paint/config on
+// any plate (0-based); the GUI collects them before planning.
+//   * rows = exactly the present lanes, in lane order;
+//   * a row already carrying a lane identity maps to that lane
+//     (preset preserved by the GUI through old_to_new);
+//   * a USED row with no lane identity maps to the closest present
+//     ready spool (same material first, then nearest color), so no
+//     object is ever left pointing at a deleted filament;
+//   * an unused extra row is dropped (-1);
+//   * needs_confirmation when the palette shrinks, rows are dropped
+//     or a used filament moves: the GUI asks clearly, cancel =
+//     nothing written;
+//   * refusal (palette intact) when a used filament cannot be
+//     remapped (no ready spool) or a used index is out of range
+//     (mixed/virtual filament: never guess, never corrupt).
+inline SyncPlan plan_exact_sync(const std::vector<PaletteRow>& current,
+                                const ParsedState& state,
+                                const std::vector<size_t>& used_old_indices) {
     SyncPlan plan;
+    plan.exact = true;
     plan.lane_count = static_cast<int>(state.lanes.size());
     if (state.lanes.empty()) {
         plan.reason = "Aucune voie ACE lisible : palette gardée telle quelle.";
         return plan;
     }
-    // New palette: synced lanes first (Prepare order), then every
-    // current row that is manual or outside the ACE, untouched.
-    std::vector<int> lane_row(state.lanes.size(), -1);
-    for (size_t i = 0; i < state.lanes.size(); ++i) {
-        const Lane& lane = state.lanes[i];
+    for (size_t idx : used_old_indices) {
+        if (idx >= current.size()) {
+            plan.reason =
+                "Filament mixte/virtuel utilisé par un objet : synchro "
+                "exacte refusée pour ne rien corrompre, palette gardée "
+                "telle quelle. Utilise Match Mapping.";
+            return plan;
+        }
+    }
+    for (const Lane& lane : state.lanes) {
         PaletteRow row;
         row.stable_id = lane.stable_id;
         row.color = lane.color;
         row.material = lane.material;
-        // A manual row for the same lane keeps the user's identity.
-        for (const auto& cur : current)
-            if (cur.manual && cur.stable_id == lane.stable_id) row = cur;
-        lane_row[i] = static_cast<int>(plan.rows.size());
         plan.rows.push_back(row);
     }
-    std::vector<int> kept_row(current.size(), -1);
-    for (size_t i = 0; i < current.size(); ++i) {
-        const PaletteRow& cur = current[i];
-        bool is_lane = false;
-        for (const auto& lane : state.lanes)
-            if (!cur.stable_id.empty() && cur.stable_id == lane.stable_id) is_lane = true;
-        if (is_lane) continue; // represented by its lane row above
-        kept_row[i] = static_cast<int>(plan.rows.size());
-        plan.rows.push_back(cur); // manual / hors ACE : préservé
-    }
     plan.old_to_new.assign(current.size(), -1);
+    std::vector<bool> lane_matched(state.lanes.size(), false);
     for (size_t i = 0; i < current.size(); ++i) {
-        if (kept_row[i] >= 0) { plan.old_to_new[i] = kept_row[i]; continue; }
-        for (size_t j = 0; j < state.lanes.size(); ++j)
-            if (current[i].stable_id == state.lanes[j].stable_id)
-                plan.old_to_new[i] = lane_row[j];
+        if (current[i].stable_id.empty()) continue;
+        for (size_t j = 0; j < state.lanes.size(); ++j) {
+            if (!lane_matched[j] &&
+                current[i].stable_id == state.lanes[j].stable_id) {
+                plan.old_to_new[i] = static_cast<int>(j);
+                lane_matched[j] = true;
+                break;
+            }
+        }
     }
+    for (size_t i = 0; i < current.size(); ++i)
+        if (plan.old_to_new[i] < 0)
+            ++plan.dropped_count;
+    // Used filaments without a lane: closest present ready spool.
+    for (size_t idx : used_old_indices) {
+        if (plan.old_to_new[idx] >= 0) continue;
+        double want_rgb[3] = {0, 0, 0};
+        const bool have_color =
+            detail::sync_hex_rgb(current[idx].color, want_rgb);
+        int best = -1;
+        double best_score = 1e18;
+        for (size_t j = 0; j < state.lanes.size(); ++j) {
+            const Lane& lane = state.lanes[j];
+            if (!lane.ready || !lane.color) continue;
+            double score = 0.0;
+            if (current[idx].material && lane.material &&
+                *current[idx].material != *lane.material)
+                score += 100000.0; // material first
+            double lane_rgb[3] = {0, 0, 0};
+            if (have_color && detail::sync_hex_rgb(lane.color, lane_rgb)) {
+                for (int k = 0; k < 3; ++k) {
+                    const double d = want_rgb[k] - lane_rgb[k];
+                    score += d * d;
+                }
+            } else {
+                score += 50000.0;
+            }
+            if (score < best_score) {
+                best_score = score;
+                best = static_cast<int>(j);
+            }
+        }
+        if (best < 0) {
+            plan.rows.clear();
+            plan.reason =
+                "Un filament utilisé par un objet n'a aucune bobine "
+                "présente où aller : palette gardée telle quelle.";
+            return plan;
+        }
+        plan.old_to_new[idx] = best;
+        ++plan.remapped_used_count;
+    }
+    plan.needs_confirmation =
+        plan.rows.size() < current.size() || plan.dropped_count > 0 ||
+        plan.remapped_used_count > 0;
     plan.apply = true;
     return plan;
+}
+
+// Kept name for existing callers: now the exact rev9 plan (no used
+// list = extras dropped, confirmation still required on shrink).
+inline SyncPlan plan_sync(const std::vector<PaletteRow>& current,
+                          const ParsedState& state) {
+    return plan_exact_sync(current, state, {});
 }
 
 // --- Rev4 Sync window (replaces stock Sync Filament Information) -----
@@ -242,14 +341,13 @@ inline SyncPlan plan_match_mapping(const std::vector<PaletteRow>& current,
     return plan;
 }
 
-// Direct Override: palette becomes every lane present on the printer
-// (Normal 4, Multi 4/8/12/16, Head 7/10/13/16 feeders included),
-// manual / outside-ACE rows preserved after the lanes. Same proven
-// plan as the MultiACE Sync button; kept as its own name so the two
-// stock tabs keep their real, different meanings.
-inline SyncPlan plan_direct_override(const std::vector<PaletteRow>& current,
-                                     const ParsedState& state) {
-    return plan_sync(current, state);
+// Direct Override = exact direct sync (rev9): palette becomes
+// exactly every lane present on the printer (Normal 4, Multi
+// 4/8/12/16, Head 7/10/13/16 feeders included), no extra row kept.
+inline SyncPlan plan_direct_override(
+    const std::vector<PaletteRow>& current, const ParsedState& state,
+    const std::vector<size_t>& used_old_indices = {}) {
+    return plan_exact_sync(current, state, used_old_indices);
 }
 
 // --- Rev7 Sync routing (Fabrice 2026-12-29, real photos) ------------

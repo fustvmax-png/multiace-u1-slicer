@@ -329,6 +329,110 @@ def main():
                      "timelapse": False}))
         assert out["ok"]
 
+        # Rev9: progress stages on the print page, in order, with
+        # real upload bytes; final file says done.
+        FakePrinter.instances.clear()
+        stages = []
+        orig_write = R.Progress.write
+        R.Progress.write = lambda self, stage, sent=-1, total=-1, \
+            force=False: (stages.append((stage, sent, total)),
+                          orig_write(self, stage, sent, total, force))[1]
+        orig_up2 = FakePrinter.upload_start
+        def upload_with_bytes(self, path, name, progress=None):
+            if progress:
+                progress(250, 1000)
+                progress(1000, 1000)
+            self.uploaded.append((path, name, os.path.getsize(path)))
+            return {"result": {"print_started": True}}
+        FakePrinter.upload_start = upload_with_bytes
+        try:
+            j = job(folder)
+            j["progress_path"] = os.path.join(folder, "progress.json")
+            j["cancel_path"] = os.path.join(folder, "cancel.flag")
+            out = R.run(j)
+            assert out["ok"]
+            names = [st for st, _s, _t in stages]
+            assert names == ["spools", "prepare", "prefs", "upload",
+                             "upload", "upload", "starting", "done"], names
+            assert (250, 1000) in [(s2, t2) for _n, s2, t2 in stages]
+            with open(j["progress_path"], encoding="utf-8") as f:
+                assert json.load(f)["stage"] == "done"
+            assert not os.path.exists(j["progress_path"] + ".tmp")
+        finally:
+            R.Progress.write = orig_write
+            FakePrinter.upload_start = orig_up2
+
+        # Rev9 cancel before send: flag set = nothing uploaded,
+        # stage cancelled, fallback possible in result terms.
+        FakePrinter.instances.clear()
+        j = job(folder)
+        j["progress_path"] = os.path.join(folder, "progress2.json")
+        j["cancel_path"] = os.path.join(folder, "cancel2.flag")
+        with open(j["cancel_path"], "w") as f:
+            f.write("1")
+        try:
+            R.run(j)
+            raise AssertionError("cancel should abort before send")
+        except R.DirectError as e:
+            assert e.stage == "cancelled" and e.fallback
+        assert not FakePrinter.instances[-1].uploaded
+        assert not FakePrinter.instances[-1].prefs_sent
+
+        # Rev9 cancel requested during preparation (flag appears
+        # while the printer code runs): still nothing uploaded.
+        FakePrinter.instances.clear()
+        j = job(folder)
+        j["cancel_path"] = os.path.join(folder, "cancel3.flag")
+        orig_rewrite = FakeCore.rewrite_pipeline
+        def rewrite_then_cancel(self, *a, **kw):
+            out_path = orig_rewrite(self, *a, **kw)
+            with open(j["cancel_path"], "w") as f:
+                f.write("1")
+            return out_path
+        FakeCore.rewrite_pipeline = rewrite_then_cancel
+        try:
+            R.run(j)
+            raise AssertionError("cancel during prepare should abort")
+        except R.DirectError as e:
+            assert e.stage == "cancelled"
+        finally:
+            FakeCore.rewrite_pipeline = orig_rewrite
+        assert not FakePrinter.instances[-1].uploaded
+
+        # Rev9 cancel flag appearing DURING the upload never
+        # interrupts it: outcome stays known, print launched.
+        FakePrinter.instances.clear()
+        j = job(folder)
+        j["cancel_path"] = os.path.join(folder, "cancel4.flag")
+        def upload_sets_cancel(self, path, name, progress=None):
+            with open(j["cancel_path"], "w") as f:
+                f.write("1")
+            self.uploaded.append((path, name, os.path.getsize(path)))
+            return {"result": {"print_started": True}}
+        FakePrinter.upload_start = upload_sets_cancel
+        try:
+            out = R.run(j)
+            assert out["ok"] and out["print_started"]
+        finally:
+            FakePrinter.upload_start = orig_up2
+        assert FakePrinter.instances[-1].uploaded
+
+        # Rev9 main(): result + final progress written on failure.
+        j = job(folder, assignment=[
+            {"kind": "ace", "unit": 0, "slot": 1, "head": 1,
+             "ready": False}])
+        j["progress_path"] = os.path.join(folder, "progress5.json")
+        job_path = os.path.join(folder, "job5.json")
+        result_path = os.path.join(folder, "result5.json")
+        with open(job_path, "w", encoding="utf-8") as f:
+            json.dump(j, f)
+        assert R.main(["x", job_path, result_path]) == 2
+        with open(result_path, encoding="utf-8") as f:
+            res = json.load(f)
+        assert not res["ok"] and res["fallback_inbox"]
+        with open(j["progress_path"], encoding="utf-8") as f:
+            assert json.load(f)["stage"] == "failed"
+
     print("direct runner tests OK")
     return 0
 
