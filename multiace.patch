@@ -3618,7 +3618,7 @@ index e8894df..2ab9789 100644
 +        else
 +            request_cancel(false);
 +    });
-+    dlg.Bind(wxEVT_CLOSE, [&](wxCloseEvent& event) {
++    dlg.Bind(wxEVT_CLOSE_WINDOW, [&](wxCloseEvent& event) {
 +        if (!running) {
 +            event.Skip();
 +            return;
