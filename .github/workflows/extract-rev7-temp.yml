@@ -32,13 +32,16 @@ jobs:
           mkdir -p /tmp/stage
           unzip -o "$ZIP" -d /tmp/stage
           ls -la /tmp/stage
-          if [ ! -d /tmp/stage/overlay ] && [ ! -f /tmp/stage/multiace.patch ]; then
+          SRC="/tmp/stage"
+          if [ -d /tmp/stage/build-repo ]; then SRC="/tmp/stage/build-repo"; fi
+          ls -la "$SRC"
+          if [ ! -d "$SRC/overlay" ] && [ ! -f "$SRC/multiace.patch" ]; then
             echo "Structure racine inattendue, extraction annulee"
             exit 1
           fi
           echo "=== Diff .github du paquet vs branche (informatif, non applique par token) ==="
-          diff -ru .github /tmp/stage/.github || true
-          rsync -a --exclude='.github/' /tmp/stage/ ./
+          diff -ru .github "$SRC/.github" || true
+          rsync -a --exclude='.github/' "$SRC/" ./
           rm -f "$ZIP" .github/workflows/extract-rev7-temp.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
