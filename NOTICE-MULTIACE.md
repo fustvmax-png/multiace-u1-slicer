@@ -1,40 +1,22 @@
-# Notices and credits — MultiACE U1 Slicer (unofficial fork)
+# Notice — MultiACE U1 Snapmaker Test (étape 1, test non officiel)
 
-This is an **unofficial** fork. It is not affiliated with, endorsed by, or
-supported by Snapmaker, Anycubic, Bambu Lab, or the OrcaSlicer project.
-It is built for Snapmaker U1 printers running the multiACE service; nothing here
-modifies printer firmware or multiACE settings (the slicer only reads
-`GET /multiace/api/state`).
+Projet indépendant et non officiel, non affilié à Snapmaker, Anycubic
+ou OrcaSlicer. Aucun logo de ces marques n'est repris comme le nôtre ;
+les noms cités le sont pour compatibilité et crédits seulement.
 
-## Components and licences
-
-- **OrcaSlicer 2.5.4** (SoftFever and contributors) — the base slicer,
-  including its printer profiles (Snapmaker U1 profile included).
-  GNU Affero General Public License v3.0; see `LICENSE.txt`.
-  Fork modifications are marked in the source (search for "MultiACE" /
-  "fork" comments) and listed in `README-MULTIACE.md`.
-- **MultiACE U1 Pro** plugin (`resources/multiace_plugins/multiace_u1_pro/`,
-  version 2.0.28) by **fustvmax-png**, derived from **multiACE Bridge**
-  0.71.2 by **Dragg30000**. GNU General Public License v3.0; see the
-  `LICENSE` file in that folder.
-- **MultiACE U1 Sync** plugin (`resources/multiace_plugins/multiace_u1_sync/`,
-  version 0.3.9) by **fustvmax-png**. GNU General Public License v3.0;
-  see the `LICENSE` file in that folder.
-- **multiACE** by **decay71** and contributors — the printer-side service
-  this fork talks to. Not included here; this fork is only a client.
-  Thanks also to **paxx12** and contributors for the extended U1 firmware
-  multiACE runs on.
-- **Fonts** embedded in the MultiACE U1 Pro plugin (modified Hubot Sans /
-  Mona Sans, renamed) — SIL Open Font License 1.1; see `OFL.txt` in the
-  plugin folder.
-- **Snorca-MultiAce** (Mnemonic3D) was read as a reference for behaviour
-  only. **No Snorca code is included in this fork**; the native colour
-  sync was rewritten from our own MultiACE U1 Sync plugin and the
-  documented multiACE state format.
-
-## Licence combination
-
-OrcaSlicer is AGPL-3.0 and the bundled plugins are GPL-3.0. GPL-3.0
-section 13 permits combining GPL-3.0 code with AGPL-3.0 code; the combined
-work is then distributed under the AGPL terms, with corresponding source
-available and all copyright notices kept. This note is not legal advice.
+- Base : Snapmaker Orca officiel stable 2.4.3
+  (https://github.com/Snapmaker/OrcaSlicer), lui-même dérivé
+  d'OrcaSlicer / Bambu Studio / PrusaSlicer / Slic3r. Licence
+  AGPL-3.0, voir LICENSE.txt de l'arbre amont.
+- Full Spectrum d'origine Snapmaker gardé tel quel.
+- multiACE côté imprimante : projet de decay71, lu en lecture seule
+  (`/multiace/api/state`, livedata, `print_task_config`). Aucun
+  réglage multiACE ou firmware n'est touché par ce slicer.
+- Firmware paxx12 : environnement d'exécution de la U1, non modifié.
+- Logique Preflight d'origine : MultiACE Bridge de Dragg30000
+  (GPL-3.0) pour l'historique du projet MultiACE U1 ; aucun code
+  Snorca (Mnemonic3D) copié, référence comportementale seulement.
+- Code MultiACE de ce paquet : cœur C++ natif voies/état/synchro,
+  bouton Sync Préparer, identité séparée. AGPL-3.0.
+- Aucune adresse personnelle, aucun identifiant, aucune clé dans ce
+  paquet : chaque utilisateur saisit l'adresse de sa propre U1.
