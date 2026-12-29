@@ -779,14 +779,14 @@ index e8894df..8c06ad4 100644
 +    auto multiace_lane_text = [](const multiace::Lane& lane) {
 +        std::string out;
 +        if (lane.kind == multiace::LaneKind::Ace)
-+            out = "ACE " + std::to_string(lane.unit + 1) + " \xC2\xB7 " +
++            out = "ACE " + std::to_string(lane.unit + 1) + " · " +
 +                  std::to_string(lane.slot + 1);
 +        else
 +            out = "Feeder T" + std::to_string(lane.head + 1);
 +        if (lane.material && !lane.material->empty())
-+            out += " \xC2\xB7 " + *lane.material;
++            out += " · " + *lane.material;
 +        if (!lane.color)
-+            out += " \xC2\xB7 couleur inconnue";
++            out += " · couleur inconnue";
 +        if (!lane.ready)
 +            out += " (vide)";
 +        return out;
@@ -813,7 +813,7 @@ index e8894df..8c06ad4 100644
 +    }
 +
 +    wxDialog dlg(this, wxID_ANY,
-+                 wxString::FromUTF8("Imprimer la plaque \xE2\x80\x94 MultiACE"),
++                 wxString::FromUTF8("Imprimer la plaque — MultiACE"),
 +                 wxDefaultPosition, wxDefaultSize,
 +                 wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
 +    dlg.SetBackgroundColour(wxColour(243, 245, 247));
@@ -850,7 +850,7 @@ index e8894df..8c06ad4 100644
 +        return label;
 +    };
 +
-+    auto model_card = card("Mod\xC3\xA8le");
++    auto model_card = card("Modèle");
 +    model_card.first->Add(card_text(model_card.second,
 +        plate_name.empty() ? wxString::FromUTF8("Plaque en cours")
 +                           : wxString::FromUTF8(plate_name), true),
@@ -858,13 +858,13 @@ index e8894df..8c06ad4 100644
 +    if (est_seconds > 0.0) {
 +        const int mins = static_cast<int>(est_seconds / 60.0 + 0.5);
 +        model_card.first->Add(card_text(model_card.second, wxString::Format(
-+            wxString::FromUTF8("Temps estim\xC3\xA9 : %dh %02dmin"),
++            wxString::FromUTF8("Temps estimé : %dh %02dmin"),
 +            mins / 60, mins % 60), false),
 +            0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 +    }
 +    if (total_grams > 0.0) {
 +        model_card.first->Add(card_text(model_card.second, wxString::Format(
-+            wxString::FromUTF8("Mati\xC3\xA8re estim\xC3\xA9" "e : %.1f g"),
++            wxString::FromUTF8("Matière estimé" "e : %.1f g"),
 +            total_grams), false),
 +            0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 +    }
@@ -874,7 +874,7 @@ index e8894df..8c06ad4 100644
 +        wxString::FromUTF8(printer_name), true),
 +        0, wxALL, FromDIP(8));
 +    printer_card.first->Add(card_text(printer_card.second, wxString::Format(
-+        wxString::FromUTF8("Mode %s \xC2\xB7 %d voies synchronis\xC3\xA9" "es"),
++        wxString::FromUTF8("Mode %s · %d voies synchronisé" "es"),
 +        mode_text, static_cast<int>(parsed.lanes.size())), false),
 +        0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 +
@@ -893,10 +893,10 @@ index e8894df..8c06ad4 100644
 +        wxString head = wxString::Format(
 +            wxString::FromUTF8("Filament %d"), static_cast<int>(i + 1));
 +        if (i < types.size() && !types[i].empty())
-+            head += wxString::FromUTF8(" \xC2\xB7 " + types[i]);
++            head += wxString::FromUTF8(" · " + types[i]);
 +        const auto grams_it = grams_per_filament.find(i);
 +        if (grams_it != grams_per_filament.end() && grams_it->second > 0.0)
-+            head += wxString::Format(wxString::FromUTF8(" \xC2\xB7 %.1f g"),
++            head += wxString::Format(wxString::FromUTF8(" · %.1f g"),
 +                                     grams_it->second);
 +        head_row->Add(card_text(spools_card.second, head, true),
 +                      1, wxALIGN_CENTER_VERTICAL);
@@ -937,9 +937,9 @@ index e8894df..8c06ad4 100644
 +    cam->SetValue(remembered("print_cam"));
 +
 +    auto* note = card_text(scrolled, wxString::FromUTF8(
-+        "Lancement direct, sans Preflight \xC2\xB7 \xC3\xA9" "changes ACE "
++        "Lancement direct, sans Preflight · é" "changes ACE "
 +        "automatiques. Si le direct refuse avant envoi, la confirmation "
-+        "Preflight reste propos\xC3\xA9" "e en secours."), false);
++        "Preflight reste proposé" "e en secours."), false);
 +    note->Wrap(FromDIP(600));
 +    sizer->Add(note, 0, wxALL, FromDIP(12));
 +    scrolled->SetSizer(sizer);
