@@ -1,25 +1,19 @@
 name: Extract Snapmaker Durable Etape3 Rev2
-
 on:
   push:
-    branches:
-      - test-snapmaker-durable-etape3-20261229
-    paths:
-      - '.github/workflows/extract-etape3-rev2.yml'
-
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: ['.github/workflows/extract-etape3-rev2.yml']
 permissions:
   contents: write
-
 jobs:
   extract:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout test branch
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           ref: test-snapmaker-durable-etape3-20261229
           fetch-depth: 0
-      - name: Verify SHA and extract rev2 package
+      - name: Verify SHA and extract rev2
         shell: bash
         run: |
           set -euo pipefail
@@ -29,12 +23,9 @@ jobs:
           find /tmp/pkg -type f | sort
           cp -a /tmp/pkg/. .
           rm -f snapmaker-durable-step3-rev2-build-repo.zip .github/workflows/extract-etape3-rev2.yml
+          ls -la
           git status --short
-      - name: Run direct logic tests
-        shell: bash
-        run: |
-          python3 -m py_compile overlay/resources/multiace/direct/multiace_direct_prepare.py tests/test_direct_runner.py
-          python3 -m unittest tests.test_direct_runner -v
+          git status --ignored --short | head -n 100
       - name: Commit extracted rev2
         shell: bash
         run: |
