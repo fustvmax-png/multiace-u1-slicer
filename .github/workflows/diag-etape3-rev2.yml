@@ -12,29 +12,29 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: test-snapmaker-durable-etape3-20261229
-      - name: Diagnose escape sequences
+      - name: Scan and fix escapes everywhere
         shell: bash
         run: |
-          ls -la
-          grep -n 'xa9' multiace.patch || true
-          grep -n -C 2 'xa9' multiace.patch || true
-      - name: Fix hex escape followed by hex digit
-        shell: bash
-        run: |
-          cat > /tmp/fix.py <<'PY'
+          cat > /tmp/scan.py <<'PY'
           import re, pathlib
-          p = pathlib.Path('multiace.patch')
-          s = p.read_text(encoding='utf-8', errors='surrogateescape')
-          orig = s
           bs = chr(92)
-          pat = re.escape(bs + 'x') + r'([0-9a-fA-F]{2})([0-9a-fA-F])'
-          s, n = re.subn(pat, bs + r'x\1" "\2', s)
-          print('replacements', n)
-          if s != orig:
-              p.write_text(s, encoding='utf-8', errors='surrogateescape')
+          pat = re.compile(re.escape(bs + 'x') + r'([0-9a-fA-F]{2})([0-9a-fA-F])')
+          for p in sorted(pathlib.Path('.').rglob('*')):
+              if '.git' in p.parts or not p.is_file():
+                  continue
+              try:
+                  s = p.read_text(encoding='utf-8')
+              except Exception:
+                  continue
+              for i, line in enumerate(s.splitlines(), 1):
+                  if bs + 'x' in line or any(ord(c) > 127 for c in line):
+                      print(p, i, repr(line[:300]))
+              s2, n = pat.subn(lambda m: bs + 'x' + m.group(1) + '" "' + m.group(2), s)
+              if n:
+                  print('FIX', p, n)
+                  p.write_text(s2, encoding='utf-8')
           PY
-          python3 /tmp/fix.py
-          grep -n 'xa9' multiace.patch || true
+          python3 /tmp/scan.py | head -n 200
           rm -f .github/workflows/diag-etape3-rev2.yml
           git status --short
           git diff --stat
@@ -45,5 +45,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
-          git commit -m "Fix C7744 hex escape in etape3 rev2 patch"
+          git commit -m "Fix C7744 hex escape in etape3 rev2"
           git push origin HEAD:test-snapmaker-durable-etape3-20261229
