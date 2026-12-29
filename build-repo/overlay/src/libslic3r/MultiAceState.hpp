@@ -181,6 +181,7 @@ inline ParsedState parse_state(const Json& state,
             std::string sid = binding[key].is_string()
                 ? binding[key].get<std::string>()
                 : std::to_string(binding[key].get<long long>());
+            lane.spool_id = sid; // rev8 Device weight edit (ACE_SPOOL_SET)
             if (spools.is_object() && spools.contains(sid) &&
                 spools[sid].is_object())
                 spool = spools[sid];

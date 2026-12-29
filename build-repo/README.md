@@ -23,6 +23,15 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev8 : fenêtres Sync et Impression d'un seul bloc entièrement
+  visible sur portable (plan compact écran/DPI/couleurs, défilement
+  seulement en secours petit écran / beaucoup de couleurs) ;
+  panneau ACE natif à droite de l'onglet Appareil (page d'origine
+  Flutter intacte à gauche : ses 4 têtes restent visibles, aucun
+  bricolage du JS compilé), bobines suivant l'installation, seule
+  la bobine qui imprime tourne, clic = modifier/charger/décharger/
+  sécher via les contrôles multiACE d'origine. Détail et limite
+  Appareil dans README-MULTIACE.md.
 - Rev7 : Sync sans projet = synchro directe de toutes les bobines
   dans Préparer (sans fenêtre) ; avec projet = fenêtre attribution.
   Fenêtres Sync et Impression toujours entières dans l'écran utile

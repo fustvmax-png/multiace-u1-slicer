@@ -7,6 +7,7 @@
 // Head 1-4 ACE = 7/10/13/16 (original feeders included).
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -47,6 +48,7 @@ struct Lane {
     std::optional<double> weight_g;
     bool ready = false;
     std::string stable_id; // "<printer>|ACE:<unit>:<slot>" or "<printer>|EXTERNAL:<head>"
+    std::string spool_id;  // bound spool id when known (weight edit), else empty
 };
 
 inline int expected_count(Mode mode, int ace_count) {
@@ -155,14 +157,23 @@ inline double assignment_cost(const ProjectColor& want, const Lane& lane) {
     double cost = 0.0;
     if (want.material && lane.material && *want.material != *lane.material) cost += 100000.0;
     if (want.material && !lane.material) cost += 1000.0;
-    if (want.color && lane.color) {
+    auto valid_rgb = [](const std::string& hex) {
+        if (hex.size() != 7 || hex[0] != '#') return false;
+        for (size_t i = 1; i < hex.size(); ++i)
+            if (!std::isxdigit(static_cast<unsigned char>(hex[i])))
+                return false;
+        return true;
+    };
+    if (want.color && lane.color && valid_rgb(*want.color) &&
+        valid_rgb(*lane.color)) {
         auto a = parse_rgb(*want.color);
         auto b = parse_rgb(*lane.color);
         double d = 0.0;
         for (int i = 0; i < 3; ++i) d += std::pow(double(a[i] - b[i]), 2);
         cost += std::sqrt(d);
-    } else if (want.color && !lane.color) {
-        cost += 500.0;
+    } else if (want.color && (!lane.color || !valid_rgb(*want.color) ||
+                               !valid_rgb(*lane.color))) {
+        cost += 500.0; // unknown/unreadable color: penalized, no crash
     }
     if (!lane.ready) cost += 50.0;
     return cost;
@@ -184,7 +195,13 @@ inline std::vector<int> assign_colors(const std::vector<ProjectColor>& project,
                                       const std::map<int, int>& manual = {}) {
     int n = static_cast<int>(project.size());
     int m = static_cast<int>(lanes.size());
-    if (n > m) throw std::invalid_argument("more project colors than lanes");
+    // Rev8 crash fix (Fabrice 2026-12-29): unsliced plate shows ALL
+    // project colors; when there are more colors than spools this
+    // used to throw uncaught in the Sync dialog = crash before
+    // slicing, while the sliced subset worked. Now: manual choices
+    // first, then best matches fill the spools, extra colors stay
+    // -1 (no menu selection, clear message, Direct Override still
+    // available). Never throws for a color/spool count mismatch.
     std::vector<int> result(n, -1);
     std::vector<bool> lane_used(m, false);
     std::vector<int> todo;
@@ -198,6 +215,35 @@ inline std::vector<int> assign_colors(const std::vector<ProjectColor>& project,
         } else {
             todo.push_back(i);
         }
+    }
+    if (n > m) {
+        // Greedy best-match fill (exact DP path below is unchanged
+        // for the normal n <= m case, sliced plates included).
+        std::vector<int> order = todo;
+        std::sort(order.begin(), order.end(), [&](int a, int b) {
+            auto best = [&](int i) {
+                double best_cost = 1e18;
+                for (int j = 0; j < m; ++j)
+                    if (!lane_used[j])
+                        best_cost = std::min(best_cost,
+                            assignment_cost(project[i], lanes[j]));
+                return best_cost;
+            };
+            return best(a) < best(b);
+        });
+        for (int i : order) {
+            int best_lane = -1;
+            double best_cost = 1e18;
+            for (int j = 0; j < m; ++j) {
+                if (lane_used[j]) continue;
+                const double c = assignment_cost(project[i], lanes[j]);
+                if (c < best_cost) { best_cost = c; best_lane = j; }
+            }
+            if (best_lane < 0) break; // spools exhausted: rest stay -1
+            result[i] = best_lane;
+            lane_used[best_lane] = true;
+        }
+        return result;
     }
     std::vector<int> free_lanes;
     for (int j = 0; j < m; ++j) if (!lane_used[j]) free_lanes.push_back(j);

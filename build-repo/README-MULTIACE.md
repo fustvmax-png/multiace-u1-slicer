@@ -127,3 +127,68 @@ recoloration miniature partielle.
   fenêtre ; avec Loup = fenêtre entière visible, Sync Now visible,
   page impression entière (miniature, 4 cartes, options, Imprimer),
   chaque couleur modifiée change toute sa zone sur la miniature.
+
+## Rev8 — fenêtres en un seul bloc + panneau ACE Appareil (2026-12-29)
+
+Retours réels Fabrice : rev7 parfaite (direct, changements de
+bobines, fenêtres), mais il veut les deux fenêtres Sync et
+Impression d'un seul bloc entièrement visible sur son portable,
+sans défilement dans le cas courant ; puis l'onglet Appareil.
+
+- **Un seul bloc, sans défilement (cas courant)** : plan compact
+  calculé selon écran / DPI / nombre de couleurs
+  (`sync_compact_plan` / `print_compact_plan`, tests matrice
+  portable 1366×768 à 100/125/150 % et 1920×1080, 1/4/8/16
+  couleurs). Sync : cartes à gauche, Original/Mapped + navigation
+  plaque à droite, même rangée. Impression : Modèle à gauche,
+  Imprimante + options à droite, cartes compactes dessous,
+  Imprimer toujours visible. Miniature/cartes/boutons réduits
+  intelligemment par paliers lisibles ; défilement seulement en
+  secours (petit écran / beaucoup de couleurs), fenêtre jamais
+  coupée. Attribution, options, lancement direct inchangés
+  (en-tête direct et runner identiques à rev7, vérifié par diff).
+- **Appareil : limite précise + alternative sûre**. La page
+  Appareil U1 d'origine est une page web Flutter compilée
+  (`flutter_web/device_control`) qui remplit tout l'onglet : il
+  n'y a aucun widget natif « 4 têtes » à remplacer, et masquer
+  ses filaments exigerait de bricoler le JavaScript Flutter
+  compilé (fragile, touche à l'origine) — refusé. Alternative
+  livrée : panneau ACE natif ancré à droite de l'onglet
+  Appareil, page d'origine intacte à gauche (caméra, contrôles,
+  tâche d'impression inchangés, juste plus étroite), composition
+  de l'aperçu validé. Les 4 têtes d'origine restent donc aussi
+  visibles dans la page web : duplication assumée et dite, pas
+  un remplacement littéral.
+- Panneau ACE suivant l'installation : Normal 4 têtes d'origine,
+  Multi 4/8/12/16, Head feeders + ACE 7/10/13/16. Bobines aux
+  vraies couleurs sur fond sombre par ACE, cadre vert = chargée,
+  seule la bobine qui imprime vraiment tourne (« En action »,
+  rien ne tourne à l'arrêt ou si inconnu). Clic bobine :
+  couleur/matière/poids (étiquette slot-override + poids bobine
+  liée), Charger (tête câblée seulement), Décharger, Sécher /
+  Arrêter séchage — contrôles multiACE d'origine, confirmation
+  explicite, avertissement si impression en cours, aucun réglage
+  decay71 touché. Feeders/Normal : pas d'étiquette ACE, note
+  claire (réglage sur l'écran d'origine). État relu légèrement :
+  seulement onglet Appareil affiché, toutes les 5 s, une lecture
+  à la fois. Panneau masqué pour toute autre imprimante que la
+  Snapmaker U1 (page d'origine pleine largeur alors).
+- Isolé : Préparer / Sync / Imprimer / direct validés rev7 non
+  touchés hors disposition des deux fenêtres.
+- À prouver en vrai : Sync et Impression entières sans défilement
+  sur le portable de Fabrice (4 et 8 couleurs), panneau Appareil
+  visible à côté de la caméra, 8 bobines Multi, bobine active qui
+  tourne pendant une impression, clic modifier/charger/décharger/
+  sécher sur petite pièce surveillée, retour onglet = état relu.
+- **Correctif crash avant découpage (retour réel 19 h 51)** :
+  affecter les couleurs avant de découper crashait, découper puis
+  Sync marchait. Cause : plaque non découpée = toutes les couleurs
+  du projet montrées ; avec plus de couleurs que de bobines,
+  l'affectation automatique levait une exception non rattrapée.
+  Corrigé : plus aucun crash (couleurs en trop sans présélection,
+  message clair, Direct Override disponible), couleur illisible
+  tolérée, gardes d'indices dans la fenêtre, Sync Now refuse
+  proprement si une couleur montrée n'a pas de bobine, annulation
+  sans écriture. Parcours après découpage inchangé. Tests hors
+  ligne : non découpé Match/Direct, changement de menu, Sync Now
+  8/8, refus propre 12 couleurs/8 bobines, annulation, découpé.

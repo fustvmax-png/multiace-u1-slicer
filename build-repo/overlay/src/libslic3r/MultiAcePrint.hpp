@@ -129,15 +129,19 @@ inline std::vector<int> default_assignment_used(
     std::vector<ProjectColor> sub_project;
     std::vector<std::string> sub_ids;
     for (size_t idx : used_indices) {
-        sub_project.push_back(project[idx]);
+        // Bounds-guarded (rev8): a stale index can never crash the
+        // Sync dialog, sliced or not.
+        sub_project.push_back(idx < project.size() ? project[idx]
+                                                   : ProjectColor{});
         sub_ids.push_back(idx < palette_lane_ids.size()
                               ? palette_lane_ids[idx] : "");
     }
     const std::vector<int> sub =
         default_assignment(sub_project, lanes, sub_ids);
     std::vector<int> out(project.size(), -1);
-    for (size_t k = 0; k < used_indices.size(); ++k)
-        out[used_indices[k]] = sub[k];
+    for (size_t k = 0; k < used_indices.size() && k < sub.size(); ++k)
+        if (used_indices[k] < out.size())
+            out[used_indices[k]] = sub[k];
     return out;
 }
 

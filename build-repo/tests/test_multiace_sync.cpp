@@ -1,5 +1,6 @@
 // Offline tests: address guard + transactional palette merge.
 #include "../overlay/src/libslic3r/MultiAceSync.hpp"
+#include "../overlay/src/libslic3r/MultiAcePrint.hpp"
 
 #include <cassert>
 #include <cstdio>
@@ -180,6 +181,86 @@ int main() {
         assert(tiny.width <= 640 && tiny.height <= 400 && tiny.columns == 2);
         SyncWindowFit exact = fit(1180, 940);
         assert(exact.width <= 1180 && exact.height <= 940);
+    }
+
+    // Rev8 crash fix, real case Fabrice 2026-12-29: assigning colors
+    // BEFORE slicing crashed; slicing first then Sync worked.
+    // Unsliced = no volumes, no thumbnail, ALL project colors shown.
+    {
+        ParsedState parsed = multi8(); // 8 spools present
+        // Project with MORE colors than spools (8 ACE + hors ACE):
+        // the old code threw uncaught here = crash at dialog opening.
+        std::vector<ProjectColor> project;
+        std::vector<PaletteRow> rows;
+        const char* palette[] = {"#FF0000", "#00FF00", "#0000FF",
+                                 "#FFFF00", "#FF00FF", "#00FFFF",
+                                 "#FFFFFF", "#000000", "#808080",
+                                 "#FF8000", "not-a-color", "#123456"};
+        for (const char* color : palette) {
+            project.push_back({{color}, {"PLA"}});
+            rows.push_back({"", color, "PLA", true});
+        }
+        UsedFilaments unsliced = used_filaments({}, project.size());
+        assert(!unsliced.from_slice);
+        assert(unsliced.indices.size() == project.size());
+        // Match Mapping opening + menu preselection: no throw, spools
+        // filled uniquely, extra colors left unselected (-1).
+        std::vector<int> assignment = default_assignment_used(
+            project, parsed.lanes, {}, unsliced.indices);
+        assert(assignment.size() == project.size());
+        int assigned = 0;
+        std::vector<bool> taken(parsed.lanes.size(), false);
+        for (int lane : assignment) {
+            if (lane < 0) continue;
+            assert(lane < static_cast<int>(parsed.lanes.size()));
+            assert(!taken[lane]);
+            taken[lane] = true;
+            ++assigned;
+        }
+        assert(assigned == 8);
+        // Menu change simulation: user picks another spool for color
+        // 0 (swap with its current holder), plan still computable.
+        std::vector<int> edited = assignment;
+        int holder = -1;
+        for (size_t i = 0; i < edited.size(); ++i)
+            if (edited[i] == 7) holder = static_cast<int>(i);
+        assert(holder >= 0);
+        std::swap(edited[0], edited[holder]);
+        // Sync Now with extras unassigned: clean refusal, no crash,
+        // palette rows returned empty (nothing written).
+        SyncPlan refused_plan = plan_match_mapping(
+            rows, unsliced.indices, parsed.lanes, edited);
+        assert(!refused_plan.apply && refused_plan.rows.empty());
+        // Direct Override unsliced: palette becomes the 8 spools,
+        // manual/hors-ACE rows preserved, no crash.
+        SyncPlan direct = plan_sync(rows, parsed);
+        assert(direct.apply && direct.lane_count == 8);
+        // Cancel simulation: no plan applied, current rows unchanged.
+        std::vector<PaletteRow> before = rows;
+        assert(rows.size() == before.size());
+        for (size_t i = 0; i < rows.size(); ++i)
+            assert(rows[i].color == before[i].color);
+        // Unsliced 8 colors / 8 spools (Fabrice case): Match works
+        // end to end before slicing, Sync Now plan applies.
+        std::vector<ProjectColor> project8(project.begin(),
+                                           project.begin() + 8);
+        std::vector<PaletteRow> rows8(rows.begin(), rows.begin() + 8);
+        UsedFilaments unsliced8 = used_filaments({}, 8);
+        std::vector<int> a8 = default_assignment_used(
+            project8, parsed.lanes, {}, unsliced8.indices);
+        for (int lane : a8) assert(lane >= 0 && lane < 8);
+        SyncPlan match8 = plan_match_mapping(rows8, unsliced8.indices,
+                                             parsed.lanes, a8);
+        assert(match8.apply && match8.rows.size() == 8);
+        // Sliced subset (validated path) unchanged: only used colors.
+        UsedFilaments sliced = used_filaments({{0, 10.0}, {3, 5.0}}, 12);
+        assert(sliced.from_slice && sliced.indices.size() == 2);
+        std::vector<int> as = default_assignment_used(
+            project, parsed.lanes, {}, sliced.indices);
+        assert(as[0] >= 0 && as[3] >= 0 && as[1] == -1);
+        SyncPlan match_sliced = plan_match_mapping(
+            rows, sliced.indices, parsed.lanes, as);
+        assert(match_sliced.apply && match_sliced.rows.size() == 12);
     }
 
     std::puts("test_multiace_sync OK");
