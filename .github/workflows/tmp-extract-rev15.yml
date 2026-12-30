@@ -28,7 +28,7 @@ jobs:
           grep -R "rev15" /tmp/rev15/build-repo/README.md /tmp/rev15/build-repo/NOTES-*.md 2>/dev/null | head -20 || true
           echo "--- build-windows.yml diff (branche vs zip) ---"
           diff -u .github/workflows/build-windows.yml /tmp/rev15/build-repo/.github/workflows/build-windows.yml || true
-          cp -a /tmp/rev15/build-repo/. ./
+          grep -n ace_photo /tmp/rev15/build-repo/.github/workflows/build-windows.yml; sed -n '52,57p' /tmp/rev15/build-repo/.github/workflows/build-windows.yml | od -c | tail -20; cp -a /tmp/rev15/build-repo/. ./; git checkout -- .github/workflows/build-windows.yml
           rm -f "$ZIP" snapmaker-durable-step3-rev13-build-repo.zip snapmaker-durable-step3-rev14-build-repo.zip
           rm -f .github/workflows/tmp-extract-rev15.yml
           git config user.name "github-actions[bot]"
