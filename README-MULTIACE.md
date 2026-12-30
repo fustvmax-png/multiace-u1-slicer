@@ -543,3 +543,129 @@ on veut même bobine plusieurs couleurs ».
   changé. Patch rev13 revérifié applicable sur Snapmaker
   Orca 2.4.3 ; compilation Windows à reprouver, rien de
   « réglé » avant.
+
+## Rev14 — Affectation par couleur la plus proche, pas par position (2026-12-30)
+
+Photo Fabrice (Multi 8 voies) : projet Iron Man, couleurs
+d'origine Filament 1 rouge, 2 jaune/orange, 3 turquoise ; la
+fenêtre impression affectait **par position** ACE 1-1 noir,
+ACE 1-2 violet, ACE 1-3 marron, miniature violet/noir. Demande :
+détecter l'affectation des couleurs au lancement d'un projet aux
+couleurs d'origine.
+
+- **Cause** : une identité de voie synchronisée avant
+  (`multiace_lane_id`) restée à cette position dans le projet
+  était traitée comme un choix manuel, même quand la couleur du
+  projet ne correspondait plus du tout à la bobine de cette voie.
+- **Règle rev14** : l'identité n'est une présélection que si la
+  ligne décrit encore cette bobine (synchro / Match Mapping ont
+  copié sa couleur et sa matière dans la ligne). Si la couleur
+  ou la matière du projet diffère prouvablement de la bobine,
+  c'est une couleur d'origine du projet : présélection
+  automatique **même matière d'abord, puis couleur la plus
+  proche** (distance perceptuelle, un marron bat un noir pour un
+  rouge) parmi **toutes les voies de l'installation** (Multi,
+  Head feeders + ACE, Normal), **couleur exacte présente
+  choisie**, bobines distinctes d'abord, réutilisation seulement
+  si les couleurs dépassent les voies. Menus toujours
+  modifiables, même bobine deux fois toujours autorisée à la
+  main (rev13), miniature recolorée selon le choix.
+- **Cohérent partout** : même présélection dans Sync Match
+  Mapping et sur la page Imprimer (même fonction) ; synchro
+  exacte / Direct Override remappe les lignes utilisées aux
+  couleurs d'origine vers les mêmes bobines les plus proches
+  (confirmation claire gardée, palette = exactement les bobines
+  présentes) au lieu de les écraser par position ; Reconnecter
+  ne réintroduit pas l'affectation par position (menu non touché
+  après une ouverture déconnectée = recalculé sur les vraies
+  bobines, menu changé à la main = choix gardé par identité).
+- **Limites dites** : couleur de bobine inconnue = rien inventé
+  (feeders Normal sans couleur lue sur l'imprimante : identité
+  gardée) ; sans bobine proche, c'est la plus proche distincte
+  qui est proposée (ex. rouge/jaune/turquoise contre seulement
+  noir/violet/marron), à corriger dans les menus si besoin ;
+  voie ACE vide jamais présélectionnée.
+- Tests hors ligne verts : cas photo Iron Man (rouge/jaune/
+  turquoise contre noir/violet/marron + bobines proches en
+  ACE 2, miniature recolorée), couleur exacte présente, matière
+  d'abord contre couleur exacte mauvaise matière, aucune bobine
+  proche, lignes synchronisées et doublon rev13 gardés, Head 7,
+  Normal connu/inconnu, Match Mapping + synchro exacte
+  cohérents, plus de couleurs que de voies, Reconnecter, plus
+  toute la suite rev13. Patch vérifié applicable sur Snapmaker
+  Orca 2.4.3 (`git apply --check`). Rien compilé, rien publié.
+- À prouver en vrai : rouvrir le projet Iron Man en Multi 8,
+  page Imprimer = bobines les plus proches de rouge/jaune/
+  turquoise (plus noir/violet/marron par position), miniature
+  aux couleurs choisies, changer un menu puis imprimer petite
+  pièce surveillée, Sync Match Mapping même présélection, puis
+  Head et Normal.
+
+## Rev15 — Mise à jour automatique (2026-12-30)
+
+Demande Fabrice : mise à jour sans réinstallation manuelle ;
+fenêtre impression actuelle gardée, design plus beau reporté
+(le travail design commencé en rev15 est conservé à part dans
+`build-step3-rev15-design-reportee/`, pas dans ce paquet).
+
+- **Source unique** : Releases GitHub `fustvmax-png/snapmultiace`
+  (`/releases/latest`). Jamais Orca/Snapmaker officiel :
+  `check_new_version_sf` (déjà neutralisé) et
+  `request_version_from_config` (serveur config Snapmaker, appelé
+  au démarrage et par le menu Aide) sont tous deux coupés ; le
+  menu Aide « Check for Update » lance notre vérification.
+- **Au démarrage** (~6 s après ouverture) : si une rev plus
+  récente existe, fenêtre avec les **nouveautés de la Release**
+  (corps de la Release, images retirées, longueur bornée),
+  boutons **Mettre à jour / Plus tard**. Plus tard = bandeau vert
+  « Mise à jour SnapMultiACE revN disponible » gardé en haut,
+  proposition à nouveau au prochain lancement. Revérification
+  discrète toutes les 6 h (bandeau seulement, pas de fenêtre).
+  Pendant un découpage : bandeau seulement, aucune fenêtre.
+- **Mettre à jour** : garde découpage/impression connue en cours
+  sur la U1 (lecture `print_stats`, avant téléchargement et juste
+  avant fermeture) ; téléchargement de l'installateur officiel de
+  la Release avec progression dans le bandeau ; **SHA256 vérifié**
+  contre `SHA256SUMS.txt` de la Release et le digest GitHub de
+  l'asset quand il existe ; confirmation ; fermeture propre du
+  slicer (enregistrement proposé, annulation = rien installé) ;
+  aide détachée PowerShell qui attend la sortie du processus,
+  installe en silence (`/S /D=<même dossier>`) par-dessus,
+  réglages du dossier config utilisateur intacts, puis relance le
+  slicer. Échec d'installation = relance de la version actuelle +
+  message clair + journal dans `%TEMP%\SnapMultiACE-update\`.
+- **Refus par sécurité** (rien proposé/installé, version intacte) :
+  tag sans numéro de rev, rev pas plus récente, brouillon/
+  pré-version, installateur absent/en double/rev différente du
+  tag, URL hors `github.com/fustvmax-png/snapmultiace/releases/
+  download/`, `SHA256SUMS.txt` absent, SHA256 incohérent,
+  téléchargement incomplet, taille anormale.
+- **Convention Release obligatoire** pour que ça marche : tag
+  `vX.Y.Z-revN`, asset
+  `SnapMultiACE-U1-Slicer-revN_Windows_Installer.exe`,
+  `SHA256SUMS.txt` listant cet installateur. Windows seulement
+  (Mac non testé, dit clairement dans l'application).
+- **Limite honnête** : la rev15 est la première avec ce système ;
+  elle proposera rev16+. Les installations rev9-rev14 ne
+  recevront pas la rev15 automatiquement (une dernière
+  installation manuelle).
+- Cœur pur `overlay/src/libslic3r/MultiAceUpdate.hpp` (parsing
+  Release, SHA256, garde-fous, nouveautés, script d'aide),
+  interface dans `MainFrame` (bandeau + fenêtre), `Plater.cpp`
+  strictement identique à la rev14 (fenêtre impression inchangée,
+  vérifié par comparaison des hunks du patch).
+- Tests simulation verts : `tests/test_multiace_update.cpp`
+  (Release rev16 simulée acceptée, rev15/rev9 à jour, pré-version,
+  installateur d'un autre dépôt refusé, SHA256SUMS absent refusé,
+  rev installateur ≠ tag refusée, digest incohérent refusé,
+  vecteurs SHA256 connus, garde découpage/impression, nouveautés,
+  script d'aide et échappement) + toute la suite rev14.
+  Patch vérifié applicable sur Snapmaker Orca 2.4.3
+  (`git apply --check`). Rien compilé, rien publié.
+- À prouver en vrai : compiler, installer rev15, publier une
+  rev16 de test (ou Release simulée) et vérifier proposition au
+  démarrage avec nouveautés, Plus tard puis bandeau, Mettre à
+  jour complet (téléchargement, SHA256, fermeture, installation
+  par-dessus, réglages gardés, relance en rev16), refus pendant
+  découpage et pendant impression, échec réseau = message clair
+  version intacte.

@@ -16,8 +16,10 @@
 // (material first, then color), never left on a deleted index.
 #include "MultiAceState.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -178,26 +180,6 @@ struct SyncTicket {
     bool still_valid(uint64_t current) const { return generation == current; }
 };
 
-namespace detail {
-inline bool sync_hex_rgb(const std::optional<std::string>& hex,
-                         double rgb[3]) {
-    if (!hex || hex->size() != 7 || (*hex)[0] != '#') return false;
-    auto nibble = [](char c) -> int {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        return -1;
-    };
-    for (int k = 0; k < 3; ++k) {
-        const int hi = nibble((*hex)[1 + 2 * k]);
-        const int lo = nibble((*hex)[2 + 2 * k]);
-        if (hi < 0 || lo < 0) return false;
-        rgb[k] = hi * 16 + lo;
-    }
-    return true;
-}
-} // namespace detail
-
 // Exact direct sync / Direct Override (rev9). used_old_indices =
 // project filament indexes really used by objects/paint/config on
 // any plate (0-based); the GUI collects them before planning.
@@ -248,11 +230,28 @@ inline SyncPlan plan_exact_sync(const std::vector<PaletteRow>& current,
     // or remapped elsewhere, and the exact palette still holds
     // each present spool exactly once (no broken duplicate row in
     // Prepare after Direct Override / direct sync).
+    // Rev14: a USED row whose project color/material provably
+    // differs from the spool on its identity lane (Iron Man
+    // rouge/jaune/turquoise sitting on ACE 1-1 noir / 1-2 violet /
+    // 1-3 marron by position) is NOT mapped by position: it joins
+    // the nearest-spool remap below, exactly like the Sync Match
+    // Mapping and print-window preselection. Unused rows keep
+    // their identity mapping (preset preserved, no object moved).
+    auto is_used = [&](size_t i) {
+        return std::find(used_old_indices.begin(),
+                         used_old_indices.end(), i) !=
+               used_old_indices.end();
+    };
     for (size_t i = 0; i < current.size(); ++i) {
         if (current[i].stable_id.empty()) continue;
         for (size_t j = 0; j < state.lanes.size(); ++j) {
             if (current[i].stable_id == state.lanes[j].stable_id) {
-                plan.old_to_new[i] = static_cast<int>(j);
+                ProjectColor want;
+                want.color = current[i].color;
+                want.material = current[i].material;
+                if (!is_used(i) ||
+                    palette_identity_is_choice(want, state.lanes[j]))
+                    plan.old_to_new[i] = static_cast<int>(j);
                 break;
             }
         }
@@ -260,44 +259,43 @@ inline SyncPlan plan_exact_sync(const std::vector<PaletteRow>& current,
     for (size_t i = 0; i < current.size(); ++i)
         if (plan.old_to_new[i] < 0)
             ++plan.dropped_count;
-    // Used filaments without a lane: closest present ready spool.
-    for (size_t idx : used_old_indices) {
-        if (plan.old_to_new[idx] >= 0) continue;
-        double want_rgb[3] = {0, 0, 0};
-        const bool have_color =
-            detail::sync_hex_rgb(current[idx].color, want_rgb);
-        int best = -1;
-        double best_score = 1e18;
-        for (size_t j = 0; j < state.lanes.size(); ++j) {
-            const Lane& lane = state.lanes[j];
-            if (!lane.ready || !lane.color) continue;
-            double score = 0.0;
-            if (current[idx].material && lane.material &&
-                *current[idx].material != *lane.material)
-                score += 100000.0; // material first
-            double lane_rgb[3] = {0, 0, 0};
-            if (have_color && detail::sync_hex_rgb(lane.color, lane_rgb)) {
-                for (int k = 0; k < 3; ++k) {
-                    const double d = want_rgb[k] - lane_rgb[k];
-                    score += d * d;
-                }
-            } else {
-                score += 50000.0;
-            }
-            if (score < best_score) {
-                best_score = score;
-                best = static_cast<int>(j);
-            }
+    // Used filaments without a (still valid) lane: closest present
+    // ready spool, collectively -- same material first, exact
+    // color chosen, distinct spools first, reuse only when colors
+    // outnumber lanes (assign_colors, same as Match / Imprimer).
+    // Identity-mapped used rows enter as manual choices so the
+    // remap prefers spools they do not already claim.
+    {
+        std::vector<ProjectColor> group;
+        std::vector<size_t> group_rows;
+        std::map<int, int> manual;
+        for (size_t idx : used_old_indices) {
+            ProjectColor want;
+            want.color = current[idx].color;
+            want.material = current[idx].material;
+            if (plan.old_to_new[idx] >= 0)
+                manual[static_cast<int>(group.size())] =
+                    plan.old_to_new[idx];
+            group.push_back(want);
+            group_rows.push_back(idx);
         }
-        if (best < 0) {
-            plan.rows.clear();
-            plan.reason =
-                "Un filament utilisé par un objet n'a aucune bobine "
-                "présente où aller : palette gardée telle quelle.";
-            return plan;
+        const std::vector<int> assigned =
+            assign_colors(group, state.lanes, manual);
+        for (size_t k = 0; k < group_rows.size(); ++k) {
+            const size_t idx = group_rows[k];
+            if (plan.old_to_new[idx] >= 0) continue;
+            const int best = k < assigned.size() ? assigned[k] : -1;
+            if (best < 0 || best >= static_cast<int>(state.lanes.size()) ||
+                !state.lanes[best].ready || !state.lanes[best].color) {
+                plan.rows.clear();
+                plan.reason =
+                    "Un filament utilisé par un objet n'a aucune bobine "
+                    "présente où aller : palette gardée telle quelle.";
+                return plan;
+            }
+            plan.old_to_new[idx] = best;
+            ++plan.remapped_used_count;
         }
-        plan.old_to_new[idx] = best;
-        ++plan.remapped_used_count;
     }
     plan.needs_confirmation =
         plan.rows.size() < current.size() || plan.dropped_count > 0 ||

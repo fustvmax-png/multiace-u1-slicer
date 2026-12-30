@@ -150,33 +150,88 @@ inline std::array<int, 3> parse_rgb(const std::string& hex) {
     return {part(1), part(3), part(5)};
 }
 
+inline bool valid_rgb_hex(const std::string& hex) {
+    if (hex.size() != 7 || hex[0] != '#') return false;
+    for (size_t i = 1; i < hex.size(); ++i)
+        if (!std::isxdigit(static_cast<unsigned char>(hex[i])))
+            return false;
+    return true;
+}
+
+// Same color, case-insensitive ("#ff0000" == "#FF0000"). Anything
+// unreadable is never an exact match.
+inline bool same_color_hex(const std::optional<std::string>& a,
+                           const std::optional<std::string>& b) {
+    if (!a || !b || !valid_rgb_hex(*a) || !valid_rgb_hex(*b))
+        return false;
+    for (size_t i = 0; i < a->size(); ++i)
+        if (std::tolower(static_cast<unsigned char>((*a)[i])) !=
+            std::tolower(static_cast<unsigned char>((*b)[i])))
+            return false;
+    return true;
+}
+
 // Cost of printing one project color from one lane. Material first,
 // exact color next, ready lanes preferred, unknown color penalized
-// but never treated as a known match.
+// but never treated as a known match. Rev14 (Fabrice 2026-12-30,
+// Iron Man rouge/jaune/turquoise preselected noir/violet/marron by
+// position): the color distance is the perceptual "redmean"
+// weighting, so a hue-close spool (marron for rouge, orange for
+// jaune) beats a merely dark one (noir/violet) instead of plain
+// RGB distance treating every channel alike. Exact color = 0.
 inline double assignment_cost(const ProjectColor& want, const Lane& lane) {
     double cost = 0.0;
     if (want.material && lane.material && *want.material != *lane.material) cost += 100000.0;
     if (want.material && !lane.material) cost += 1000.0;
-    auto valid_rgb = [](const std::string& hex) {
-        if (hex.size() != 7 || hex[0] != '#') return false;
-        for (size_t i = 1; i < hex.size(); ++i)
-            if (!std::isxdigit(static_cast<unsigned char>(hex[i])))
-                return false;
-        return true;
-    };
-    if (want.color && lane.color && valid_rgb(*want.color) &&
-        valid_rgb(*lane.color)) {
+    if (want.color && lane.color && valid_rgb_hex(*want.color) &&
+        valid_rgb_hex(*lane.color)) {
         auto a = parse_rgb(*want.color);
         auto b = parse_rgb(*lane.color);
-        double d = 0.0;
-        for (int i = 0; i < 3; ++i) d += std::pow(double(a[i] - b[i]), 2);
-        cost += std::sqrt(d);
-    } else if (want.color && (!lane.color || !valid_rgb(*want.color) ||
-                               !valid_rgb(*lane.color))) {
+        const double rmean = (double(a[0]) + double(b[0])) / 2.0;
+        const double dr = double(a[0] - b[0]);
+        const double dg = double(a[1] - b[1]);
+        const double db = double(a[2] - b[2]);
+        cost += std::sqrt((2.0 + rmean / 256.0) * dr * dr +
+                          4.0 * dg * dg +
+                          (2.0 + (255.0 - rmean) / 256.0) * db * db);
+    } else if (want.color && (!lane.color || !valid_rgb_hex(*want.color) ||
+                               !valid_rgb_hex(*lane.color))) {
         cost += 500.0; // unknown/unreadable color: penalized, no crash
     }
     if (!lane.ready) cost += 50.0;
     return cost;
+}
+
+// Rev14 (Fabrice 2026-12-30, photo Multi 8 voies, projet Iron Man
+// couleurs d'origine Filament 1 rouge, 2 jaune/orange, 3 turquoise,
+// fenêtre impression affectant par POSITION ACE 1-1 noir, ACE 1-2
+// violet, ACE 1-3 marron, miniature violet/noir): a palette lane
+// identity is only a preselection when the row still describes
+// that spool -- sync / Match Mapping copied the spool color and
+// material into the row, so they still match. When the project
+// color (or material) provably differs from the spool now on that
+// lane, the identity is a leftover of an earlier sync sitting at
+// that position, NOT a user choice for this project color: the
+// color is preselected automatically instead, same material first
+// then nearest color over EVERY lane of the installation (Multi,
+// Head feeders + ACE, Normal), exact color chosen when present,
+// distinct spools first (assign_colors), menus still modifiable,
+// same spool twice still allowed by hand (rev13). Unknown lane
+// color/material proves nothing (Normal feeders carry no color
+// from the printer: identity kept, nothing invented); an empty
+// ACE lane is never preselected.
+inline bool palette_identity_is_choice(const ProjectColor& want,
+                                       const Lane& lane) {
+    if (lane.kind == LaneKind::Ace && !lane.ready)
+        return false; // empty ACE slot: never preselected
+    if (want.color && lane.color && valid_rgb_hex(*want.color) &&
+        valid_rgb_hex(*lane.color) &&
+        !same_color_hex(want.color, lane.color))
+        return false; // project original color, not this spool
+    if (want.material && lane.material &&
+        *want.material != *lane.material)
+        return false; // project material is not this spool's
+    return true;
 }
 
 // Minimum-total-cost assignment project color -> lane index.
@@ -227,6 +282,44 @@ inline std::vector<int> assign_colors(const std::vector<ProjectColor>& project,
         } else {
             todo.push_back(i);
         }
+    }
+    // Rev14: an exact color present on a spool of the same material
+    // is chosen for that project color, before the global optimum
+    // below can hand that spool to a merely close color and leave
+    // the exact one a far spool. Distinct exact spools first (two
+    // red project colors + two red spools = one each; one red spool
+    // = the other color still gets its nearest DISTINCT spool from
+    // the fill below, rev13 same-spool reuse only when colors
+    // outnumber lanes). A material mismatch is never "exact": a
+    // near color in the right material beats the exact color in
+    // the wrong one. Pass 1 = material known and equal on both
+    // sides, pass 2 = material unknown on one side.
+    for (int pass = 0; pass < 2; ++pass) {
+        std::vector<int> rest;
+        for (int i : todo) {
+            int exact_lane = -1;
+            for (int j = 0; j < m; ++j) {
+                if (lane_used[j] || !lanes[j].ready) continue;
+                if (!same_color_hex(project[i].color, lanes[j].color))
+                    continue;
+                const bool both_known =
+                    project[i].material && lanes[j].material;
+                if (both_known &&
+                    *project[i].material != *lanes[j].material)
+                    continue; // wrong material: not an exact match
+                if (pass == 0 && !both_known) continue;
+                if (pass == 1 && both_known) continue;
+                exact_lane = j;
+                break;
+            }
+            if (exact_lane >= 0) {
+                result[i] = exact_lane;
+                lane_used[exact_lane] = true;
+            } else {
+                rest.push_back(i);
+            }
+        }
+        todo = rest;
     }
     const int free_count = m - static_cast<int>(
         std::count(lane_used.begin(), lane_used.end(), true));

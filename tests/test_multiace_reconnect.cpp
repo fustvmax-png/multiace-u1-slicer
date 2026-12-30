@@ -189,7 +189,12 @@ int main() {
         assert(remap.assignment[2] == 0);
     }
     // Palette identity fills in when the old menu choice is gone
-    // (disconnected placeholder lanes), before color optimization.
+    // (disconnected placeholder lanes) -- rev14: only when the
+    // row still describes that spool. A project original color
+    // sitting on a palette identity by position (rouge on
+    // ACE:0:2 jaune) is preselected by nearest color instead,
+    // never by position; a synced row (jaune on ACE:0:2) keeps
+    // its identity.
     {
         auto placeholders = last_known_lanes(
             {"#FF0000", "#00FF00"}, {"PLA", "PLA"}, {"", ""}, 2);
@@ -200,8 +205,16 @@ int main() {
             project, placeholders.lanes, {0, 1}, fresh,
             {"old|ACE:0:2", "old|EXTERNAL:1"}, {0, 1});
         assert(remap.ok && remap.preserved == 0);
-        assert(remap.assignment[0] == 5); // ACE:0:2 from the palette
-        assert(remap.assignment[1] == 1); // feeder T2 from the palette
+        assert(remap.assignment[0] == 0); // rouge -> rouge feeder T1
+        assert(remap.assignment[1] == 1); // vert exact feeder T2
+        std::vector<ProjectColor> synced = {{{"#FFFF00"}, {"PLA"}},
+                                            {{"#00FF00"}, {"PLA"}}};
+        auto kept = remap_assignment_after_reconnect(
+            synced, placeholders.lanes, {0, 1}, fresh,
+            {"old|ACE:0:2", "old|EXTERNAL:1"}, {0, 1});
+        assert(kept.ok && kept.preserved == 0);
+        assert(kept.assignment[0] == 5); // ACE:0:2 synced identity
+        assert(kept.assignment[1] == 1); // feeder T2 synced identity
     }
 
     // Compact plan with the status + Reconnecter row budgeted:

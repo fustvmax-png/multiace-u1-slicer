@@ -23,6 +23,40 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev15 : **mise à jour automatique sans réinstallation manuelle**
+  (fenêtre impression rev14 gardée telle quelle, design plus beau
+  reporté). Au démarrage, proposition avec les **nouveautés de la
+  Release**, boutons **Mettre à jour / Plus tard** ; bandeau
+  « Mise à jour disponible » ensuite, revérification discrète
+  toutes les 6 h, menu Aide « Check for Update » redirigé chez
+  nous. Source unique : **nos Releases GitHub
+  fustvmax-png/snapmultiace**, jamais Orca/Snapmaker officiel
+  (les deux vérifications amont sont neutralisées). Mettre à jour
+  télécharge l'installateur officiel de la Release, vérifie son
+  **SHA256** (SHA256SUMS.txt + digest GitHub si présent), ferme le
+  slicer proprement (enregistrement proposé), installe en silence
+  **par-dessus le même dossier, réglages gardés**, puis relance.
+  Jamais pendant un découpage ni pendant une impression connue en
+  cours sur la U1 ; tout échec = message clair, version actuelle
+  intacte. Convention Release à garder : tag `vX.Y.Z-revN`,
+  installateur `SnapMultiACE-U1-Slicer-revN_Windows_Installer.exe`,
+  `SHA256SUMS.txt` le listant, sinon refus par sécurité. La rev15
+  est la première avec ce système : elle propose rev16 et
+  suivantes ; les rev9-rev14 déjà installées ne se mettront pas à
+  jour toutes seules vers la rev15. Détail dans README-MULTIACE.md.
+- Rev14 : **affectation par couleur la plus proche, pas par
+  position** (photo Fabrice Multi 8, projet Iron Man rouge /
+  jaune-orange / turquoise affecté ACE 1-1 noir, 1-2 violet,
+  1-3 marron par position). Une identité de voie restée dans le
+  projet n'est une présélection que si la ligne décrit encore
+  cette bobine ; sinon couleur d'origine du projet = présélection
+  automatique même matière d'abord, couleur la plus proche parmi
+  toutes les voies (Multi / Head / Normal), couleur exacte
+  présente choisie, bobines distinctes d'abord, menus
+  modifiables, même bobine deux fois toujours possible (rev13),
+  miniature recolorée selon le choix. Même présélection Sync
+  Match Mapping et page Imprimer, synchro exacte/Direct Override
+  et Reconnecter cohérents. Détail dans README-MULTIACE.md.
 - Rev13 : **même bobine pour plusieurs couleurs présentes**
   (retours photos Fabrice, Head 7, Sync 4 couleurs, ACE 1-1 choisi
   deux fois refusé ; « au moment impression aussi »). Autorisé dans

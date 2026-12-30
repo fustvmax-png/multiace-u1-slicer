@@ -69,12 +69,16 @@ inline std::string lane_id_suffix(const std::string& stable_id) {
     return bar == std::string::npos ? stable_id : stable_id.substr(bar + 1);
 }
 
-// Default assignment: lanes already synced into the palette rows are
-// manual choices and win; the rest is optimized over all lanes.
-// Rev13: two palette rows synced onto the same spool (Match
-// Mapping duplicate) both preselect that spool on the print page;
-// the automatic fill for the other colors still prefers distinct
-// spools (assign_colors).
+// Default assignment: palette rows still describing their synced
+// spool are choices and win; every other color (project original
+// colors included) is optimized over all lanes, material first,
+// nearest color, exact color present chosen. Rev13: two palette
+// rows synced onto the same spool (Match Mapping duplicate, both
+// rows carry that spool's color) both preselect that spool on the
+// print page; the automatic fill for the other colors still
+// prefers distinct spools (assign_colors). Same function behind
+// Sync Match Mapping and the print window: both preselect alike,
+// and the thumbnail recolors from this assignment.
 inline std::vector<int> default_assignment(
     const std::vector<ProjectColor>& project, const std::vector<Lane>& lanes,
     const std::vector<std::string>& palette_lane_ids) {
@@ -84,7 +88,8 @@ inline std::vector<int> default_assignment(
         const std::string want = lane_id_suffix(palette_lane_ids[i]);
         for (size_t j = 0; j < lanes.size(); ++j) {
             if (lane_id_suffix(lanes[j].stable_id) == want) {
-                manual[int(i)] = int(j); // duplicates kept (rev13)
+                if (palette_identity_is_choice(project[i], lanes[j]))
+                    manual[int(i)] = int(j); // duplicates kept (rev13)
                 break;
             }
         }
@@ -399,8 +404,19 @@ inline ReconnectAssignment remap_assignment_after_reconnect(
             kept_choice = lane >= 0;
         }
         if (lane < 0 && idx < palette_lane_ids.size() &&
-            !palette_lane_ids[idx].empty())
-            lane = find_lane(palette_lane_ids[idx]);
+            !palette_lane_ids[idx].empty()) {
+            // Rev14: same rule as the opening preselection -- a
+            // palette identity whose spool no longer matches the
+            // project color/material is a positional leftover, not
+            // a choice; fall through to the nearest-spool fill
+            // instead of reintroducing the by-position assignment
+            // after a reconnect.
+            const int palette_lane = find_lane(palette_lane_ids[idx]);
+            if (palette_lane >= 0 &&
+                palette_identity_is_choice(sub_project[k],
+                                           new_lanes[palette_lane]))
+                lane = palette_lane;
+        }
         if (lane >= 0) {
             manual[int(k)] = lane; // duplicates kept (rev13)
             if (kept_choice)

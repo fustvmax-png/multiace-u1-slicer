@@ -154,10 +154,10 @@ index c05e434..1a00b15 100644
  #define Snapmaker_VERSION "2.4.3"
  #define MIN_FIRM_VER "2.0.0"
 diff --git a/src/libslic3r/CMakeLists.txt b/src/libslic3r/CMakeLists.txt
-index d6b6822..86b114e 100644
+index d6b6822..0af8504 100644
 --- a/src/libslic3r/CMakeLists.txt
 +++ b/src/libslic3r/CMakeLists.txt
-@@ -295,6 +295,12 @@ set(lisbslic3r_sources
+@@ -295,6 +295,13 @@ set(lisbslic3r_sources
      MinimumSpanningTree.hpp
      MixedFilament.cpp
      MixedFilament.hpp
@@ -167,6 +167,7 @@ index d6b6822..86b114e 100644
 +    MultiAcePrint.hpp
 +    MultiAceDirect.hpp
 +    MultiAceDevice.hpp
++    MultiAceUpdate.hpp
      filament_mixer.cpp
      filament_mixer.h
      filament_mixer_model.h
@@ -191,7 +192,7 @@ index 32f6da7..b069b27 100644
      def->label    = L("small thumb");
      def->tooltip  = L("first small thumb");
 diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
-index 829ef41..d65e195 100644
+index 829ef41..d7dd905 100644
 --- a/src/slic3r/GUI/GUI_App.cpp
 +++ b/src/slic3r/GUI/GUI_App.cpp
 @@ -4992,6 +4992,10 @@ struct VersionCheckCbScope {
@@ -205,7 +206,21 @@ index 829ef41..d65e195 100644
      std::string update_url = app_config->get_version_upgrade_url();
  
      AppConfig* app_config = wxGetApp().app_config;
-@@ -6275,7 +6279,7 @@ int GUI_App::GetSingleChoiceIndex(const wxString& message,
+@@ -5147,6 +5151,13 @@ void GUI_App::defer_check_new_version_sf(bool show_tips, bool by_user)
+ 
+ void GUI_App::request_version_from_config(bool show_tips, bool by_user)
+ {
++    // SnapMultiACE rev15: never ask the upstream Snapmaker config
++    // server about updates. Our updates come only from our own
++    // GitHub Releases (fustvmax-png/snapmultiace), checked by
++    // MainFrame::multiace_check_update. check_new_version_sf is
++    // already neutralised above for the same reason.
++    (void)show_tips; (void)by_user;
++    return;
+     std::string url = app_config->get_config_api_url();
+ 
+     json req;
+@@ -6275,7 +6286,7 @@ int GUI_App::GetSingleChoiceIndex(const wxString& message,
  // select language from the list of installed languages
  bool GUI_App::select_language()
  {
@@ -214,7 +229,7 @@ index 829ef41..d65e195 100644
      std::vector<const wxLanguageInfo*> language_infos;
      language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
      for (size_t i = 0; i < translations.GetCount(); ++ i) {
-@@ -6376,7 +6380,7 @@ bool GUI_App::load_language(wxString language, bool initial)
+@@ -6376,7 +6387,7 @@ bool GUI_App::load_language(wxString language, bool initial)
                      // There seems to be a support for that on Windows and OSX, while on Linuxes the code just returns wxLocale::GetSystemLanguage().
                      // The last parameter gets added to the list of detected dictionaries. This is a workaround
                      // for not having the English dictionary. Let's hope wxWidgets of various versions process this call the same way.
@@ -223,7 +238,7 @@ index 829ef41..d65e195 100644
                      if (!best_language.IsEmpty()) {
                          m_language_info_best = wxLocale::FindLanguageInfo(best_language);
                          BOOST_LOG_TRIVIAL(info) << boost::format("Best translation language detected (may be different from user locales): %1%") %
-@@ -6521,7 +6525,7 @@ bool GUI_App::load_language(wxString language, bool initial)
+@@ -6521,7 +6532,7 @@ bool GUI_App::load_language(wxString language, bool initial)
      // Override language at the active wxTranslations class (which is stored in the active m_wxLocale)
      // to load possibly different dictionary, for example, load Czech dictionary for Slovak language.
      wxTranslations::Get()->SetLanguage(language_dict);
@@ -233,15 +248,19 @@ index 829ef41..d65e195 100644
  
      //FIXME This is a temporary workaround, the correct solution is to switch to "C" locale during file import / export only.
 diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
-index d8d4bd4..04a8d9a 100644
+index d8d4bd4..a6cd5a8 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
-@@ -72,6 +72,24 @@
+@@ -72,6 +72,28 @@
  #include "ConfigWizard.hpp"
  #include "Widgets/WebView.hpp"
  #include "DailyTips.hpp"
 +#include "libslic3r/MultiAceSync.hpp" // MultiACE rev5 tab address guard
 +#include "libslic3r/MultiAceDevice.hpp" // MultiACE rev8 Device panel
++#include "libslic3r/MultiAceUpdate.hpp" // SnapMultiACE rev15 auto-update
++#include <wx/dialog.h>
++#include <wx/stdpaths.h>
++#include <wx/textctrl.h>
 +#include "../Utils/Http.hpp"
 +#include <wx/button.h>
 +#include <wx/choice.h>
@@ -261,7 +280,7 @@ index d8d4bd4..04a8d9a 100644
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +109,1242 @@
+@@ -91,6 +113,1242 @@
  namespace Slic3r {
  namespace GUI {
  
@@ -1504,7 +1523,89 @@ index d8d4bd4..04a8d9a 100644
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -1245,6 +2499,12 @@ void MainFrame::init_tabpanel() {
+@@ -461,8 +1719,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+ #endif // __WINDOWS__
+ 
+ 
++    // SnapMultiACE rev15: update banner, hidden until our GitHub
++    // Releases offer a newer rev. Print window/design untouched.
++    {
++        m_update_banner = new wxPanel(this, wxID_ANY);
++        m_update_banner->SetBackgroundColour(wxColour(16, 185, 129));
++        auto* banner_sizer = new wxBoxSizer(wxHORIZONTAL);
++        auto* label = new wxStaticText(m_update_banner, wxID_ANY,
++                                       wxEmptyString);
++        label->SetForegroundColour(wxColour(255, 255, 255));
++        wxFont banner_font = label->GetFont();
++        banner_font.SetWeight(wxFONTWEIGHT_BOLD);
++        label->SetFont(banner_font);
++        m_update_banner_label = label;
++        auto* update_btn = new wxButton(m_update_banner, wxID_ANY,
++            wxString::FromUTF8("Mettre à jour"));
++        m_update_banner_button = update_btn;
++        auto* later_btn = new wxButton(m_update_banner, wxID_ANY,
++            wxString::FromUTF8("Plus tard"));
++        update_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
++            multiace_start_update();
++        });
++        later_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
++            m_update_banner->Hide();
++            Layout();
++        });
++        banner_sizer->Add(label, 1,
++                          wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(10));
++        banner_sizer->Add(update_btn, 0, wxALL, FromDIP(4));
++        banner_sizer->Add(later_btn, 0, wxALL, FromDIP(4));
++        m_update_banner->SetSizer(banner_sizer);
++        m_update_banner->Hide();
++        sizer->Add(m_update_banner, 0, wxEXPAND);
++    }
+     sizer->Add(m_main_sizer, 1, wxEXPAND);
+     SetSizerAndFit(sizer);
++    // Startup update proposal (nouveautés + Mettre à jour / Plus
++    // tard), a few seconds after opening so the window is usable
++    // first; then a quiet re-check every 6 hours (banner only).
++    {
++        auto* timer = new wxTimer(this);
++        m_update_timer = timer;
++        Bind(wxEVT_TIMER, [this, timer](wxTimerEvent& evt) {
++            if (evt.GetTimer().GetId() != timer->GetId()) {
++                evt.Skip();
++                return;
++            }
++            multiace_check_update(false);
++            timer->Start(6 * 60 * 60 * 1000);
++        });
++        timer->StartOnce(6000);
++    }
+     // initialize layout from config
+     update_layout();
+     sizer->SetSizeHints(this);
+@@ -536,6 +1843,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+             event.Veto();
+             return;
+         }
++        // SnapMultiACE rev15: update installer verified and user
++        // confirmed; close is committed (no veto above), so hand
++        // over to the detached helper that waits for this process,
++        // installs over the same folder and relaunches. If the
++        // helper cannot start, veto the close: current version
++        // stays open and intact, with a clear message.
++        if (!m_update_pending_installer.empty() &&
++            !multiace_launch_update_helper()) {
++            m_update_pending_installer.clear();
++            event.Veto();
++            wxMessageBox(wxString::FromUTF8(
++                "La mise à jour n'a pas pu démarrer. "
++                "Ta version actuelle est intacte."),
++                wxString::FromUTF8("SnapMultiACE"),
++                wxOK | wxICON_ERROR, this);
++            return;
++        }
+ 
+     #if 0 // BBS
+         //if (m_plater != nullptr) {
+@@ -1245,6 +2569,12 @@ void MainFrame::init_tabpanel() {
              }
          }
  
@@ -1517,7 +1618,7 @@ index d8d4bd4..04a8d9a 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1291,14 +2551,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +2621,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -1544,7 +1645,7 @@ index d8d4bd4..04a8d9a 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +2581,55 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +2651,55 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -1600,7 +1701,7 @@ index d8d4bd4..04a8d9a 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +2648,79 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +2718,79 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -1683,7 +1784,7 @@ index d8d4bd4..04a8d9a 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +2757,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +2827,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -1692,7 +1793,7 @@ index d8d4bd4..04a8d9a 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +2772,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +2842,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -1719,11 +1820,468 @@ index d8d4bd4..04a8d9a 100644
                                 std::string("tab_monitor_active"));
      }
  }
+@@ -2397,6 +3856,444 @@ static const wxString sep = " - ";
+ static const wxString sep = "\t";
+ #endif
+ 
++// ---------------------------------------------------------------------------
++// SnapMultiACE rev15: automatic update without manual reinstall.
++// Checks ONLY our GitHub Releases (fustvmax-png/snapmultiace, latest),
++// proposes the update at startup with the release notes
++// (Mettre à jour / Plus tard) and keeps a banner afterwards.
++// "Mettre à jour" downloads the official Release installer, verifies
++// its SHA256 against the Release SHA256SUMS.txt (and the GitHub
++// asset digest when present), then closes the slicer cleanly and a
++// detached helper installs silently over the same folder (settings
++// in the user config folder are kept) and relaunches. Never the
++// upstream Snapmaker/Orca update server, never while slicing or
++// while a print is known to be running on the U1. Any failure leaves
++// the current version intact with a clear message. Decision logic
++// lives in the pure core (MultiAceUpdate.hpp, offline-tested).
++// ---------------------------------------------------------------------------
++namespace {
++
++std::optional<std::string> multiace_http_get(const std::string& url,
++                                             size_t size_limit,
++                                             long timeout_max,
++                                             bool github_headers = false)
++{
++    std::string body;
++    unsigned status = 0;
++    auto http = Http::get(url);
++    http.timeout_connect(15)
++        .timeout_max(timeout_max)
++        .size_limit(size_limit)
++        .follow_redirects(true)
++        .on_complete([&body, &status](std::string b, unsigned s) {
++            body = std::move(b);
++            status = s;
++        })
++        .on_error([&status](std::string, std::string, unsigned s) {
++            status = s;
++        });
++    if (github_headers) {
++        http.header("User-Agent", "SnapMultiACE-rev15");
++        http.header("Accept", "application/vnd.github+json");
++    }
++    http.perform_sync();
++    if (status == 200 && !body.empty())
++        return body;
++    return std::nullopt;
++}
++
++// Known printing state on the configured U1 (read-only, light).
++// known=false: printer off/unreachable/not configured.
++std::pair<bool, bool> multiace_printer_printing(const std::string& raw_host)
++{
++    const std::string host = multiace::normalize_printer_host(raw_host);
++    if (!multiace::printer_host_allowed(host))
++        return {false, false};
++    const auto body = multiace_http_get(
++        "http://" + host + "/printer/objects/query?print_stats",
++        256 * 1024, 6);
++    if (!body)
++        return {false, false};
++    const multiace::Json j = multiace::Json::parse(*body, nullptr, false);
++    if (j.is_discarded())
++        return {false, false};
++    const std::string state =
++        j.value("result", multiace::Json::object())
++            .value("status", multiace::Json::object())
++            .value("print_stats", multiace::Json::object())
++            .value("state", std::string());
++    if (state.empty())
++        return {false, false};
++    return {true, state == "printing" || state == "paused"};
++}
++
++std::string multiace_configured_host()
++{
++    std::string host = wxGetApp().app_config->get("multiace", "printer_host");
++    if (host.empty() && wxGetApp().preset_bundle)
++        host = wxGetApp().preset_bundle->printers.get_edited_preset()
++                   .config.opt_string("print_host");
++    return host;
++}
++
++} // namespace
++
++void MainFrame::multiace_check_update(bool manual)
++{
++#ifndef _WIN32
++    if (manual)
++        wxMessageBox(wxString::FromUTF8(
++            "La mise à jour automatique est pour Windows. "
++            "Ta version actuelle est intacte."),
++            wxString::FromUTF8("SnapMultiACE"), wxOK | wxICON_INFORMATION,
++            this);
++    return;
++#else
++    if (m_update_checking || m_update_downloading)
++        return;
++    m_update_checking = true;
++    std::thread([this, manual]() {
++        const auto body = multiace_http_get(multiace::kUpdateApiUrl,
++                                            1024 * 1024, 30, true);
++        wxTheApp->CallAfter([this, manual, body]() {
++            m_update_checking = false;
++            if (!body) {
++                if (manual)
++                    wxMessageBox(wxString::FromUTF8(
++                        "Impossible de vérifier les mises à jour "
++                        "(GitHub injoignable). Ta version actuelle "
++                        "est intacte."),
++                        wxString::FromUTF8("SnapMultiACE"),
++                        wxOK | wxICON_ERROR, this);
++                return;
++            }
++            const multiace::UpdateResult result =
++                multiace::parse_latest_release(*body);
++            if (result.status == multiace::UpdateCheck::UpToDate) {
++                if (manual)
++                    wxMessageBox(wxString::Format(wxString::FromUTF8(
++                        "SnapMultiACE rev%d est à jour."),
++                        multiace::kCurrentRev),
++                        wxString::FromUTF8("SnapMultiACE"),
++                        wxOK | wxICON_INFORMATION, this);
++                return;
++            }
++            if (result.status != multiace::UpdateCheck::Available) {
++                if (manual)
++                    wxMessageBox(wxString::FromUTF8(
++                        result.message +
++                        " Ta version actuelle est intacte."),
++                        wxString::FromUTF8("SnapMultiACE"),
++                        wxOK | wxICON_ERROR, this);
++                return;
++            }
++            m_update_rev = result.release.rev;
++            m_update_notes = result.release.notes;
++            m_update_installer_name = result.release.installer_name;
++            m_update_installer_url = result.release.installer_url;
++            m_update_sums_url = result.release.sums_url;
++            m_update_digest = result.release.installer_digest;
++            m_update_installer_size = result.release.installer_size;
++            if (auto* label = static_cast<wxStaticText*>(
++                    m_update_banner_label))
++                label->SetLabel(wxString::Format(wxString::FromUTF8(
++                    "Mise à jour SnapMultiACE rev%d disponible "
++                    "(tu as la rev%d)"),
++                    m_update_rev, multiace::kCurrentRev));
++            m_update_banner->Show();
++            Layout();
++            // Startup proposal with the nouveautés, once per launch
++            // (and on manual check). While slicing, banner only:
++            // never interrupt work with a modal dialog.
++            const bool slicing =
++                m_plater && m_plater->is_background_process_slicing();
++            if ((manual || !m_update_dialog_shown) && !slicing) {
++                m_update_dialog_shown = true;
++                multiace_show_update_dialog();
++            }
++        });
++    }).detach();
++#endif
++}
++
++void MainFrame::multiace_show_update_dialog()
++{
++    wxDialog dlg(this, wxID_ANY,
++                 wxString::Format(wxString::FromUTF8(
++                     "Mise à jour SnapMultiACE rev%d"), m_update_rev),
++                 wxDefaultPosition, wxSize(FromDIP(560), FromDIP(460)));
++    auto* sizer = new wxBoxSizer(wxVERTICAL);
++    auto* title = new wxStaticText(&dlg, wxID_ANY,
++        wxString::Format(wxString::FromUTF8(
++            "SnapMultiACE rev%d est disponible (tu as la rev%d).\n"
++            "Nouveautés :"), m_update_rev, multiace::kCurrentRev));
++    sizer->Add(title, 0, wxALL, FromDIP(10));
++    auto* notes = new wxTextCtrl(&dlg, wxID_ANY,
++        wxString::FromUTF8(multiace::notes_for_dialog(m_update_notes)),
++        wxDefaultPosition, wxDefaultSize,
++        wxTE_MULTILINE | wxTE_READONLY | wxTE_WORDWRAP);
++    sizer->Add(notes, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(10));
++    auto* hint = new wxStaticText(&dlg, wxID_ANY, wxString::FromUTF8(
++        "« Mettre à jour » télécharge l'installateur officiel de la "
++        "Release, vérifie son SHA256, ferme le slicer proprement et "
++        "installe par-dessus : tes réglages sont gardés. "
++        "Rien n'est installé sans ton clic."));
++    hint->Wrap(FromDIP(530));
++    sizer->Add(hint, 0, wxALL, FromDIP(10));
++    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
++    auto* later = new wxButton(&dlg, wxID_CANCEL,
++                               wxString::FromUTF8("Plus tard"));
++    auto* update = new wxButton(&dlg, wxID_OK,
++                                wxString::FromUTF8("Mettre à jour"));
++    buttons->AddStretchSpacer(1);
++    buttons->Add(later, 0, wxRIGHT, FromDIP(8));
++    buttons->Add(update, 0);
++    sizer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(10));
++    dlg.SetSizer(sizer);
++    update->SetFocus();
++    if (dlg.ShowModal() == wxID_OK)
++        multiace_start_update();
++    // "Plus tard": banner stays visible, proposal again next launch.
++}
++
++void MainFrame::multiace_start_update()
++{
++    const bool slicing =
++        m_plater && m_plater->is_background_process_slicing();
++    if (const auto reason = multiace::update_block_reason(
++            slicing, false, false,
++            m_update_downloading || m_update_rev <= multiace::kCurrentRev)) {
++        wxMessageBox(wxString::FromUTF8(*reason),
++                     wxString::FromUTF8("SnapMultiACE"),
++                     wxOK | wxICON_INFORMATION, this);
++        return;
++    }
++    m_update_downloading = true;
++    if (m_update_banner_button)
++        m_update_banner_button->Disable();
++    const multiace::ReleaseInfo info = [&]() {
++        multiace::ReleaseInfo i;
++        i.rev = m_update_rev;
++        i.installer_name = m_update_installer_name;
++        i.installer_url = m_update_installer_url;
++        i.sums_url = m_update_sums_url;
++        i.installer_digest = m_update_digest;
++        i.installer_size = m_update_installer_size;
++        return i;
++    }();
++    const std::string host = multiace_configured_host();
++    std::thread([this, info, host]() {
++        std::string error;
++        std::string installer_path;
++        // Never during a known print on the U1.
++        const auto printing = multiace_printer_printing(host);
++        if (const auto reason = multiace::update_block_reason(
++                false, printing.first, printing.second, false)) {
++            error = *reason;
++        }
++        std::string expected;
++        if (error.empty()) {
++            const auto sums = multiace_http_get(info.sums_url,
++                                                256 * 1024, 30, true);
++            if (!sums)
++                error = "Impossible de télécharger SHA256SUMS.txt : "
++                        "mise à jour refusée par sécurité.";
++            else {
++                expected = multiace::expected_installer_sha256(info, *sums);
++                if (expected.empty())
++                    error = "SHA256 de l'installateur introuvable ou "
++                            "incohérent : mise à jour refusée par sécurité.";
++            }
++        }
++        std::string body;
++        if (error.empty()) {
++            if (info.installer_size <= 0 ||
++                info.installer_size > 800LL * 1024 * 1024) {
++                error = "Taille d'installateur anormale : mise à jour refusée.";
++            } else {
++                auto last_pct = std::make_shared<std::atomic<int>>(-1);
++                unsigned status = 0;
++                Http::get(info.installer_url)
++                    .timeout_connect(15)
++                    .timeout_max(1800)
++                    .size_limit(static_cast<size_t>(info.installer_size) +
++                                1024 * 1024)
++                    .follow_redirects(true)
++                    .header("User-Agent", "SnapMultiACE-rev15")
++                    .on_progress([this, last_pct](Http::Progress p,
++                                                   bool&) {
++                        if (p.dltotal == 0)
++                            return;
++                        const int pct = static_cast<int>(
++                            p.dlnow * 100 / p.dltotal);
++                        if (last_pct->exchange(pct) == pct)
++                            return;
++                        wxTheApp->CallAfter([this, pct]() {
++                            if (auto* label = static_cast<wxStaticText*>(
++                                    m_update_banner_label))
++                                label->SetLabel(wxString::Format(
++                                    wxString::FromUTF8(
++                                        "Téléchargement de la mise à "
++                                        "jour… %d %%"), pct));
++                        });
++                    })
++                    .on_complete([&body, &status](std::string b,
++                                                  unsigned s) {
++                        body = std::move(b);
++                        status = s;
++                    })
++                    .on_error([&status](std::string, std::string,
++                                        unsigned s) { status = s; })
++                    .perform_sync();
++                if (status != 200 ||
++                    static_cast<long long>(body.size()) !=
++                        info.installer_size)
++                    error = "Téléchargement incomplet de l'installateur.";
++            }
++        }
++        if (error.empty() &&
++            multiace::sha256_hex(body) != expected)
++            error = "SHA256 incorrect : fichier rejeté, rien n'a été installé.";
++        if (error.empty()) {
++            try {
++                const boost::filesystem::path dir =
++                    boost::filesystem::temp_directory_path() /
++                    "SnapMultiACE-update";
++                boost::filesystem::create_directories(dir);
++                const boost::filesystem::path file =
++                    dir / info.installer_name;
++                std::ofstream out(file.string(),
++                                  std::ios::binary | std::ios::trunc);
++                out.write(body.data(),
++                          static_cast<std::streamsize>(body.size()));
++                out.close();
++                if (!out)
++                    error = "Impossible d'écrire l'installateur téléchargé.";
++                else
++                    installer_path = file.string();
++            } catch (const std::exception&) {
++                error = "Impossible d'écrire l'installateur téléchargé.";
++            }
++        }
++        wxTheApp->CallAfter([this, info, host, error, installer_path]() {
++            m_update_downloading = false;
++            if (m_update_banner_button)
++                m_update_banner_button->Enable();
++            if (!error.empty()) {
++                if (auto* label = static_cast<wxStaticText*>(
++                        m_update_banner_label))
++                    label->SetLabel(wxString::Format(wxString::FromUTF8(
++                        "Mise à jour SnapMultiACE rev%d disponible "
++                        "(tu as la rev%d)"),
++                        m_update_rev, multiace::kCurrentRev));
++                wxMessageBox(wxString::FromUTF8(
++                    error + " Ta version actuelle est intacte."),
++                    wxString::FromUTF8("SnapMultiACE"),
++                    wxOK | wxICON_ERROR, this);
++                return;
++            }
++            // Re-check right before closing: slicing may have
++            // started during the download.
++            if (m_plater && m_plater->is_background_process_slicing()) {
++                wxMessageBox(wxString::FromUTF8(
++                    "Découpage en cours : mise à jour reportée. "
++                    "L'installateur vérifié est gardé, réessaie "
++                    "depuis le bandeau quand le découpage est fini. "
++                    "Ta version actuelle est intacte."),
++                    wxString::FromUTF8("SnapMultiACE"),
++                    wxOK | wxICON_INFORMATION, this);
++                return;
++            }
++            const int answer = wxMessageBox(wxString::Format(
++                wxString::FromUTF8(
++                    "Installer SnapMultiACE rev%d maintenant ?\n\n"
++                    "Le slicer va se fermer proprement (enregistrement "
++                    "proposé si besoin), s'installer par-dessus dans le "
++                    "même dossier, garder tes réglages, puis se "
++                    "relancer tout seul."),
++                info.rev),
++                wxString::FromUTF8("SnapMultiACE"),
++                wxYES_NO | wxICON_QUESTION, this);
++            if (answer != wxYES)
++                return;
++            // Last known-print check, then clean close. The helper
++            // is launched from the close handler once closing is
++            // committed; a veto (cancelled save) installs nothing.
++            m_update_downloading = true;
++            std::thread([this, host, installer_path]() {
++                const auto printing = multiace_printer_printing(host);
++                wxTheApp->CallAfter([this, printing, installer_path]() {
++                    m_update_downloading = false;
++                    if (printing.first && printing.second) {
++                        wxMessageBox(wxString::FromUTF8(
++                            "Impression en cours sur la U1 : mise à "
++                            "jour reportée. Ta version actuelle est "
++                            "intacte."),
++                            wxString::FromUTF8("SnapMultiACE"),
++                            wxOK | wxICON_INFORMATION, this);
++                        return;
++                    }
++                    if (m_plater &&
++                        m_plater->is_background_process_slicing()) {
++                        wxMessageBox(wxString::FromUTF8(
++                            "Découpage en cours : mise à jour reportée. "
++                            "Ta version actuelle est intacte."),
++                            wxString::FromUTF8("SnapMultiACE"),
++                            wxOK | wxICON_INFORMATION, this);
++                        return;
++                    }
++                    m_update_pending_installer = installer_path;
++                    if (!Close(false)) {
++                        m_update_pending_installer.clear();
++                        wxMessageBox(wxString::FromUTF8(
++                            "Fermeture annulée : mise à jour reportée. "
++                            "Ta version actuelle est intacte."),
++                            wxString::FromUTF8("SnapMultiACE"),
++                            wxOK | wxICON_INFORMATION, this);
++                    }
++                });
++            }).detach();
++        });
++    }).detach();
++}
++
++bool MainFrame::multiace_launch_update_helper()
++{
++#ifndef _WIN32
++    return false;
++#else
++    try {
++        const boost::filesystem::path exe(
++            wxStandardPaths::Get().GetExecutablePath().ToUTF8().data());
++        const boost::filesystem::path dir =
++            boost::filesystem::temp_directory_path() / "SnapMultiACE-update";
++        boost::filesystem::create_directories(dir);
++        const boost::filesystem::path script =
++            dir / "snapmultiace-update.ps1";
++        const boost::filesystem::path log =
++            dir / "snapmultiace-update.log";
++        {
++            std::ofstream out(script.string(),
++                              std::ios::binary | std::ios::trunc);
++            out << multiace::build_update_helper_script(
++                static_cast<long>(wxGetProcessId()),
++                m_update_pending_installer,
++                exe.parent_path().string(), exe.string(), log.string());
++            out.close();
++            if (!out)
++                return false;
++        }
++        const wxString cmd = wxString::Format(
++            "powershell.exe -NoProfile -ExecutionPolicy Bypass "
++            "-WindowStyle Hidden -File \"%s\"",
++            wxString::FromUTF8(script.string()));
++        return wxExecute(cmd, wxEXEC_ASYNC | wxEXEC_HIDE_CONSOLE) != 0;
++    } catch (const std::exception&) {
++        return false;
++    }
++#endif
++}
++
+ static wxMenu* generate_help_menu()
+ {
+     wxMenu* helpMenu = new wxMenu();
+@@ -2431,7 +4328,10 @@ static wxMenu* generate_help_menu()
+     append_menu_item(
+         helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
+         [](wxCommandEvent&) {
+-            wxGetApp().request_version_from_config(true, UPDATE_BUSER);
++            // SnapMultiACE rev15: our GitHub Releases only, never
++            // the upstream Snapmaker/Orca update server.
++            if (wxGetApp().mainframe)
++                wxGetApp().mainframe->multiace_check_update(true);
+         }, "", nullptr, []() {
+             return true;
+         });
 diff --git a/src/slic3r/GUI/MainFrame.hpp b/src/slic3r/GUI/MainFrame.hpp
-index b56d19e..9dacd67 100644
+index b56d19e..44b50ff 100644
 --- a/src/slic3r/GUI/MainFrame.hpp
 +++ b/src/slic3r/GUI/MainFrame.hpp
-@@ -389,10 +389,20 @@ public:
+@@ -389,10 +389,41 @@ public:
      //AuxiliaryPanel*       m_auxiliary{ nullptr };
      MultiMachinePage*     m_multi_machine{ nullptr };
      ProjectPanel*         m_project{ nullptr };
@@ -1734,6 +2292,27 @@ index b56d19e..9dacd67 100644
 +    std::string           m_multiace_loaded_url;
 +    void multiace_tab_activated(bool force_reload = false);
 +    void multiace_prompt_address();
++    // SnapMultiACE rev15: automatic update from our GitHub Releases
++    // only (fustvmax-png/snapmultiace), never upstream Orca/Snapmaker.
++    void multiace_check_update(bool manual);
++    void multiace_show_update_dialog();
++    void multiace_start_update();
++    bool multiace_launch_update_helper(); // close-handler hook
++    wxPanel*      m_update_banner{ nullptr };
++    wxWindow*     m_update_banner_label{ nullptr };
++    wxWindow*     m_update_banner_button{ nullptr };
++    int           m_update_rev{ 0 };
++    std::string   m_update_notes;
++    std::string   m_update_installer_name;
++    std::string   m_update_installer_url;
++    std::string   m_update_sums_url;
++    std::string   m_update_digest;
++    long long     m_update_installer_size{ 0 };
++    bool          m_update_checking{ false };
++    bool          m_update_downloading{ false };
++    bool          m_update_dialog_shown{ false };
++    std::string   m_update_pending_installer; // verified, ready
++    void*         m_update_timer{ nullptr };  // wxTimer, owned
  
      CalibrationPanel*     m_calibration{ nullptr };
      WebViewPanel*         m_webview { nullptr };
@@ -1745,7 +2324,7 @@ index b56d19e..9dacd67 100644
      // BBS
      //wxBookCtrlBase*       m_tabpanel { nullptr };
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index e8894df..9a5e510 100644
+index e8894df..0e72c17 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
 @@ -10,6 +10,10 @@
@@ -1810,7 +2389,7 @@ index e8894df..9a5e510 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9133,2801 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9133,2819 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -3228,6 +3807,15 @@ index e8894df..9a5e510 100644
 +        fetch_parsed(host, parsed, link_error)
 +            ? multiace::PrinterLink::Connected
 +            : multiace::PrinterLink::Disconnected;
++    // Rev14: opened disconnected = shown lanes carry palette /
++    // project colors, not real spool colors, so an untouched menu
++    // is not a user choice yet. On reconnect, untouched colors are
++    // preselected again against the real spools (same material,
++    // nearest color, exact chosen); a menu the user changed by
++    // hand (user_chosen below) is kept by lane identity (rev12).
++    bool opened_disconnected =
++        link == multiace::PrinterLink::Disconnected;
++    std::set<size_t> user_chosen;
 +
 +    std::vector<std::string> colors, types, lane_ids;
 +    if (const auto* opt =
@@ -3680,8 +4268,10 @@ index e8894df..9a5e510 100644
 +        thumb_view->Refresh();
 +    };
 +    for (const auto& [idx, choice] : choices)
-+        choice->Bind(wxEVT_COMBOBOX,
-+                     [&](wxCommandEvent&) { refresh_thumbnail(); });
++        choice->Bind(wxEVT_COMBOBOX, [&, idx](wxCommandEvent&) {
++            user_chosen.insert(idx); // rev14: manual choice wins
++            refresh_thumbnail();
++        });
 +    refresh_thumbnail();
 +
 +    // Print Preferences.
@@ -3962,14 +4552,21 @@ index e8894df..9a5e510 100644
 +        }
 +        host = configured;
 +        wxGetApp().app_config->set("multiace", "printer_host", host);
++        std::vector<int> effective_assignment = assignment;
++        if (opened_disconnected)
++            for (size_t idx : used.indices)
++                if (!user_chosen.count(idx) &&
++                    idx < effective_assignment.size())
++                    effective_assignment[idx] = -1;
 +        const multiace::ReconnectAssignment remap =
 +            multiace::remap_assignment_after_reconnect(
-+                project, parsed.lanes, assignment, fresh.lanes,
-+                lane_ids, used.indices);
++                project, parsed.lanes, effective_assignment,
++                fresh.lanes, lane_ids, used.indices);
 +        parsed = fresh;
 +        link_mode_known = true;
 +        if (remap.ok) {
 +            assignment = remap.assignment;
++            opened_disconnected = false; // rev14: real spools now
 +            link = multiace::PrinterLink::Connected;
 +        } else {
 +            // Answered, but no usable lane (rev13: a mere color /
@@ -4612,7 +5209,7 @@ index e8894df..9a5e510 100644
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9291,6 +12117,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +12135,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -4637,7 +5234,7 @@ index e8894df..9a5e510 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -15838,6 +18682,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +18700,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -4658,7 +5255,7 @@ index e8894df..9a5e510 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +18821,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +18839,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -4685,7 +5282,7 @@ index e8894df..9a5e510 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +18866,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +18884,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
