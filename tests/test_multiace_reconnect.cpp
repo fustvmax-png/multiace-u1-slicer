@@ -151,8 +151,9 @@ int main() {
         assert(remap.assignment[1] == -1 && remap.assignment[2] == -1);
         assert(remap.assignment[0] == 3 && remap.assignment[3] == 0);
     }
-    // Fewer fresh lanes than colors used: clean refusal, clear
-    // error, no half assignment. Empty fresh state likewise.
+    // Rev13: fewer fresh lanes than colors used is fine -- the
+    // extra color reuses its best spool (same bobine twice).
+    // Empty fresh state still refuses cleanly.
     {
         std::vector<ProjectColor> project(4, {{"#FF0000"}, {"PLA"}});
         auto remap = remap_assignment_after_reconnect(
@@ -160,12 +161,32 @@ int main() {
             {feeder_lane(0, "#FF0000"), feeder_lane(1, "#00FF00"),
              feeder_lane(2, "#0000FF")},
             {}, {0, 1, 2, 3});
-        assert(!remap.ok && !remap.error.empty());
-        assert(remap.error.find("4") != std::string::npos);
-        for (int lane : remap.assignment) assert(lane == -1);
+        assert(remap.ok);
+        assert(remap.assignment[0] == 0 && remap.assignment[1] == 1);
+        assert(remap.assignment[2] == 2);
+        assert(remap.assignment[3] == 0); // red reused for color 4
+        assert(check_assignment_used(
+                   4, {feeder_lane(0, "#FF0000"),
+                       feeder_lane(1, "#00FF00"),
+                       feeder_lane(2, "#0000FF")},
+                   remap.assignment, {0, 1, 2, 3}).ok);
         assert(!remap_assignment_after_reconnect(
                     project, head7(), {0, 1, 2, 3}, {}, {}, {0})
                     .ok);
+    }
+    // Rev13: a spool chosen twice in the menus stays chosen
+    // twice after reconnect, by identity.
+    {
+        auto lanes = head7();
+        std::vector<ProjectColor> project = {{{"#FF0000"}, {"PLA"}},
+                                             {{"#0000FF"}, {"PLA"}},
+                                             {{"#00FF00"}, {"PLA"}}};
+        auto remap = remap_assignment_after_reconnect(
+            project, lanes, {3, 3, 0}, head7("100.101.102.103"), {},
+            {0, 1, 2});
+        assert(remap.ok && remap.preserved == 3);
+        assert(remap.assignment[0] == 3 && remap.assignment[1] == 3);
+        assert(remap.assignment[2] == 0);
     }
     // Palette identity fills in when the old menu choice is gone
     // (disconnected placeholder lanes), before color optimization.

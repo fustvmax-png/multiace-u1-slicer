@@ -179,9 +179,16 @@ inline double assignment_cost(const ProjectColor& want, const Lane& lane) {
     return cost;
 }
 
-// Minimum-total-cost injective assignment project color -> lane index.
+// Minimum-total-cost assignment project color -> lane index.
 // Manual choices (project index -> lane index) always win and are
-// removed from the optimization. Exact DP over lane subsets (<=16 lanes).
+// removed from the optimization. Rev13 (Fabrice 2026-12-30, Head 7,
+// Sync 4 colors, ACE 1-1 chosen twice): the SAME spool may serve
+// several present colors, in Sync Match Mapping and on the print
+// page at print time. Manual duplicates are kept as chosen; the
+// automatic fill still prefers distinct spools while free lanes
+// remain (no gratuitous duplicate, swaps unchanged), and only
+// reuses a spool when colors outnumber the free lanes. Exact DP
+// over lane subsets (<=16 lanes) for the distinct fill.
 // Portable popcount (MSVC lacks the GNU builtin; rev1 keeps the
 // branch fix inside the package so a fresh extraction still builds).
 inline int popcount_u(unsigned v) {
@@ -198,27 +205,37 @@ inline std::vector<int> assign_colors(const std::vector<ProjectColor>& project,
     // Rev8 crash fix (Fabrice 2026-12-29): unsliced plate shows ALL
     // project colors; when there are more colors than spools this
     // used to throw uncaught in the Sync dialog = crash before
-    // slicing, while the sliced subset worked. Now: manual choices
-    // first, then best matches fill the spools, extra colors stay
-    // -1 (no menu selection, clear message, Direct Override still
-    // available). Never throws for a color/spool count mismatch.
+    // slicing, while the sliced subset worked. Rev13: manual
+    // choices first (duplicates kept), then best matches fill the
+    // free spools, and extra colors reuse their best spool instead
+    // of staying -1, so more present colors than lanes is a valid
+    // same-spool assignment, never a crash or a dead end. Only an
+    // empty lane list leaves colors at -1.
     std::vector<int> result(n, -1);
     std::vector<bool> lane_used(m, false);
     std::vector<int> todo;
     for (int i = 0; i < n; ++i) {
         auto it = manual.find(i);
         if (it != manual.end()) {
-            if (it->second < 0 || it->second >= m || lane_used[it->second])
+            if (it->second < 0 || it->second >= m)
                 throw std::invalid_argument("bad manual assignment");
+            // Rev13: a manual duplicate does not consume the lane
+            // twice, but the lane is still "used" so the automatic
+            // fill prefers a distinct spool for the other colors.
             result[i] = it->second;
             lane_used[it->second] = true;
         } else {
             todo.push_back(i);
         }
     }
-    if (n > m) {
+    const int free_count = m - static_cast<int>(
+        std::count(lane_used.begin(), lane_used.end(), true));
+    if (static_cast<int>(todo.size()) > free_count) {
         // Greedy best-match fill (exact DP path below is unchanged
-        // for the normal n <= m case, sliced plates included).
+        // when every remaining color can still get a distinct
+        // spool, sliced plates included). Rev13: once the free
+        // spools are exhausted, remaining colors reuse their best
+        // spool (same bobine for several colors) instead of -1.
         std::vector<int> order = todo;
         std::sort(order.begin(), order.end(), [&](int a, int b) {
             auto best = [&](int i) {
@@ -239,7 +256,20 @@ inline std::vector<int> assign_colors(const std::vector<ProjectColor>& project,
                 const double c = assignment_cost(project[i], lanes[j]);
                 if (c < best_cost) { best_cost = c; best_lane = j; }
             }
-            if (best_lane < 0) break; // spools exhausted: rest stay -1
+            if (best_lane < 0) {
+                // No free spool left: reuse the best spool overall
+                // (material first, then color), duplicates allowed.
+                double best_reuse = 1e18;
+                for (int j = 0; j < m; ++j) {
+                    const double c =
+                        assignment_cost(project[i], lanes[j]);
+                    if (c < best_reuse) {
+                        best_reuse = c;
+                        best_lane = j;
+                    }
+                }
+            }
+            if (best_lane < 0) break; // no lane at all: rest stay -1
             result[i] = best_lane;
             lane_used[best_lane] = true;
         }

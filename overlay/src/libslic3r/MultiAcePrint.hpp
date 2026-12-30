@@ -71,18 +71,20 @@ inline std::string lane_id_suffix(const std::string& stable_id) {
 
 // Default assignment: lanes already synced into the palette rows are
 // manual choices and win; the rest is optimized over all lanes.
+// Rev13: two palette rows synced onto the same spool (Match
+// Mapping duplicate) both preselect that spool on the print page;
+// the automatic fill for the other colors still prefers distinct
+// spools (assign_colors).
 inline std::vector<int> default_assignment(
     const std::vector<ProjectColor>& project, const std::vector<Lane>& lanes,
     const std::vector<std::string>& palette_lane_ids) {
     std::map<int, int> manual;
-    std::vector<bool> used(lanes.size(), false);
     for (size_t i = 0; i < project.size() && i < palette_lane_ids.size(); ++i) {
         if (palette_lane_ids[i].empty()) continue;
         const std::string want = lane_id_suffix(palette_lane_ids[i]);
         for (size_t j = 0; j < lanes.size(); ++j) {
-            if (!used[j] && lane_id_suffix(lanes[j].stable_id) == want) {
-                manual[int(i)] = int(j);
-                used[j] = true;
+            if (lane_id_suffix(lanes[j].stable_id) == want) {
+                manual[int(i)] = int(j); // duplicates kept (rev13)
                 break;
             }
         }
@@ -206,10 +208,12 @@ inline std::vector<int> default_assignment_used(
 // Printer block. The GUI only renders this and, on Reconnecter,
 // re-reads the configured LAN/Tailscale address and the read-only
 // multiACE/printer state; no printer setting is ever touched here.
-// Connected = state just read and enough lanes for the plate;
-// Disconnected = last known lanes shown, printing disabled until a
-// reconnect succeeds; Insufficient = printer answered but has fewer
-// lanes than colors used on the plate, printing disabled too.
+// Connected = state just read; Disconnected = last known lanes
+// shown, printing disabled until a reconnect succeeds;
+// Insufficient = printer answered with no usable lane at all,
+// printing disabled too. Rev13: fewer lanes than colors used on
+// the plate is NOT insufficient any more -- the same spool may
+// serve several present colors, at print time too.
 enum class PrinterLink { Connected, Disconnected, Reconnecting, Insufficient };
 
 inline std::string printer_mode_label(Mode mode) {
@@ -349,8 +353,10 @@ inline LastKnownLanes last_known_lanes(
 // menus then show the new color). A chosen lane that disappeared
 // (mode changed, ACE unplugged) falls back to the synced palette
 // identity, then to the usual material/color optimization over the
-// remaining lanes, never reusing a lane twice. Fewer fresh lanes
-// than colors used = clean refusal, nothing is assigned halfway.
+// remaining lanes. Rev13: a spool chosen twice stays chosen twice
+// after reconnect, and fewer fresh lanes than colors used is fine
+// (extra colors reuse their best spool); only an empty fresh lane
+// list refuses, nothing assigned halfway.
 struct ReconnectAssignment {
     bool ok = false;
     std::vector<int> assignment; // project size, -1 = unused on plate
@@ -372,13 +378,6 @@ inline ReconnectAssignment remap_assignment_after_reconnect(
         out.error = "Aucune voie lisible sur la U1 reconnectée.";
         return out;
     }
-    if (used_indices.size() > new_lanes.size()) {
-        out.error = "Plus de couleurs utilisées sur cette plaque (" +
-                    std::to_string(used_indices.size()) +
-                    ") que de voies sur la U1 reconnectée (" +
-                    std::to_string(new_lanes.size()) + ").";
-        return out;
-    }
     auto find_lane = [&](const std::string& stable_id) {
         const std::string want = lane_id_suffix(stable_id);
         for (size_t j = 0; j < new_lanes.size(); ++j)
@@ -388,7 +387,6 @@ inline ReconnectAssignment remap_assignment_after_reconnect(
     };
     std::vector<ProjectColor> sub_project;
     std::map<int, int> manual;
-    std::vector<bool> lane_taken(new_lanes.size(), false);
     for (size_t k = 0; k < used_indices.size(); ++k) {
         const size_t idx = used_indices[k];
         sub_project.push_back(idx < project.size() ? project[idx]
@@ -403,9 +401,8 @@ inline ReconnectAssignment remap_assignment_after_reconnect(
         if (lane < 0 && idx < palette_lane_ids.size() &&
             !palette_lane_ids[idx].empty())
             lane = find_lane(palette_lane_ids[idx]);
-        if (lane >= 0 && !lane_taken[lane]) {
-            manual[int(k)] = lane;
-            lane_taken[lane] = true;
+        if (lane >= 0) {
+            manual[int(k)] = lane; // duplicates kept (rev13)
             if (kept_choice)
                 ++out.preserved;
         }
@@ -439,7 +436,6 @@ inline AssignmentCheck check_assignment(size_t project_count,
         out.error = "attribution incomplète";
         return out;
     }
-    std::vector<bool> used(lanes.size(), false);
     for (size_t i = 0; i < assignment.size(); ++i) {
         const int j = assignment[i];
         if (j < 0 || j >= int(lanes.size())) {
@@ -447,12 +443,8 @@ inline AssignmentCheck check_assignment(size_t project_count,
                         std::to_string(i + 1);
             return out;
         }
-        if (used[j]) {
-            out.error = "la même bobine est choisie deux fois (" +
-                        lane_label(lanes[j]) + ")";
-            return out;
-        }
-        used[j] = true;
+        // Rev13: same spool for several colors = allowed, at
+        // print time too; only unknown / empty lanes refuse.
         if (!lanes[j].ready) out.empty_lanes.push_back(int(i));
     }
     out.ok = true;
@@ -461,8 +453,8 @@ inline AssignmentCheck check_assignment(size_t project_count,
 
 
 // Assignment check for the used filaments only: every used filament
-// needs a distinct valid lane; unused filaments must stay -1 and can
-// never collide with a chosen spool.
+// needs a valid lane (rev13: the same spool may serve several used
+// filaments); unused filaments must stay -1.
 inline AssignmentCheck check_assignment_used(
     size_t project_count, const std::vector<Lane>& lanes,
     const std::vector<int>& assignment,
@@ -480,7 +472,6 @@ inline AssignmentCheck check_assignment_used(
         }
         is_used[idx] = true;
     }
-    std::vector<bool> lane_used(lanes.size(), false);
     for (size_t i = 0; i < project_count; ++i) {
         const int j = assignment[i];
         if (!is_used[i]) {
@@ -495,12 +486,6 @@ inline AssignmentCheck check_assignment_used(
                         std::to_string(i + 1);
             return out;
         }
-        if (lane_used[j]) {
-            out.error = "la même bobine est choisie deux fois (" +
-                        lane_label(lanes[j]) + ")";
-            return out;
-        }
-        lane_used[j] = true;
         if (!lanes[j].ready) out.empty_lanes.push_back(int(i));
     }
     out.ok = true;
@@ -510,8 +495,9 @@ inline AssignmentCheck check_assignment_used(
 // Forced-spool mapping in the printer code's own terms, as the proven
 // Pro direct path builds it: Multi {t: ace*4+slot}; Head/Normal keep
 // the exact lane descriptor so a feeder target is never confused with
-// an ACE spool. This is the plan handed to the preparation step; it is
-// not, by itself, a launch.
+// an ACE spool. Rev13: two filaments on the same spool both appear,
+// with the same target. This is the plan handed to the preparation
+// step; it is not, by itself, a launch.
 inline std::string forced_plan_json(Mode mode, const std::vector<Lane>& lanes,
                                     const std::vector<int>& assignment) {
     std::string out = "{\"mode\":\"";
@@ -606,6 +592,9 @@ inline void recolor_rgba(std::vector<uint8_t>& rgba, int width, int height,
             if (kept.from[0] == pr.from[0] && kept.from[1] == pr.from[1] &&
                 kept.from[2] == pr.from[2])
                 duplicate = true; // same source twice: first wins
+        // Rev13: two DIFFERENT sources onto the same target color
+        // (same spool chosen twice) are both kept, so both zones
+        // of the thumbnail take that spool color.
         if (!duplicate)
             pairs.push_back(pr);
     }

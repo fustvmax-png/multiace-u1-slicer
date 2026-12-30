@@ -23,6 +23,18 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev13 : **même bobine pour plusieurs couleurs présentes**
+  (retours photos Fabrice, Head 7, Sync 4 couleurs, ACE 1-1 choisi
+  deux fois refusé ; « au moment impression aussi »). Autorisé dans
+  Sync Match Mapping **et** sur la page Imprimer, miniature
+  recolorée (les deux zones prennent la couleur de la bobine),
+  impression directe et Envoyer sans imprimer : les filaments qui
+  partagent une bobine sont regroupés sur le premier d'entre eux
+  avant le code de l'imprimante (aucun échange entre les deux
+  couleurs, bobine chargée une fois), en Normal les références
+  d'outil de la copie préparée pointent sur la tête feeder choisie.
+  Plus de couleurs présentes que de voies = plus un blocage.
+  Détail dans README-MULTIACE.md.
 - Rev12 : **Reconnecter** dans le bloc **Select Printer** de la
   page impression (capture Fabrice, Head 7 voies) : état clair
   « ● Connectée · Mode Head · 7 voies » / « ○ Déconnectée », bouton
@@ -111,8 +123,11 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   double clic sans double envoi ; échec avant envoi = confirmation
   Preflight de l'étape 2 proposée en secours ; envoi au résultat
   inconnu = jamais renvoyé à l'aveugle, vérifier l'écran de la U1.
-- Sans ACE (Normal) : lancement direct seulement si chaque filament
-  reste sur sa tête ; attribution permutée refusée en direct.
+- Sans ACE (Normal) : identité = fichier envoyé tel que découpé ;
+  rev13, même feeder pour plusieurs couleurs (ou tête choisie
+  différente) = copie préparée avec références d'outil réécrites
+  sur la tête choisie, original jamais modifié, refus avant envoi
+  si référence d'outil non reconnue.
 - Export fichier inchangé. Aucun réglage multiACE/firmware/écran
   d'origine touché, hors options de lancement cochées par
   l'utilisateur. Adresses LAN et Tailscale seulement, aucune

@@ -4,9 +4,14 @@
 Fake printer code + fake printer: no network, no real U1. Covers
 Multi manual swap, Head feeder target, empty/busy/stale refusals,
 prefs refusal, unknown upload (no blind resend), .ufp thumbnail,
-Normal identity, and rev11 send-without-printing (print=false,
+Normal identity, rev11 send-without-printing (print=false,
 file waiting, assignment/options kept, busy allowed, no prefs
-POST). Run: python3 test_direct_runner.py
+POST), and rev13 same spool for several present colors (Head /
+Multi / Normal, direct and waiting send: duplicate filaments
+collapsed onto their representative before the printer code,
+tool references rewritten in a copy, original untouched,
+unknown tool reference refused before upload).
+Run: python3 test_direct_runner.py
 """
 import importlib.util
 import json
@@ -53,10 +58,13 @@ class FakeCore:
                          slicer_types, num_aces, live_slots, head_ctx,
                          mode, meta, remap_override=None, head_plan=None,
                          head_assignment=None):
+        with open(src_path, encoding="utf-8") as f:
+            src_text = f.read()
         self.seen = {"mode": mode, "remap": remap_override,
                      "head_plan": head_plan,
                      "head_assignment": head_assignment,
-                     "num_aces": num_aces}
+                     "num_aces": num_aces, "src_path": src_path,
+                     "src_text": src_text}
         with open(tmp_a, "w", encoding="utf-8") as f:
             f.write("; multiACE processed: test\n")
             f.write("ACE_SWAP_HEAD HEAD=0 ACE=1 SLOT=0 INITIAL=1\n")
@@ -278,7 +286,8 @@ def main():
         finally:
             FakePrinter.upload_start = orig_up
 
-        # Normal identity direct; permuted feeder refused.
+        # Normal identity direct; rev13 permuted / duplicate
+        # feeder allowed through a tool-remapped copy (below).
         FakePrinter.instances.clear()
         out = R.run(job(folder, mode="normal", assignment=[
             {"kind": "external", "unit": -1, "slot": -1, "head": 0,
@@ -288,13 +297,22 @@ def main():
             options={"bed_leveling": False, "dynamic_flow": False,
                      "timelapse": False}))
         assert out["ok"]
-        try:
-            R.run(job(folder, mode="normal", assignment=[
-                {"kind": "external", "unit": -1, "slot": -1, "head": 1,
-                 "ready": True}]))
-            raise AssertionError("permuted feeder should refuse")
-        except R.DirectError:
-            pass
+        # Identity sends the sliced file itself, no copy.
+        assert FakePrinter.instances[-1].uploaded[0][0].endswith(
+            "piece.gcode")
+        FakePrinter.instances.clear()
+        j = job(folder, mode="normal", assignment=[
+            {"kind": "external", "unit": -1, "slot": -1, "head": 1,
+             "ready": True}],
+            options={"bed_leveling": False, "dynamic_flow": False,
+                     "timelapse": False})
+        assert R.run(j)["ok"]
+        sent_path = FakePrinter.instances[-1].uploaded[0][0]
+        assert sent_path != j["gcode_path"]  # prepared copy
+        with open(sent_path, encoding="utf-8") as f:
+            assert "\nT1\n" in f.read()
+        with open(j["gcode_path"], encoding="utf-8") as f:
+            assert "\nT1\n" not in f.read()  # original untouched
 
         # print_started false is an error, not a success.
         try:
@@ -690,6 +708,196 @@ def main():
             res = json.load(f)
         assert res["ok"] and res["waiting"] and res["send_only"]
         assert res["print_started"] is False
+
+
+        # --- Rev13: same spool for several present colors ------
+        # Fabrice Head 7: ACE 1-1 chosen for two of the colors, at
+        # print time too. Duplicate filaments collapse onto the
+        # first of them before the printer code: injective
+        # assignment, no swap between the two shared colors.
+        eff, tmap = R.collapse_assignment([
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "unused", "unit": -1, "slot": -1, "head": -1,
+             "ready": False},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 2,
+             "ready": True}])
+        assert tmap == {1: 0}
+        assert eff[0]["kind"] == "ace" and eff[1]["kind"] == "unused"
+        assert eff[3]["kind"] == "external"
+        eff, tmap = R.collapse_assignment([
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True}])
+        assert tmap == {}  # no duplicate: validated path untouched
+
+        # Tool-reference rewrite: selects + temperatures only,
+        # comments/metadata byte identical, original untouched.
+        src = os.path.join(folder, "dup-src.gcode")
+        dst = os.path.join(folder, "dup-dst.gcode")
+        with open(src, "w", encoding="utf-8") as f:
+            f.write("; filament_colour = #FF0000;#0000FF\n")
+            f.write("M104 T1 S200\nT1 ; deuxieme couleur\n")
+            f.write("M109 S210 T1\nM109 S205T1\nG1 X1 Y1 E1\n")
+            f.write("; T1 dans un commentaire\nT0\n")
+        assert R.rewrite_tool_references(src, dst, {1: 0}) == 4
+        with open(dst, encoding="utf-8") as f:
+            rewritten = f.read()
+        assert "M104 T0 S200" in rewritten
+        assert "T0 ; deuxieme couleur" in rewritten
+        assert "M109 S210 T0" in rewritten
+        assert "M109 S205T0" in rewritten
+        assert "; T1 dans un commentaire" in rewritten
+        assert "#FF0000;#0000FF" in rewritten
+        with open(src, encoding="utf-8") as f:
+            assert "T1 ; deuxieme" in f.read()
+        # Unknown tool reference to a remapped filament: refuse.
+        for bad_line in ("M620 S1A\n", "ACE_SWAP_HEAD HEAD=1\n",
+                         "SOME_MACRO T1\n"):
+            with open(src, "w", encoding="utf-8") as f:
+                f.write("T0\n" + bad_line + "G1 X1 E1\n" * 50)
+            try:
+                R.rewrite_tool_references(src, dst, {1: 0})
+                raise AssertionError("unknown ref should refuse")
+            except R.DirectError as e:
+                assert e.fallback and "rien envoyé" in str(e)
+
+        # Head direct, ACE 1-1 twice + feeder: printer code sees
+        # only the representative (filament 2) and the feeder.
+        FakePrinter.instances.clear()
+        j = job(folder, mode="head", assignment=[
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 2,
+             "ready": True}])
+        j["gcode_path"] = gcode_file(
+            folder, "M109 S210 T1\nT1\nG1 X5 Y5 E1\nT2\n")
+        out = R.run(j)
+        assert out["ok"] and out["print_started"]
+        assert fake_core.seen["head_assignment"] == {
+            "0": "slot-0-0", "2": "feeder-2"}
+        assert "M109 S210 T0" in fake_core.seen["src_text"]
+        assert "\nT1\n" not in fake_core.seen["src_text"]
+        assert "\nT2\n" in fake_core.seen["src_text"]
+        assert fake_core.seen["src_path"] != j["gcode_path"]
+        with open(j["gcode_path"], encoding="utf-8") as f:
+            assert "\nT1\n" in f.read()  # original untouched
+        assert FakePrinter.instances[-1].uploaded[0][3] is True
+
+        # Multi waiting send, same ACE spool twice: remap holds
+        # only representatives, print=false, options in the file.
+        FakePrinter.instances.clear()
+        j = job(folder, assignment=[
+            {"kind": "ace", "unit": 1, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 1, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 0, "slot": 2, "head": 2,
+             "ready": True}])
+        j["gcode_path"] = gcode_file(folder, "T1\nG1 X5 Y5 E1\nT2\n")
+        j["send_only"] = True
+        out = R.run(j)
+        assert out["ok"] and out["waiting"]
+        # Filament 3 already identity (synth 2): omitted.
+        assert fake_core.seen["remap"] == {"0": 4}
+        assert "\nT1\n" not in fake_core.seen["src_text"]
+        printer = FakePrinter.instances[-1]
+        assert printer.uploaded[0][3] is False
+        assert not printer.prefs_sent
+        with open(printer.uploaded[0][0], encoding="utf-8") as f:
+            assert "SET_PRINT_PREFERENCES BED_LEVEL=1" in f.read()
+
+        # Multi direct, representative already identity: empty
+        # remap, duplicate still collapsed (no second load).
+        FakePrinter.instances.clear()
+        j = job(folder, assignment=[
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True}])
+        j["gcode_path"] = gcode_file(folder, "T1\nG1 X5 Y5 E1\n")
+        assert R.run(j)["ok"]
+        assert fake_core.seen["remap"] == {}
+        assert "\nT1\n" not in fake_core.seen["src_text"]
+
+        # Unknown tool reference in a duplicate job: refused
+        # before upload, fallback possible, nothing sent.
+        FakePrinter.instances.clear()
+        j = job(folder, mode="head", assignment=[
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True}])
+        j["gcode_path"] = gcode_file(folder, "M620 S1A\nT1\n")
+        try:
+            R.run(j)
+            raise AssertionError("M620 duplicate should refuse")
+        except R.DirectError as e:
+            assert e.fallback
+        assert not FakePrinter.instances[-1].uploaded
+
+        # Normal direct, same feeder twice (T1 spool for colors
+        # 1 and 2): copy points at T1 head, original untouched,
+        # no prefs POST with every option off.
+        FakePrinter.instances.clear()
+        j = job(folder, mode="normal", assignment=[
+            {"kind": "external", "unit": -1, "slot": -1, "head": 0,
+             "ready": True},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 0,
+             "ready": True},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 2,
+             "ready": True}],
+            options={"bed_leveling": False, "dynamic_flow": False,
+                     "timelapse": False})
+        j["gcode_path"] = gcode_file(
+            folder, "M109 S210 T1\nT1\nG1 X5 Y5 E1\nT2\n")
+        out = R.run(j)
+        assert out["ok"] and out["print_started"]
+        printer = FakePrinter.instances[-1]
+        assert printer.uploaded[0][3] is True
+        assert not printer.prefs_sent
+        with open(printer.uploaded[0][0], encoding="utf-8") as f:
+            sent = f.read()
+        assert "M109 S210 T0" in sent and "\nT1\n" not in sent
+        assert "\nT2\n" in sent
+        with open(j["gcode_path"], encoding="utf-8") as f:
+            assert "\nT1\n" in f.read()
+
+        # Normal waiting send, same feeder twice + option:
+        # remapped copy + explicit prefs in the waiting file.
+        FakePrinter.instances.clear()
+        j = job(folder, mode="normal", assignment=[
+            {"kind": "external", "unit": -1, "slot": -1, "head": 1,
+             "ready": True},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 1,
+             "ready": True}],
+            options={"bed_leveling": True, "dynamic_flow": False,
+                     "timelapse": False})
+        j["gcode_path"] = gcode_file(folder, "T1\nG1 X5 Y5 E1\n")
+        j["send_only"] = True
+        out = R.run(j)
+        assert out["ok"] and out["waiting"]
+        printer = FakePrinter.instances[-1]
+        assert printer.uploaded[0][3] is False
+        assert not printer.prefs_sent
+        with open(printer.uploaded[0][0], encoding="utf-8") as f:
+            sent = f.read()
+        assert "SET_PRINT_PREFERENCES BED_LEVEL=1" in sent
+        assert "\nT0\n" not in sent  # both colors on feeder T2
+
+        # Normal invalid feeder still refuses before upload.
+        FakePrinter.instances.clear()
+        try:
+            R.run(job(folder, mode="normal", assignment=[
+                {"kind": "external", "unit": -1, "slot": -1,
+                 "head": 4, "ready": True}]))
+            raise AssertionError("head 4 should refuse")
+        except R.DirectError:
+            pass
+        assert not FakePrinter.instances[-1].uploaded
 
     print("direct runner tests OK")
     return 0

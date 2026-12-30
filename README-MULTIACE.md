@@ -430,7 +430,8 @@ l'application Android, sans cadre.
   voie (ACE n°/slot, feeder T) même si leur couleur a changé ou si
   l'adresse passe du réseau local à Tailscale ; une voie disparue
   (mode changé, ACE débranché) est réattribuée proprement, jamais
-  deux fois la même bobine. **Aucun réglage multiACE/firmware/écran
+  deux fois la même bobine (rev13 : un doublon choisi
+  est gardé tel quel). **Aucun réglage multiACE/firmware/écran
   touché.** Échec = message clair sur la page (adresse configurée
   réseau local/Tailscale injoignable, réponse illisible, voies
   insuffisantes), rien envoyé, bobines affichées inchangées.
@@ -464,3 +465,81 @@ l'application Android, sans cadre.
   choix de bobines gardés), déconnexion fenêtre ouverte puis
   Reconnecter, échec clair si toujours injoignable, adresse
   Tailscale, Multi et Normal.
+
+## Rev13 — Même bobine pour plusieurs couleurs (2026-12-30)
+
+Retours photos Fabrice (Head 7 voies) : Sync, 4 couleurs
+présentes, même bobine ACE 1-1 choisie deux fois, erreur « La
+même bobine est choisie deux fois : une bobine par couleur
+présente ». Demande : pouvoir mettre deux fois la même
+couleur/bobine, et précision : « au moment impression aussi, si
+on veut même bobine plusieurs couleurs ».
+
+- **Sync Match Mapping** : la même bobine peut être choisie pour
+  plusieurs couleurs présentes (Head, Multi, Normal). Nombre de
+  filaments Préparer inchangé ; les lignes concernées partagent
+  couleur/matière/identité de la bobine, les autres lignes ne
+  bougent pas, annulation sans changement. Bobine vide toujours
+  refusée. Note dans la fenêtre : « La même bobine peut servir
+  pour plusieurs couleurs. »
+- **Palette Préparer pas cassée** : après un doublon Match, une
+  synchro exacte / Direct Override fusionne les lignes doublons
+  sur l'unique ligne de la voie (objets/peinture remappés sur
+  cette ligne, preset de la première ligne doublon), palette
+  exacte = chaque bobine présente une seule fois, rien perdu ni
+  remappé ailleurs. Ouverture déconnectée : la liste des voies
+  affichées reste sans doublon.
+- **Page Imprimer, au moment de l'impression** : même bobine
+  choisie dans plusieurs menus = accepté, présélectionnée pour
+  chaque couleur synchronisée dessus, miniature recolorée en
+  direct (toutes les zones des deux couleurs prennent la couleur
+  de la bobine, fond inchangé). Plus de couleurs utilisées que
+  de voies n'est plus « voies insuffisantes » : impression et
+  envoi possibles, Reconnecter garde un doublon choisi tel quel.
+  Attribution automatique : bobines distinctes d'abord quand il
+  y en a assez (échanges inchangés), réutilisation de la
+  meilleure bobine seulement quand les couleurs dépassent les
+  voies libres.
+- **Impression directe + Envoyer sans imprimer, échanges
+  corrects** : avant que le code Preflight de l'imprimante
+  tourne, les filaments qui partagent une bobine sont regroupés
+  sur le premier d'entre eux dans une **copie** du fichier
+  découpé (références `T<t>` et `M104`/`M109 T<t>` pointées sur
+  le représentant, température gardée) et marqués non utilisés
+  dans l'attribution transmise — exactement la forme prouvée
+  d'un filament absent de la plaque. Le code de l'imprimante ne
+  voit donc qu'une attribution sans doublon : bobine partagée
+  chargée une fois, **aucun échange** entre les deux couleurs,
+  échanges normaux vers les autres bobines, options et
+  progression rev9/rev11 inchangées. Les mouvements de
+  purge/wipe découpés restent (inoffensifs, même bobine). En
+  **Normal**, les références d'outil de la copie pointent sur la
+  tête feeder choisie (même feeder deux fois compris) ;
+  identité = fichier envoyé tel que découpé, comme validé.
+  Référence d'outil non reconnue pour un filament regroupé
+  (AMS `M62x`, commande `ACE_…`, paramètre de macro) = refus
+  clair **avant envoi**, rien envoyé, secours confirmation.
+  Sans doublon : chemin rev12 inchangé, fichier original, aucune
+  copie. L'original découpé n'est jamais modifié.
+- Inchangés : fenêtre Sync (hors note), onglet Appareil, onglet
+  MultiACE, Reconnecter rev12, Envoyer sans imprimer rev11,
+  aucun réglage multiACE/firmware/écran touché.
+- À prouver en vrai : Head 7, Sync 4 couleurs avec ACE 1-1 deux
+  fois (Sync Now accepté, Préparer aux vraies couleurs), découper,
+  page Imprimer même bobine deux fois (miniature recolorée),
+  petite pièce surveillée en direct (chargement unique, pas
+  d'échange entre les deux couleurs, échanges normaux ensuite),
+  Envoyer sans imprimer même cas (fichier en attente, lancement
+  depuis l'écran), puis Multi et Normal même feeder. Rien n'est
+  « réglé » avant ce test réel.
+- **Correctif compilation (échec rev12 build #61, run
+  52733297077)** : `MainFrame.cpp` ligne 450,
+  `SetPixelSize(int)` → `SetPixelSize(wxSize(0, …))` ;
+  dialogue voie Appareil, boutons `save_btn` / `load_btn` /
+  `unload_btn` et sizer `buttons` redéclarés une fois
+  (Enregistrer / Charger / Décharger, perdus en rev10 quand
+  Sécher est passé par ACE) ; `Plater.cpp`,
+  `wxEVT_CLOSE` → `wxEVT_CLOSE_WINDOW`. Aucun comportement
+  changé. Patch rev13 revérifié applicable sur Snapmaker
+  Orca 2.4.3 ; compilation Windows à reprouver, rien de
+  « réglé » avant.

@@ -233,7 +233,7 @@ index 829ef41..d65e195 100644
  
      //FIXME This is a temporary workaround, the correct solution is to switch to "C" locale during file import / export only.
 diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
-index d8d4bd4..0c36437 100644
+index d8d4bd4..04a8d9a 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
 @@ -72,6 +72,24 @@
@@ -261,7 +261,7 @@ index d8d4bd4..0c36437 100644
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +109,1235 @@
+@@ -91,6 +109,1242 @@
  namespace Slic3r {
  namespace GUI {
  
@@ -603,7 +603,7 @@ index d8d4bd4..0c36437 100644
 +            return;
 +        auto font = [&](double virtual_px, bool bold) {
 +            wxFont f = GetFont();
-+            f.SetPixelSize(std::max(int(virtual_px * scale), 8));
++            f.SetPixelSize(wxSize(0, std::max(int(virtual_px * scale), 8)));
 +            if (bold)
 +                f.SetWeight(wxFONTWEIGHT_BOLD);
 +            return f;
@@ -1379,6 +1379,13 @@ index d8d4bd4..0c36437 100644
 +            note->Wrap(FromDIP(380));
 +            sizer->Add(note, 0, wxALL, FromDIP(8));
 +        }
++        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
++        auto* save_btn = new wxButton(&dlg, wxID_ANY,
++                                      wxString::FromUTF8("Enregistrer"));
++        auto* load_btn = new wxButton(&dlg, wxID_ANY,
++                                      wxString::FromUTF8("Charger"));
++        auto* unload_btn = new wxButton(&dlg, wxID_ANY,
++                                        wxString::FromUTF8("Décharger"));
 +        auto* close_btn = new wxButton(&dlg, wxID_CANCEL,
 +                                       wxString::FromUTF8("Fermer"));
 +        save_btn->Enable(is_ace);
@@ -1497,7 +1504,7 @@ index d8d4bd4..0c36437 100644
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -1245,6 +2492,12 @@ void MainFrame::init_tabpanel() {
+@@ -1245,6 +2499,12 @@ void MainFrame::init_tabpanel() {
              }
          }
  
@@ -1510,7 +1517,7 @@ index d8d4bd4..0c36437 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1291,14 +2544,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +2551,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -1537,7 +1544,7 @@ index d8d4bd4..0c36437 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +2574,55 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +2581,55 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -1593,7 +1600,7 @@ index d8d4bd4..0c36437 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +2641,79 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +2648,79 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -1676,7 +1683,7 @@ index d8d4bd4..0c36437 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +2750,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +2757,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -1685,7 +1692,7 @@ index d8d4bd4..0c36437 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +2765,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +2772,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -1738,7 +1745,7 @@ index b56d19e..9dacd67 100644
      // BBS
      //wxBookCtrlBase*       m_tabpanel { nullptr };
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index e8894df..50059d1 100644
+index e8894df..9a5e510 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
 @@ -10,6 +10,10 @@
@@ -1803,7 +1810,7 @@ index e8894df..50059d1 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9133,2785 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9133,2801 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -2039,8 +2046,13 @@ index e8894df..50059d1 100644
 +            for (size_t idx = 0; idx < plan.rows.size(); ++idx) {
 +                const multiace::PaletteRow& row = plan.rows[idx];
 +                int old_idx = -1;
++                // Rev13: several old rows may map to this lane
++                // (same spool chosen for two colors in Match
++                // Mapping, merged here): the first of them gives
++                // the preset, deterministically.
 +                for (size_t i = 0; i < plan.old_to_new.size(); ++i)
-+                    if (plan.old_to_new[i] == static_cast<int>(idx))
++                    if (old_idx < 0 &&
++                        plan.old_to_new[i] == static_cast<int>(idx))
 +                        old_idx = static_cast<int>(i);
 +                new_presets.push_back(
 +                    old_idx >= 0 ? old_presets[old_idx]
@@ -2166,7 +2178,8 @@ index e8894df..50059d1 100644
 +// unsliced); printer menus = spools present on the printer, every
 +// ACE lane and Head feeder, real color swatches. Match Mapping
 +// writes the chosen lane color/material/identity into the shown
-+// rows only (count unchanged, unused rows untouched, cancel =
++// rows only (count unchanged, unused rows untouched, rev13: the
++// same spool may be chosen for several present colors, cancel =
 +// nothing written, rollback on failure). Direct Override runs the
 +// exact MultiACE Sync plan (rev9): palette becomes exactly every
 +// present lane, no extra row kept, confirmation on shrink. Read-only printer state,
@@ -2866,13 +2879,18 @@ index e8894df..50059d1 100644
 +                : (shown.from_slice || shown.from_plate)
 +                ? wxString::FromUTF8(
 +                      "Couleurs présentes sur cette plaque. "
-+                      "Choisis chaque bobine, puis Sync Now.")
++                      "Choisis chaque bobine, puis Sync Now. "
++                      "La même bobine peut servir pour plusieurs "
++                      "couleurs.")
 +                : shown.indices.size() > parsed.lanes.size()
 +                ? wxString::FromUTF8(
 +                      "Plus de couleurs dans le projet que de bobines "
-+                      "présentes : Direct Override possible.")
++                      "présentes : la même bobine peut servir pour "
++                      "plusieurs couleurs, ou Direct Override.")
 +                : wxString::FromUTF8(
-+                      "Toutes les couleurs du projet sont montrées."));
++                      "Toutes les couleurs du projet sont montrées. "
++                      "La même bobine peut servir pour plusieurs "
++                      "couleurs."));
 +        } else {
 +            for (const multiace::Lane& lane : parsed.lanes) {
 +                auto* cell = new wxBoxSizer(wxVERTICAL);
@@ -3244,16 +3262,13 @@ index e8894df..50059d1 100644
 +        parsed.lanes = known.lanes;
 +        parsed.mode = known.mode;
 +        link_mode_known = known.mode_known;
-+    } else if (used.indices.size() > parsed.lanes.size()) {
-+        // Printer answered but cannot cover this plate: window stays
-+        // open, printing disabled, Reconnecter resyncs after a fix
-+        // (ACE replugged, mode changed) without reopening.
-+        link = multiace::PrinterLink::Insufficient;
-+        link_error =
-+            "Plus de couleurs utilisées sur cette plaque que de voies "
-+            "sur la U1 : lance MultiACE Sync, ou corrige "
-+            "l'installation puis Reconnecter.";
 +    }
++    // Rev13: more colors used on this plate than lanes is fine --
++    // the same spool may serve several present colors, at print
++    // time too (Fabrice: "au moment impression aussi, si on veut
++    // même bobine plusieurs couleurs"). No Insufficient block by
++    // count; only a disconnected / lane-less printer disables
++    // sending (rev12).
 +    std::vector<multiace::ProjectColor> project;
 +    for (size_t i = 0; i < project_count; ++i) {
 +        multiace::ProjectColor pc;
@@ -3957,9 +3972,11 @@ index e8894df..50059d1 100644
 +            assignment = remap.assignment;
 +            link = multiace::PrinterLink::Connected;
 +        } else {
-+            // Answered, but cannot cover this plate: show the real
-+            // fresh lanes, best partial assignment, printing stays
-+            // disabled until a reconnect covers every color.
++            // Answered, but no usable lane (rev13: a mere color /
++            // lane count mismatch no longer lands here, same spool
++            // may serve several colors): show the real fresh
++            // lanes, best partial assignment, printing stays
++            // disabled until a reconnect brings usable lanes.
 +            try {
 +                assignment = multiace::default_assignment_used(
 +                    project, parsed.lanes, lane_ids, used.indices);
@@ -4094,12 +4111,16 @@ index e8894df..50059d1 100644
 +                    : direct_check.error + " : rien envoyé."));
 +            return;
 +        }
++        // Rev13 Normal: same feeder spool for several colors is
++        // allowed; the runner rewrites the tool references of a
++        // prepared copy onto the chosen head. Only a non-feeder /
++        // unknown head refuses here, before anything is sent.
 +        if (parsed.mode == multiace::Mode::Normal &&
-+            !multiace::normal_identity_assignment(parsed.lanes,
-+                                                  assignment)) {
++            !multiace::normal_feeder_assignment(parsed.lanes,
++                                                assignment)) {
 +            show_inline_error(wxString::FromUTF8(
-+                "Sans ACE, chaque filament reste sur sa tête : "
-+                "rien envoyé."));
++                "Sans ACE, chaque filament doit être sur une tête "
++                "feeder (T1 à T4) : rien envoyé."));
 +            return;
 +        }
 +
@@ -4557,7 +4578,7 @@ index e8894df..50059d1 100644
 +        else
 +            request_cancel(false);
 +    });
-+    dlg.Bind(wxEVT_CLOSE, [&](wxCloseEvent& event) {
++    dlg.Bind(wxEVT_CLOSE_WINDOW, [&](wxCloseEvent& event) {
 +        if (!running) {
 +            event.Skip();
 +            return;
@@ -4567,9 +4588,11 @@ index e8894df..50059d1 100644
 +        event.Veto();
 +        request_cancel(true);
 +    });
-+    // Rev12 initial link state in Select Printer; a disconnected /
-+    // insufficient opening explains itself on the page (no modal),
-+    // sends disabled, Reconnecter prominent.
++    // Rev12 initial link state in Select Printer; a disconnected
++    // opening explains itself on the page (no modal), sends
++    // disabled, Reconnecter prominent. Rev13: connected with
++    // fewer lanes than colors used is a normal opening (same
++    // spool may serve several colors).
 +    update_link_ui();
 +    if (link != multiace::PrinterLink::Connected)
 +        show_inline_error(wxString::FromUTF8(
@@ -4589,7 +4612,7 @@ index e8894df..50059d1 100644
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9291,6 +12101,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +12117,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -4614,7 +4637,7 @@ index e8894df..50059d1 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -15838,6 +18666,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +18682,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -4635,7 +4658,7 @@ index e8894df..50059d1 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +18805,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +18821,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -4662,7 +4685,7 @@ index e8894df..50059d1 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +18850,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +18866,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;

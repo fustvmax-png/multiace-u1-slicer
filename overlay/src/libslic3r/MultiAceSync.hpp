@@ -241,14 +241,18 @@ inline SyncPlan plan_exact_sync(const std::vector<PaletteRow>& current,
         plan.rows.push_back(row);
     }
     plan.old_to_new.assign(current.size(), -1);
-    std::vector<bool> lane_matched(state.lanes.size(), false);
+    // Rev13: several palette rows may carry the SAME lane identity
+    // (Match Mapping with the same spool chosen for two present
+    // colors). Exact sync merges them onto that one lane row:
+    // every such row maps to the same new index, none is dropped
+    // or remapped elsewhere, and the exact palette still holds
+    // each present spool exactly once (no broken duplicate row in
+    // Prepare after Direct Override / direct sync).
     for (size_t i = 0; i < current.size(); ++i) {
         if (current[i].stable_id.empty()) continue;
         for (size_t j = 0; j < state.lanes.size(); ++j) {
-            if (!lane_matched[j] &&
-                current[i].stable_id == state.lanes[j].stable_id) {
+            if (current[i].stable_id == state.lanes[j].stable_id) {
                 plan.old_to_new[i] = static_cast<int>(j);
-                lane_matched[j] = true;
                 break;
             }
         }
@@ -317,10 +321,16 @@ inline SyncPlan plan_sync(const std::vector<PaletteRow>& current,
 //
 // Match Mapping: palette count unchanged; each shown source row takes
 // the chosen lane's real color/material/identity. Rows not shown
-// (unused on this plate) stay byte-identical. One lane cannot be
-// mapped twice (duplicate identity would corrupt later syncs), and
-// an empty / colorless lane cannot be mapped (no invented color).
-// assignment is full project size, -1 for rows not shown.
+// (unused on this plate) stay byte-identical. Rev13 (Fabrice
+// 2026-12-30, Head 7 photos: ACE 1-1 chosen for two of the 4
+// present colors, refused with "La même bobine est choisie deux
+// fois"): the same spool MAY be chosen for several present
+// colors. Those rows then share color/material/identity on
+// purpose; later exact sync merges them onto the single lane row
+// (above), the print page preselects that spool for each of them,
+// and direct/send collapse them before the printer code (runner).
+// An empty / colorless lane still cannot be mapped (no invented
+// color). assignment is full project size, -1 for rows not shown.
 inline SyncPlan plan_match_mapping(const std::vector<PaletteRow>& current,
                                    const std::vector<size_t>& shown,
                                    const std::vector<Lane>& lanes,
@@ -339,7 +349,6 @@ inline SyncPlan plan_match_mapping(const std::vector<PaletteRow>& current,
     plan.old_to_new.resize(current.size());
     for (size_t i = 0; i < current.size(); ++i)
         plan.old_to_new[i] = static_cast<int>(i);
-    std::vector<bool> lane_taken(lanes.size(), false);
     for (size_t idx : shown) {
         if (idx >= current.size()) {
             plan.rows.clear();
@@ -352,13 +361,8 @@ inline SyncPlan plan_match_mapping(const std::vector<PaletteRow>& current,
             plan.reason = "Choisis une bobine pour chaque couleur présente.";
             return plan;
         }
-        if (lane_taken[lane_idx]) {
-            plan.rows.clear();
-            plan.reason = "La même bobine est choisie deux fois : "
-                          "une bobine par couleur présente.";
-            return plan;
-        }
-        lane_taken[lane_idx] = true;
+        // Rev13: same lane again for another present color = the
+        // user's choice, allowed (see header comment).
         const Lane& lane = lanes[lane_idx];
         if (!lane.ready || !lane.color) {
             plan.rows.clear();

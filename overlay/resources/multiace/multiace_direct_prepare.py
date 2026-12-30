@@ -36,6 +36,28 @@ Exit: 0 launched (or sent waiting, send_only), 2 failed before upload
 (fallback possible), 3 failed with unknown/unsafe outcome (do not
 resend blindly).
 
+Rev13 (Fabrice 2026-12-30, Head 7 photos + "au moment impression
+aussi, si on veut même bobine plusieurs couleurs"): the same
+spool may be chosen for several present colors, in Sync Match
+Mapping and on the print page. Direct launch and send-without-
+printing keep the exchanges correct by collapsing, BEFORE the
+printer code runs, every filament that shares a spool onto the
+first filament chosen for that spool: its tool references
+(T<t>, M104/M109 T<t>) in a prepared COPY point at the
+representative filament, and the assignment handed to the
+printer code marks it unused -- exactly the proven shape of a
+filament not used on the plate. The printer code therefore only
+ever sees an injective assignment, loads the shared spool once,
+and generates no swap between two colors on the same spool
+(the sliced wipe/purge moves stay, harmless). In Normal mode
+the tool references of the copy point at the chosen feeder head
+instead (duplicate feeder included). Any other tool reference
+to a remapped filament (AMS M62x, ACE_ commands, macro
+parameters...) refuses before upload rather than sending a
+wrong file. No duplicate = the validated rev12 path, byte for
+byte (original file, no copy). The original sliced file is
+never modified.
+
 Rev11 (Fabrice: "envoyer sans imprimer, en attente"): job
 send_only=true runs the exact same preparation (assignment and
 options baked into the prepared file, explicit prefs line even when
@@ -575,9 +597,111 @@ def validate_assignment(job, live):
     return present
 
 
-def remap_override(job):
+def lane_key(lane):
+    """Physical spool identity of an assignment entry, or None
+    for a filament unused on this plate."""
+    if lane.get("kind") == "ace":
+        return ("ace", int(lane["unit"]), int(lane["slot"]))
+    if lane.get("kind") == "external":
+        return ("feeder", int(lane["head"]))
+    return None
+
+
+def collapse_assignment(assignment):
+    """Rev13 same spool for several colors.
+
+    Returns (effective, tool_map): the first filament chosen for
+    a spool is its representative and keeps the lane; every later
+    filament on the same spool becomes "unused" in the effective
+    assignment (the proven unused-on-plate shape for the printer
+    code) and tool_map sends its tool references to the
+    representative. No duplicate = effective is the assignment
+    itself and tool_map is empty."""
+    reps = {}
+    effective = []
+    tool_map = {}
+    for t, lane in enumerate(assignment):
+        key = lane_key(lane)
+        if key is None:
+            effective.append(lane)
+        elif key in reps:
+            tool_map[t] = reps[key]
+            effective.append({"kind": "unused", "unit": -1,
+                              "slot": -1, "head": -1, "ready": False})
+        else:
+            reps[key] = t
+            effective.append(lane)
+    return effective, tool_map
+
+
+_TOOL_SELECT = re.compile(r"^(\s*)T(\d+)(?=$|[\s;])")
+_TEMP_CMD = re.compile(r"^\s*M10[49](?=$|[\s;])")
+_TOOL_TOKEN = re.compile(r"(?<![A-Za-z0-9_])T(\d+)(?![0-9])")
+# Inside M104/M109 the T parameter may touch the S value
+# (M109 S210T1): allow a digit before it there, nowhere else.
+_TEMP_TOKEN = re.compile(r"(?<![A-Za-z_])T(\d+)(?![0-9])")
+_AMS_CMD = re.compile(r"^\s*M62\d(?=$|[\s;])")
+
+
+def rewrite_tool_references(src_path, dst_path, tool_map):
+    """Point the tool references of remapped filaments at their
+    new tool (representative filament in Multi/Head, chosen
+    feeder head in Normal), in a copy; the sliced original is
+    never touched. Only tool-select lines (T<t>) and nozzle
+    temperature commands (M104/M109 T<t>, temperature kept) are
+    rewritten; comments and thumbnail/metadata stay byte
+    identical. Any other reference to a remapped tool refuses
+    before upload: a wrong file is never sent. Returns the
+    number of rewritten references."""
+    rewritten = 0
+    with open(src_path, "r", encoding="utf-8", errors="replace",
+              newline="") as src, \
+            open(dst_path, "w", encoding="utf-8", errors="replace",
+                 newline="") as dst:
+        for line in src:
+            code, sep, comment = line.partition(";")
+            stripped = code.strip()
+            if stripped and tool_map:
+                select = _TOOL_SELECT.match(code)
+                if select and int(select.group(2)) in tool_map:
+                    code = (select.group(1)
+                            + "T%d" % tool_map[int(select.group(2))]
+                            + code[select.end():])
+                    rewritten += 1
+                elif _TEMP_CMD.match(code):
+                    def _temp(match):
+                        nonlocal rewritten
+                        tool = int(match.group(1))
+                        if tool in tool_map:
+                            rewritten += 1
+                            return "T%d" % tool_map[tool]
+                        return match.group(0)
+                    code = _TEMP_TOKEN.sub(_temp, code)
+                elif _AMS_CMD.match(code) or \
+                        stripped.startswith("ACE_"):
+                    raise DirectError(
+                        "référence d'outil non reconnue (%s) avec la "
+                        "même bobine pour plusieurs couleurs : rien "
+                        "envoyé, passe par la confirmation"
+                        % stripped.split()[0], stage="prepare")
+                else:
+                    for match in _TOOL_TOKEN.finditer(code):
+                        if int(match.group(1)) in tool_map:
+                            raise DirectError(
+                                "référence d'outil non reconnue (%s) "
+                                "avec la même bobine pour plusieurs "
+                                "couleurs : rien envoyé, passe par "
+                                "la confirmation"
+                                % stripped.split()[0],
+                                stage="prepare")
+            dst.write(code + sep + comment)
+    return rewritten
+
+
+def remap_override(job, assignment=None):
     out = {}
-    for t, lane in enumerate(job["assignment"]):
+    for t, lane in enumerate(
+            job["assignment"] if assignment is None else assignment):
         if lane.get("kind") == "unused":
             continue
         if lane.get("kind") != "ace":
@@ -588,9 +712,10 @@ def remap_override(job):
     return out
 
 
-def head_assignment(job):
+def head_assignment(job, assignment=None):
     out = {}
-    for t, lane in enumerate(job["assignment"]):
+    for t, lane in enumerate(
+            job["assignment"] if assignment is None else assignment):
         if lane.get("kind") == "unused":
             continue
         if lane.get("kind") == "ace":
@@ -694,13 +819,18 @@ def prepare(printer, job, live):
     if _PROGRESS:
         _PROGRESS.check_cancel()
     mode = job["mode"]
+    # Rev13: collapse same-spool filaments onto their
+    # representative before the printer code sees anything (see
+    # header). No duplicate = original file and assignment,
+    # exactly the validated path.
+    effective, tool_map = collapse_assignment(job["assignment"])
     extra = {}
     if mode == "multi":
         if not caps["remap"]:
             raise DirectError(
                 "cette version de multiACE ne permet pas d'imposer une "
                 "bobine en lancement direct")
-        extra["remap_override"] = remap_override(job)
+        extra["remap_override"] = remap_override(job, effective)
         plan = "slicer"
     elif mode == "head":
         if not caps["head"]:
@@ -708,13 +838,21 @@ def prepare(printer, job, live):
                 "cette version de multiACE ne permet pas le mode Head "
                 "en lancement direct")
         extra["head_plan"] = "loadout"
-        extra["head_assignment"] = head_assignment(job)
+        extra["head_assignment"] = head_assignment(job, effective)
         plan = "head"
     else:
         raise DirectError("mode inconnu : %s" % mode)
     tmp_a, tmp_b, tmp_c = (os.path.join(work, n)
                            for n in ("a.gcode", "b.gcode", "c.gcode"))
     path = job["gcode_path"]
+    if tool_map:
+        collapsed = os.path.join(work, "meme-bobine.gcode")
+        rewrite_tool_references(path, collapsed, tool_map)
+        if os.path.getsize(collapsed) < 1024:
+            raise DirectError("fichier préparé vide, rien envoyé")
+        path = collapsed
+        if _PROGRESS:
+            _PROGRESS.check_cancel()
     colors, types, naces, _used, _plan, meta = core.parse_meta(
         pp, read_lines(path))
     final = core.rewrite_pipeline(
@@ -783,35 +921,57 @@ def run(job):
     mode = job.get("mode")
     opts = job.get("options") or {}
     if mode == "normal":
-        # No ACE: identity feeder assignment checked by the slicer;
-        # options go through the prefs endpoint, refusal = no launch.
+        # No ACE: identity feeder assignment = validated path, file
+        # sent as sliced, options through the prefs endpoint,
+        # refusal = no launch. Rev13: the same feeder spool may
+        # serve several filaments (chosen head may differ from the
+        # filament index); the tool references of a prepared copy
+        # then point at the chosen head, original untouched.
+        tool_map = {}
         for t, lane in enumerate(job["assignment"]):
             if lane.get("kind") == "unused":
                 continue
-            if lane.get("kind") != "external" or int(lane["head"]) != t:
+            if lane.get("kind") != "external" or \
+                    not 0 <= int(lane["head"]) < 4:
                 raise DirectError(
-                    "sans ACE, le lancement direct garde chaque filament "
-                    "sur sa tête : passe par la confirmation",
+                    "sans ACE, chaque filament doit être sur une "
+                    "tête feeder (T1 à T4) : passe par la "
+                    "confirmation",
                     stage="check")
+            if int(lane["head"]) != t:
+                tool_map[t] = int(lane["head"])
         send_path = job["gcode_path"]
-        if send_only:
-            # Options live in the waiting file (explicit prefs line,
-            # zeros included); no prefs POST, the current printer
-            # state is not touched. Original sliced file unchanged.
+        if tool_map or send_only:
             progress.write("prepare", force=True)
             work = job.get("work_dir") or tempfile.mkdtemp(
                 prefix="multiace_direct_")
             os.makedirs(work, exist_ok=True)
-            send_path = os.path.join(work, "attente.gcode")
-            prepend_prefs_fallback(
-                job["gcode_path"], send_path,
-                bool(opts.get("bed_leveling")),
-                bool(opts.get("timelapse")),
-                bool(opts.get("dynamic_flow")))
-            if os.path.getsize(send_path) < 1024:
-                raise DirectError("fichier préparé vide, rien envoyé")
-            progress.check_cancel()
-        elif any(opts.values()):
+            if tool_map:
+                remapped = os.path.join(work, "meme-bobine.gcode")
+                rewrite_tool_references(
+                    job["gcode_path"], remapped, tool_map)
+                if os.path.getsize(remapped) < 1024:
+                    raise DirectError(
+                        "fichier préparé vide, rien envoyé")
+                send_path = remapped
+                progress.check_cancel()
+            if send_only:
+                # Options live in the waiting file (explicit prefs
+                # line, zeros included); no prefs POST, the current
+                # printer state is not touched. Original sliced
+                # file unchanged.
+                waiting = os.path.join(work, "attente.gcode")
+                prepend_prefs_fallback(
+                    send_path, waiting,
+                    bool(opts.get("bed_leveling")),
+                    bool(opts.get("timelapse")),
+                    bool(opts.get("dynamic_flow")))
+                if os.path.getsize(waiting) < 1024:
+                    raise DirectError(
+                        "fichier préparé vide, rien envoyé")
+                send_path = waiting
+                progress.check_cancel()
+        if not send_only and any(opts.values()):
             progress.write("prefs", force=True)
             printer.post_json("/preflight/prefs", {
                 "bed_mesh": bool(opts.get("bed_leveling")),
