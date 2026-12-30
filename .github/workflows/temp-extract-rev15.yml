@@ -1,0 +1,37 @@
+name: Temp extract rev15 installer
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MultiACE-U1-Slicer-Windows-installer-and-portable
+          path: artifact
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: 52756342956
+          repository: fustvmax-png/multiace-u1-slicer
+      - shell: bash
+        run: |
+          set -euo pipefail
+          find artifact -type f -printf '%s %p\n' | sort -n
+          exe=$(find artifact -type f -iname '*installer*.exe' | head -n 1)
+          echo "Selected: $exe"
+          actual=$(sha256sum "$exe" | awk '{print $1}')
+          echo "SHA256: $actual"
+          test "$actual" = "294a6197c449fb65feea0890f1af2d660a1848cab370e26fc173aff0d0b08fc7"
+          mkdir -p out
+          cp "$exe" "out/SnapMultiACE-U1-Slicer-rev15_Windows_Installer.exe"
+          ls -lh out/
+          sha256sum out/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnapMultiACE-U1-Slicer-rev15-installer-exe
+          path: out/SnapMultiACE-U1-Slicer-rev15_Windows_Installer.exe
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
