@@ -23,6 +23,27 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev12 : **Reconnecter** dans le bloc **Select Printer** de la
+  page impression (capture Fabrice, Head 7 voies) : état clair
+  « ● Connectée · Mode Head · 7 voies » / « ○ Déconnectée », bouton
+  **Reconnecter** discret si connectée, orange bien visible si
+  déconnectée. Il relit l'adresse configurée (réseau local ou
+  Tailscale), reteste multiACE/imprimante en lecture seule,
+  resynchronise mode et voies dans les menus bobines (choix gardés
+  par identité de voie), aucun réglage touché, message clair si
+  échec. Fenêtre ouverte même si la U1 est injoignable au départ
+  (dernier état connu, envoi désactivé jusqu'à reconnexion).
+  Image U1 de l'application Android (`u1_printer.png`) dans Select
+  Printer à la place de l'icône dessinée, **sans cadre**.
+  Détail dans README-MULTIACE.md.
+- Rev11 : bouton **Envoyer sans imprimer** sur la page impression,
+  à côté d'Imprimer : même attribution de bobines et mêmes options
+  gardées dans le fichier préparé, envoi Moonraker `print=false`,
+  fichier **en attente sur la U1, aucun démarrage** (lancement plus
+  tard depuis son écran ou Fluidd), accepté pendant une impression
+  sans toucher à son état, barre de progression puis message clair
+  et fermeture automatique. Impression directe rev9/rev10 inchangée.
+  Détail dans README-MULTIACE.md.
 - Rev10 : onglet Appareil comme l'application Android (capture
   Fabrice) : ACE en photo côte à côte en haut, imprimante U1 en
   dessin centrée dessous entre les deux ACE, sans cadres, fond

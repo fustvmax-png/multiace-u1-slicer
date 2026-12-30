@@ -110,6 +110,40 @@ inline std::string multiace_page_url(const std::string& raw_host) {
     return "http://" + host + "/multiace/";
 }
 
+// Rev12 reconnect wording: which configured network the address
+// belongs to, without ever showing the address itself (captures get
+// shared). Tailscale = CGNAT 100.64.0.0/10 or a .ts.net name, as in
+// the guard above; anything else allowed is the home LAN.
+inline std::string printer_host_kind_label(const std::string& raw_host) {
+    std::string host = normalize_printer_host(raw_host);
+    const size_t colon = host.rfind(':');
+    if (colon != std::string::npos)
+        host = host.substr(0, colon);
+    std::string low;
+    for (char c : host)
+        low += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (low.size() > 7 && low.compare(low.size() - 7, 7, ".ts.net") == 0)
+        return "Tailscale";
+    int part[2] = {0, 0};
+    size_t pos = 0;
+    for (int i = 0; i < 2; ++i) {
+        const size_t dot = host.find('.', pos);
+        if (dot == std::string::npos)
+            return "réseau local";
+        const std::string seg = host.substr(pos, dot - pos);
+        if (seg.empty() || seg.size() > 3)
+            return "réseau local";
+        for (char c : seg)
+            if (!std::isdigit(static_cast<unsigned char>(c)))
+                return "réseau local";
+        part[i] = std::stoi(seg);
+        pos = dot + 1;
+    }
+    if (part[0] == 100 && part[1] >= 64 && part[1] <= 127)
+        return "Tailscale";
+    return "réseau local";
+}
+
 inline constexpr const char* kStatePath = "/multiace/api/state";
 inline constexpr const char* kLiveDataPath = "/multiace/api/preflight/livedata";
 inline constexpr int kConnectTimeoutSec = 3;

@@ -357,3 +357,110 @@ pour chaque ACE, caméra/contrôles d'origine gardés à côté.
   sans cadres à côté de la caméra, températures, bobine active
   encadrée qui tourne seule, chemins filaments, Sécher ACE 1 puis
   Arrêter, Sécher ACE 2 indépendant, clic bobine, Head/Normal.
+
+## Rev11 — Envoyer sans imprimer, en attente (2026-12-30)
+
+Demande Fabrice : ajouter « envoyer sans imprimer, en attente ».
+
+- **Bouton « Envoyer sans imprimer »** sur la page impression, à
+  côté du gros bouton bleu **Imprimer** (même rangée, aucune
+  hauteur ajoutée ; le bouton secours Preflight le remplace quand
+  il apparaît, la fenêtre rev9 reste entière sans défilement).
+- **Même préparation que l'impression directe** : attribution des
+  bobines choisie (Multi/Head/Normal, toutes voies), options
+  Nivellement / Dynamic flow / Timelapse gardées **dans le fichier
+  préparé** (ligne d'options explicite même si tout est décoché,
+  pour que ce soient ces options-là au lancement plus tard), échanges
+  ACE écrits par le code de l'imprimante comme en direct, miniature
+  gardée (.ufp + miniature pour les gros fichiers comme en direct).
+- **Envoi Moonraker `print=false`** : le fichier préparé arrive sur
+  la U1 et y reste **en attente, aucun démarrage**. On le lance
+  ensuite depuis l'écran de l'imprimante ou Fluidd. Si la U1
+  répondait qu'elle l'a lancé ou mis en file automatique, c'est
+  signalé comme erreur, jamais comme succès.
+- **Imprimante occupée acceptée** : envoyer le fichier suivant
+  pendant qu'une impression tourne est le but ; aucune préférence
+  de lancement n'est envoyée à l'imprimante dans ce mode (l'état
+  actuel / l'impression en cours n'est pas touché), les options
+  sont dans le fichier.
+- **Barre de progression rev9 gardée** : lecture bobines →
+  préparation → envoi en pourcentage réel → mise en attente →
+  message clair « Envoyé sans imprimer : « nom » en attente sur la
+  U1, lance-le depuis son écran ou Fluidd » à 100 %, puis
+  **fermeture automatique** de la fenêtre. Annulation seulement
+  avant l'envoi, comme en direct. Échec avant envoi = message sur
+  la page ouverte, réessai possible (pas de secours Preflight :
+  il perdrait l'attribution choisie). Envoi interrompu = pas de
+  renvoi à l'aveugle, vérifier les fichiers sur l'écran.
+- **Impression directe rev9/rev10 inchangée** : Imprimer reste le
+  lancement direct validé (`print=true`, refus si occupée,
+  préférences envoyées, secours Preflight après refus avant envoi).
+- À prouver en vrai : bouton visible à côté d'Imprimer sans
+  fenêtre coupée, envoi petite pièce surveillée U1 libre (rien ne
+  démarre, fichier visible en attente, lancement depuis l'écran
+  avec bons échanges ACE et options), envoi pendant une impression
+  (l'impression en cours inchangée, fichier en attente après),
+  gros fichier .ufp en attente avec miniature, annulation avant
+  envoi, Head et Normal.
+
+## Rev12 — Reconnecter dans Select Printer + image U1 (2026-12-30)
+
+Demandes Fabrice (capture page impression, Select Printer
+Snapmaker U1 Mode Head 7 voies) : pouvoir reconnecter
+l'imprimante si elle se déconnecte, et photo/dessin Snapmaker U1
+dans Select Printer à la place de l'icône, même image que
+l'application Android, sans cadre.
+
+- **État clair dans Select Printer** : « ● Connectée · Mode Head ·
+  7 voies » en vert, « ○ Déconnectée · Mode Head · 7 voies » en
+  rouge, « ◌ Reconnexion… », ou connectée avec trop peu de voies
+  pour la plaque. Bouton **Reconnecter** dans la même rangée (aucune
+  hauteur ajoutée, fenêtre rev9 toujours entière) : discret
+  blanc/gris si connectée (retest/resynchro manuelle), orange gras
+  bien visible si déconnectée ou voies insuffisantes.
+- **Reconnecter** relit l'adresse configurée (notre
+  `multiace/printer_host`, sinon `print_host` du preset ; garde
+  réseau local/Tailscale inchangée, demande l'adresse seulement si
+  celle configurée est refusée), reteste multiACE/imprimante en
+  **lecture seule** (`GET /multiace/api/state`, livedata,
+  `print_task_config` en Head — exactement les lectures de
+  l'ouverture), puis resynchronise mode et voies dans **tous les
+  menus bobines** (vraies couleurs relues, miniature recolorée).
+  Les bobines choisies dans les menus sont gardées par identité de
+  voie (ACE n°/slot, feeder T) même si leur couleur a changé ou si
+  l'adresse passe du réseau local à Tailscale ; une voie disparue
+  (mode changé, ACE débranché) est réattribuée proprement, jamais
+  deux fois la même bobine. **Aucun réglage multiACE/firmware/écran
+  touché.** Échec = message clair sur la page (adresse configurée
+  réseau local/Tailscale injoignable, réponse illisible, voies
+  insuffisantes), rien envoyé, bobines affichées inchangées.
+- **Fenêtre ouverte même déconnectée** : si la U1 est injoignable
+  à l'ouverture, plus d'erreur bloquante sans issue — la page
+  s'ouvre sur le dernier état connu (voies synchronisées dans la
+  palette, ex. Head 7 feeders + ACE ; sinon bobines du projet),
+  Imprimer / Envoyer sans imprimer **désactivés**, Reconnecter
+  orange ; l'envoi ne redevient possible qu'après une reconnexion
+  réussie qui a resynchronisé les vraies voies. Même chose si la
+  U1 répond mais avec moins de voies que de couleurs sur la plaque.
+  Si un lancement échoue sur le réseau (déconnexion pendant que la
+  fenêtre était ouverte), l'état bascule en « Déconnectée »,
+  Reconnecter devient orange, le secours Preflight n'est pas
+  proposé (même connexion). Pas de sondage permanent : lectures
+  légères seulement, état relu à l'ouverture, au clic Reconnecter
+  et en cas d'échec réseau au lancement.
+- **Image U1 Android sans cadre** : `u1_printer.png` (même image
+  que l'application, déjà embarquée rev10 pour l'onglet Appareil)
+  à la place de l'icône dessinée dans Select Printer, PNG
+  transparent composé sur le blanc de la carte, aucun cadre ni
+  bordure. Icône dessinée gardée seulement en secours si l'image
+  est absente de l'installation.
+- Inchangés : attribution, options, impression directe,
+  Envoyer sans imprimer rev11, fenêtre Sync, onglet Appareil,
+  onglet MultiACE, runner d'envoi.
+- À prouver en vrai : Head 7 connectée (état vert, bouton discret,
+  image U1 sans cadre, fenêtre entière), U1 éteinte/déconnectée
+  avant Imprimer (fenêtre ouverte déconnectée, envoi désactivé),
+  rallumer puis Reconnecter (état vert, 7 voies resynchronisées,
+  choix de bobines gardés), déconnexion fenêtre ouverte puis
+  Reconnecter, échec clair si toujours injoignable, adresse
+  Tailscale, Multi et Normal.

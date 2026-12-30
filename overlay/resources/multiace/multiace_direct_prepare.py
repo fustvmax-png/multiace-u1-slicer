@@ -28,10 +28,26 @@ An unknown upload outcome is never retried blindly.
 
 Usage: python multiace_direct_prepare.py <job.json> <result.json>
 Job: {host, name, gcode_path, mode, assignment:[{kind,unit,slot,head,
-ready}], options:{bed_leveling,dynamic_flow,timelapse}, work_dir}
-Result: {ok, stage, error, fallback_inbox, print_started, autoload}
-Exit: 0 launched, 2 failed before upload (fallback possible),
-3 failed with unknown/unsafe outcome (do not resend blindly).
+ready}], options:{bed_leveling,dynamic_flow,timelapse}, work_dir,
+send_only}
+Result: {ok, stage, error, fallback_inbox, print_started, send_only,
+waiting, autoload}
+Exit: 0 launched (or sent waiting, send_only), 2 failed before upload
+(fallback possible), 3 failed with unknown/unsafe outcome (do not
+resend blindly).
+
+Rev11 (Fabrice: "envoyer sans imprimer, en attente"): job
+send_only=true runs the exact same preparation (assignment and
+options baked into the prepared file, explicit prefs line even when
+every option is off) then uploads to Moonraker with print=false:
+the file waits on the printer, nothing starts, and it can be
+launched later from the printer screen or Fluidd. Differences, and
+only these: no busy refusal (sending the next file while one prints
+is the point), no launch-prefs POST (that would touch the current
+printer state; the options live in the file), upload print=false,
+print_started must NOT be true, progress ends waiting -> done.
+Without send_only the behaviour is exactly the validated rev9/rev10
+direct launch.
 
 Rev9: the job may carry progress_path + cancel_path. Progress is
 written atomically as {stage, sent, total} (spools, prepare, prefs,
@@ -100,6 +116,7 @@ class Progress:
     def __init__(self, job):
         self.path = (job or {}).get("progress_path") or None
         self.cancel_path = (job or {}).get("cancel_path") or None
+        self.send_only = (job or {}).get("send_only") is True
         self._last_write = 0.0
         self._last_pct = -1
 
@@ -132,7 +149,8 @@ class Progress:
         """Safe cancel point: only ever called before the upload."""
         if self.cancel_path and os.path.exists(self.cancel_path):
             raise DirectError(
-                "annulé avant envoi : rien n'a été lancé",
+                "annulé avant envoi : rien n'a été %s"
+                % ("envoyé" if self.send_only else "lancé"),
                 fallback=True, stage="cancelled")
 
 
@@ -247,12 +265,15 @@ class Printer:
         except Exception:
             return None
 
-    def upload_start(self, path, name, progress=None):
-        """Moonraker upload with print=true, .ufp for big files.
-        Returns the parsed response; raises DirectError."""
+    def upload_start(self, path, name, progress=None, start_print=True):
+        """Moonraker upload, .ufp for big files. start_print=True is
+        the validated direct launch (print=true); False is rev11
+        send-without-printing (print=false, file waits on the
+        printer, nothing starts). Returns the parsed response;
+        raises DirectError."""
         size = os.path.getsize(path)
         if size < UFP_MIN:
-            return self._upload_plain(path, name, progress)
+            return self._upload_plain(path, name, progress, start_print)
         stem = re.sub(r"\.(gcode|gco|g)$", "", name, flags=re.IGNORECASE)
         tmp = tempfile.mkdtemp(prefix="multiace_ufp_")
         try:
@@ -260,15 +281,19 @@ class Printer:
             try:
                 zsize = make_ufp(path, ufp, progress)
             except Exception:
-                return self._upload_plain(path, name, progress)
+                return self._upload_plain(path, name, progress,
+                                          start_print)
             if zsize > size * 0.9:
-                return self._upload_plain(path, name, progress)
+                return self._upload_plain(path, name, progress,
+                                          start_print)
             try:
-                resp = self._upload_plain(ufp, stem + ".ufp", progress)
+                resp = self._upload_plain(ufp, stem + ".ufp", progress,
+                                          start_print)
             except DirectError as e:
                 if e.stage != "upload_http":
                     raise  # unreachable/unknown: never a second send
-                return self._upload_plain(path, name, progress)
+                return self._upload_plain(path, name, progress,
+                                          start_print)
             r = resp.get("result") if isinstance(resp, dict) else None
             r = r if isinstance(r, dict) else (resp if isinstance(resp, dict) else {})
             if r.get("print_started") is True or r.get("print_queued"):
@@ -279,19 +304,22 @@ class Printer:
             if self.remote_size(rel) == size:
                 return resp
             # Not unzipped (or not whole) and not started: plain send,
-            # same recovery as the proven Pro path.
-            return self._upload_plain(path, name, progress)
+            # same recovery as the proven Pro path. In send_only the
+            # plain send is print=false too: still nothing starts.
+            return self._upload_plain(path, name, progress, start_print)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def _upload_plain(self, path, name, progress=None):
+    def _upload_plain(self, path, name, progress=None, start_print=True):
         name = os.path.basename(name or path)
         if not re.search(r"\.(gcode|gco|g|ufp)$", name, re.IGNORECASE):
             name += ".gcode"
         safe = re.sub(r"[\x00-\x1f\x7f\"\\/]", "_", name)[-180:]
         boundary = "----MultiACEU1" + uuid.uuid4().hex
         head = ("--%s\r\nContent-Disposition: form-data; name=\"print\"\r\n"
-                "\r\ntrue\r\n" % boundary).encode("ascii")
+                "\r\n%s\r\n"
+                % (boundary, "true" if start_print else "false")
+                ).encode("ascii")
         head += ("--%s\r\nContent-Disposition: form-data; name=\"root\"\r\n"
                  "\r\ngcodes\r\n" % boundary).encode("ascii")
         head += ("--%s\r\nContent-Disposition: form-data; name=\"file\"; "
@@ -327,15 +355,45 @@ class Printer:
             raise DirectError("envoi refusé par la U1 (%s)" % e.code,
                               stage="upload_http") from e
         except Exception as e:
-            # Outcome unknown: the file may have arrived and started.
-            raise DirectError(
-                "envoi interrompu (%s) : vérifie l'écran de la U1 avant "
-                "de relancer, ne renvoie pas à l'aveugle" % e,
-                fallback=False, stage="upload_unknown") from e
+            # Outcome unknown: the file may have arrived (and, only
+            # when start_print, started). Never resend blindly.
+            if start_print:
+                msg = ("envoi interrompu (%s) : vérifie l'écran de la "
+                       "U1 avant de relancer, ne renvoie pas à "
+                       "l'aveugle" % e)
+            else:
+                msg = ("envoi interrompu (%s) : vérifie les fichiers "
+                       "sur l'écran de la U1 avant de renvoyer, ne "
+                       "renvoie pas à l'aveugle ; cet envoi ne lance "
+                       "pas l'impression" % e)
+            raise DirectError(msg, fallback=False,
+                              stage="upload_unknown") from e
         try:
             return json.loads(raw.decode("utf-8"))
         except ValueError:
             return {"ok": True}
+
+
+def verify_upload(resp, send_only):
+    """Rev11: a waiting send must NOT have started (or queued for
+    automatic printing). Anything else keeps the print_started check
+    exactly as validated."""
+    if not send_only:
+        return print_started(resp)
+    r = resp.get("result") if isinstance(resp, dict) else None
+    r = r if isinstance(r, dict) else (resp if isinstance(resp, dict) else {})
+    if r.get("print_started") is True:
+        raise DirectError(
+            "la U1 a lancé l'impression alors que l'envoi était sans "
+            "imprimer : vérifie son écran",
+            fallback=False, stage="launch")
+    if r.get("print_queued"):
+        raise DirectError(
+            "la U1 a mis le fichier dans sa file d'impression "
+            "automatique alors que l'envoi était sans imprimer : "
+            "vérifie son écran",
+            fallback=False, stage="launch")
+    return True
 
 
 def print_started(resp):
@@ -669,7 +727,11 @@ def prepare(printer, job, live):
     bed = bool(opts.get("bed_leveling"))
     cam = bool(opts.get("timelapse"))
     flow = bool(opts.get("dynamic_flow"))
-    if bed or cam or flow:
+    # Rev11 send_only: always write the explicit prefs line (zeros
+    # included), so the options chosen here are the ones in the
+    # waiting file whenever it is launched later, never whatever
+    # prefs the printer happens to hold then.
+    if bed or cam or flow or job.get("send_only") is True:
         other = next(p for p in (tmp_a, tmp_b, tmp_c)
                      if p != final and p != path)
         if caps["prefs"]:
@@ -708,10 +770,15 @@ def run(job):
                           "seulement, rien envoyé", stage="check")
     if not os.path.exists(job.get("gcode_path") or ""):
         raise DirectError("fichier découpé introuvable", stage="check")
+    send_only = job.get("send_only") is True
     printer = Printer(host)
     progress.check_cancel()
     progress.write("spools", force=True)
-    printer.check_free()
+    # Rev11: a waiting send never starts anything, so a busy printer
+    # is not a refusal (next file while one prints). Direct launch
+    # keeps the validated busy refusal.
+    if not send_only:
+        printer.check_free()
     progress.check_cancel()
     mode = job.get("mode")
     opts = job.get("options") or {}
@@ -726,7 +793,25 @@ def run(job):
                     "sans ACE, le lancement direct garde chaque filament "
                     "sur sa tête : passe par la confirmation",
                     stage="check")
-        if any(opts.values()):
+        send_path = job["gcode_path"]
+        if send_only:
+            # Options live in the waiting file (explicit prefs line,
+            # zeros included); no prefs POST, the current printer
+            # state is not touched. Original sliced file unchanged.
+            progress.write("prepare", force=True)
+            work = job.get("work_dir") or tempfile.mkdtemp(
+                prefix="multiace_direct_")
+            os.makedirs(work, exist_ok=True)
+            send_path = os.path.join(work, "attente.gcode")
+            prepend_prefs_fallback(
+                job["gcode_path"], send_path,
+                bool(opts.get("bed_leveling")),
+                bool(opts.get("timelapse")),
+                bool(opts.get("dynamic_flow")))
+            if os.path.getsize(send_path) < 1024:
+                raise DirectError("fichier préparé vide, rien envoyé")
+            progress.check_cancel()
+        elif any(opts.values()):
             progress.write("prefs", force=True)
             printer.post_json("/preflight/prefs", {
                 "bed_mesh": bool(opts.get("bed_leveling")),
@@ -736,12 +821,16 @@ def run(job):
         # interrupted, so its outcome can never be made unknown.
         progress.check_cancel()
         progress.write("upload", 0, -1, force=True)
-        resp = printer.upload_start(job["gcode_path"], job["name"],
-                                    progress.upload_bytes)
-        progress.write("starting", force=True)
-        print_started(resp)
+        resp = printer.upload_start(send_path, job["name"],
+                                    progress.upload_bytes,
+                                    start_print=not send_only)
+        progress.write("waiting" if send_only else "starting",
+                       force=True)
+        verify_upload(resp, send_only)
         progress.write("done", force=True)
-        return {"ok": True, "stage": "done", "print_started": True,
+        return {"ok": True, "stage": "done",
+                "print_started": not send_only,
+                "send_only": send_only, "waiting": send_only,
                 "autoload": []}
     live = printer.livedata()
     validate_assignment(job, live)
@@ -755,10 +844,14 @@ def run(job):
     if signature(live2) != sig:
         raise DirectError(
             "les bobines ont changé pendant la préparation : rien "
-            "lancé, vérifie l'attribution", stage="check")
-    printer.check_free()
+            "%s, vérifie l'attribution"
+            % ("envoyé" if send_only else "lancé"), stage="check")
+    if not send_only:
+        printer.check_free()
     prefs = launch_prefs(core, final)
-    if prefs and any(prefs.values()):
+    # Rev11: no prefs POST for a waiting send (current printer state
+    # untouched); the explicit prefs line is already in the file.
+    if not send_only and prefs and any(prefs.values()):
         progress.check_cancel()
         progress.write("prefs", force=True)
         try:
@@ -771,11 +864,14 @@ def run(job):
     progress.check_cancel()
     progress.write("upload", 0, -1, force=True)
     resp = printer.upload_start(final, job["name"],
-                                progress.upload_bytes)
-    progress.write("starting", force=True)
-    print_started(resp)
+                                progress.upload_bytes,
+                                start_print=not send_only)
+    progress.write("waiting" if send_only else "starting", force=True)
+    verify_upload(resp, send_only)
     progress.write("done", force=True)
-    return {"ok": True, "stage": "done", "print_started": True,
+    return {"ok": True, "stage": "done",
+            "print_started": not send_only,
+            "send_only": send_only, "waiting": send_only,
             "autoload": autoload_heads(final)}
 
 
@@ -787,11 +883,13 @@ def main(argv):
     job_path, result_path = argv[1], argv[2]
     result = {"ok": False, "stage": "check", "error": "",
               "fallback_inbox": True, "print_started": False,
+              "send_only": False, "waiting": False,
               "autoload": None}
     code = 2
     try:
         with open(job_path, "r", encoding="utf-8") as f:
             job = json.load(f)
+        result["send_only"] = job.get("send_only") is True
         result.update(run(job))
         result["fallback_inbox"] = False
         code = 0

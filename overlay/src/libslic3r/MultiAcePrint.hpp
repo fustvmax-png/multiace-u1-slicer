@@ -35,7 +35,9 @@ inline std::string prefs_json(const PrintOptions& o) {
 
 inline std::string lane_label(const Lane& lane) {
     std::string out;
-    if (lane.kind == LaneKind::Ace)
+    if (lane.stable_id.rfind("PROJECT:", 0) == 0)
+        out = "Bobine du projet"; // rev12 disconnected placeholder
+    else if (lane.kind == LaneKind::Ace)
         out = "ACE " + std::to_string(lane.unit + 1) + " · " +
               std::to_string(lane.slot + 1);
     else
@@ -195,6 +197,231 @@ inline std::vector<int> default_assignment_used(
     for (size_t k = 0; k < used_indices.size() && k < sub.size(); ++k)
         if (used_indices[k] < out.size())
             out[used_indices[k]] = sub[k];
+    return out;
+}
+
+// Rev12 (Fabrice 2026-12-30, capture Select Printer Snapmaker U1
+// Mode Head 7 voies: "pouvoir reconnecter l'imprimante si elle se
+// deconnecte"). Pure link state for the print window's Select
+// Printer block. The GUI only renders this and, on Reconnecter,
+// re-reads the configured LAN/Tailscale address and the read-only
+// multiACE/printer state; no printer setting is ever touched here.
+// Connected = state just read and enough lanes for the plate;
+// Disconnected = last known lanes shown, printing disabled until a
+// reconnect succeeds; Insufficient = printer answered but has fewer
+// lanes than colors used on the plate, printing disabled too.
+enum class PrinterLink { Connected, Disconnected, Reconnecting, Insufficient };
+
+inline std::string printer_mode_label(Mode mode) {
+    return mode == Mode::Head ? "Head"
+         : mode == Mode::Multi ? "Multi" : "Normal";
+}
+
+inline std::string printer_link_label(PrinterLink link, Mode mode,
+                                      bool mode_known, size_t lane_count,
+                                      size_t used_count = 0) {
+    const std::string lanes = std::to_string(lane_count) +
+        (lane_count > 1 ? " voies" : " voie");
+    const std::string mode_part = mode_known
+        ? "Mode " + printer_mode_label(mode) + " · " : "";
+    switch (link) {
+    case PrinterLink::Connected:
+        return "● Connectée · " + mode_part + lanes;
+    case PrinterLink::Reconnecting:
+        return "◌ Reconnexion…";
+    case PrinterLink::Insufficient:
+        return "● Connectée · " + lanes + ", " +
+               std::to_string(used_count) + " couleurs";
+    case PrinterLink::Disconnected:
+    default:
+        return "○ Déconnectée · " + mode_part + lanes;
+    }
+}
+
+// Last known lanes for a print window opened while the U1 is
+// unreachable, so the window (and its Reconnecter button) can open
+// instead of a dead-end error. Source, in order: the lane identities
+// already synced into the palette (multiace_lane_id, e.g. Head 7 =
+// 3 feeders + ACE 4 slots, with their synced colors/materials), else
+// one placeholder per project filament. These lanes are display
+// only: the GUI keeps Imprimer / Envoyer sans imprimer disabled
+// while disconnected, and a successful reconnect replaces them with
+// the freshly read lanes before anything can be sent.
+struct LastKnownLanes {
+    std::vector<Lane> lanes;
+    Mode mode = Mode::Normal;
+    bool mode_known = false; // true only for a mixed feeder+ACE sync
+    bool from_sync = false;
+};
+
+inline LastKnownLanes last_known_lanes(
+    const std::vector<std::string>& colors,
+    const std::vector<std::string>& types,
+    const std::vector<std::string>& lane_ids, size_t project_count) {
+    LastKnownLanes out;
+    auto identity = [](const std::string& id, Lane& lane) {
+        const std::string suffix = lane_id_suffix(id);
+        auto number = [](const std::string& text, size_t& pos) {
+            int value = 0;
+            bool any = false;
+            while (pos < text.size() &&
+                   std::isdigit((unsigned char)text[pos])) {
+                value = value * 10 + (text[pos++] - '0');
+                any = true;
+            }
+            return any ? value : -1;
+        };
+        if (suffix.rfind("ACE:", 0) == 0) {
+            size_t pos = 4;
+            const int unit = number(suffix, pos);
+            if (unit < 0 || unit >= kMaxAce || pos >= suffix.size() ||
+                suffix[pos] != ':')
+                return false;
+            ++pos;
+            const int slot = number(suffix, pos);
+            if (slot < 0 || slot >= kSlotsPerAce || pos != suffix.size())
+                return false;
+            lane.kind = LaneKind::Ace;
+            lane.unit = unit;
+            lane.slot = slot;
+            lane.head = slot;
+            return true;
+        }
+        if (suffix.rfind("EXTERNAL:", 0) == 0) {
+            size_t pos = 9;
+            const int head = number(suffix, pos);
+            if (head < 0 || head >= kHeads || pos != suffix.size())
+                return false;
+            lane.kind = LaneKind::External;
+            lane.head = head;
+            return true;
+        }
+        return false;
+    };
+    bool any_ace = false, any_external = false;
+    std::vector<std::string> seen;
+    for (size_t i = 0; i < project_count && i < lane_ids.size(); ++i) {
+        Lane lane;
+        if (!identity(lane_ids[i], lane))
+            continue; // manual / outside-ACE row: not a known lane
+        const std::string suffix = lane_id_suffix(lane_ids[i]);
+        if (std::find(seen.begin(), seen.end(), suffix) != seen.end())
+            continue;
+        seen.push_back(suffix);
+        lane.stable_id = lane_ids[i];
+        if (i < colors.size() && colors[i].size() == 7)
+            lane.color = colors[i];
+        if (i < types.size() && !types[i].empty())
+            lane.material = types[i];
+        lane.ready = lane.color.has_value() || lane.material.has_value();
+        any_ace = any_ace || lane.kind == LaneKind::Ace;
+        any_external = any_external || lane.kind == LaneKind::External;
+        out.lanes.push_back(lane);
+    }
+    if (!out.lanes.empty()) {
+        out.from_sync = true;
+        out.mode = any_ace && any_external ? Mode::Head
+                 : any_ace ? Mode::Multi : Mode::Normal;
+        // Only a mixed feeder+ACE palette proves Head; ACE-only
+        // could be Multi or Head with every head on an ACE.
+        out.mode_known = any_ace && any_external;
+        return out;
+    }
+    for (size_t i = 0; i < project_count; ++i) {
+        Lane lane;
+        lane.kind = LaneKind::External;
+        lane.head = -1;
+        lane.stable_id = "PROJECT:" + std::to_string(i);
+        if (i < colors.size() && colors[i].size() == 7)
+            lane.color = colors[i];
+        if (i < types.size() && !types[i].empty())
+            lane.material = types[i];
+        lane.ready = lane.color.has_value() || lane.material.has_value();
+        out.lanes.push_back(lane);
+    }
+    return out;
+}
+
+// Assignment after a successful reconnect: the spool the user had
+// chosen in each menu wins by lane identity (ACE unit/slot or feeder
+// head, host-independent) when that lane still exists on the freshly
+// read printer, even if its color/material changed meanwhile (the
+// menus then show the new color). A chosen lane that disappeared
+// (mode changed, ACE unplugged) falls back to the synced palette
+// identity, then to the usual material/color optimization over the
+// remaining lanes, never reusing a lane twice. Fewer fresh lanes
+// than colors used = clean refusal, nothing is assigned halfway.
+struct ReconnectAssignment {
+    bool ok = false;
+    std::vector<int> assignment; // project size, -1 = unused on plate
+    int preserved = 0;           // user choices kept by identity
+    int reassigned = 0;          // colors given a (new) lane
+    std::string error;
+};
+
+inline ReconnectAssignment remap_assignment_after_reconnect(
+    const std::vector<ProjectColor>& project,
+    const std::vector<Lane>& old_lanes,
+    const std::vector<int>& old_assignment,
+    const std::vector<Lane>& new_lanes,
+    const std::vector<std::string>& palette_lane_ids,
+    const std::vector<size_t>& used_indices) {
+    ReconnectAssignment out;
+    out.assignment.assign(project.size(), -1);
+    if (new_lanes.empty()) {
+        out.error = "Aucune voie lisible sur la U1 reconnectée.";
+        return out;
+    }
+    if (used_indices.size() > new_lanes.size()) {
+        out.error = "Plus de couleurs utilisées sur cette plaque (" +
+                    std::to_string(used_indices.size()) +
+                    ") que de voies sur la U1 reconnectée (" +
+                    std::to_string(new_lanes.size()) + ").";
+        return out;
+    }
+    auto find_lane = [&](const std::string& stable_id) {
+        const std::string want = lane_id_suffix(stable_id);
+        for (size_t j = 0; j < new_lanes.size(); ++j)
+            if (lane_id_suffix(new_lanes[j].stable_id) == want)
+                return int(j);
+        return -1;
+    };
+    std::vector<ProjectColor> sub_project;
+    std::map<int, int> manual;
+    std::vector<bool> lane_taken(new_lanes.size(), false);
+    for (size_t k = 0; k < used_indices.size(); ++k) {
+        const size_t idx = used_indices[k];
+        sub_project.push_back(idx < project.size() ? project[idx]
+                                                   : ProjectColor{});
+        int lane = -1;
+        bool kept_choice = false;
+        if (idx < old_assignment.size() && old_assignment[idx] >= 0 &&
+            old_assignment[idx] < int(old_lanes.size())) {
+            lane = find_lane(old_lanes[old_assignment[idx]].stable_id);
+            kept_choice = lane >= 0;
+        }
+        if (lane < 0 && idx < palette_lane_ids.size() &&
+            !palette_lane_ids[idx].empty())
+            lane = find_lane(palette_lane_ids[idx]);
+        if (lane >= 0 && !lane_taken[lane]) {
+            manual[int(k)] = lane;
+            lane_taken[lane] = true;
+            if (kept_choice)
+                ++out.preserved;
+        }
+    }
+    const std::vector<int> sub = assign_colors(sub_project, new_lanes, manual);
+    for (size_t k = 0; k < used_indices.size() && k < sub.size(); ++k) {
+        if (sub[k] < 0) {
+            out.error = "Attribution impossible après reconnexion.";
+            out.assignment.assign(project.size(), -1);
+            return out;
+        }
+        if (used_indices[k] < out.assignment.size())
+            out.assignment[used_indices[k]] = sub[k];
+    }
+    out.reassigned = int(used_indices.size()) - out.preserved;
+    out.ok = true;
     return out;
 }
 
@@ -680,8 +907,8 @@ inline const char* kUfpThumbnailEntry = "/Metadata/thumbnail.png";
 // real sent/total bytes; it never goes backwards (the .ufp
 // compression pass reuses the same byte callback before the upload).
 enum class PrintStage {
-    Idle, Spools, Prepare, Prefs, Upload, Starting, Done, Failed,
-    Cancelled
+    Idle, Spools, Prepare, Prefs, Upload, Starting, Waiting, Done,
+    Failed, Cancelled
 };
 
 struct PrintProgress {
@@ -697,6 +924,7 @@ inline PrintStage print_stage_from_name(const std::string& name) {
     if (name == "prefs") return PrintStage::Prefs;
     if (name == "upload") return PrintStage::Upload;
     if (name == "starting" || name == "launch") return PrintStage::Starting;
+    if (name == "waiting") return PrintStage::Waiting;
     if (name == "done") return PrintStage::Done;
     if (name == "cancelled") return PrintStage::Cancelled;
     if (name == "failed" || name == "network" ||
@@ -705,9 +933,15 @@ inline PrintStage print_stage_from_name(const std::string& name) {
     return PrintStage::Idle;
 }
 
+// Rev11 send-without-printing ("envoyer sans imprimer, en attente"):
+// same stages and percents, send_only only changes the wording where
+// "launched" would be wrong (waiting instead of starting, sent
+// waiting instead of launched, nothing sent instead of nothing
+// launched). Default false = validated rev9/rev10 labels exactly.
 inline PrintProgress print_progress(PrintStage stage,
                                     long long sent = -1,
-                                    long long total = -1) {
+                                    long long total = -1,
+                                    bool send_only = false) {
     PrintProgress out;
     out.stage = stage;
     switch (stage) {
@@ -740,19 +974,30 @@ inline PrintProgress print_progress(PrintStage stage,
         out.label = "Démarrage de l'impression…";
         out.cancel_allowed = false;
         break;
+    case PrintStage::Waiting:
+        out.percent = 97;
+        out.label = "Mise en attente sur la U1…";
+        out.cancel_allowed = false;
+        break;
     case PrintStage::Done:
         out.percent = 100;
-        out.label = "Impression lancée.";
+        out.label = send_only
+            ? "Envoyé sans imprimer : fichier en attente sur la U1, "
+              "lance-le depuis son écran ou Fluidd."
+            : "Impression lancée.";
         out.cancel_allowed = false;
         break;
     case PrintStage::Cancelled:
         out.percent = 0;
-        out.label = "Annulé avant envoi : rien n'a été lancé.";
+        out.label = send_only
+            ? "Annulé avant envoi : rien n'a été envoyé."
+            : "Annulé avant envoi : rien n'a été lancé.";
         out.cancel_allowed = false;
         break;
     case PrintStage::Failed:
         out.percent = 0;
-        out.label = "Échec du lancement.";
+        out.label = send_only ? "Échec de l'envoi."
+                              : "Échec du lancement.";
         out.cancel_allowed = false;
         break;
     case PrintStage::Idle:
@@ -886,13 +1131,13 @@ inline long long json_int_field(const std::string& text,
 
 // Runner progress file: {"stage":"upload","sent":N,"total":M}.
 inline std::optional<PrintProgress> parse_progress_json(
-        const std::string& text) {
+        const std::string& text, bool send_only = false) {
     const std::string stage = json_string_field(text, "stage");
     if (stage.empty()) return std::nullopt;
     const PrintStage parsed = print_stage_from_name(stage);
     if (parsed == PrintStage::Idle) return std::nullopt;
     return print_progress(parsed, json_int_field(text, "sent"),
-                          json_int_field(text, "total"));
+                          json_int_field(text, "total"), send_only);
 }
 
 // Runner result file, as the dialog needs it to decide what happens
@@ -902,6 +1147,9 @@ struct DirectResult {
     bool present = false;       // result file read and parsed
     bool ok = false;
     bool fallback_inbox = false;
+    bool print_started = false; // rev11: false on a waiting send
+    bool send_only = false;     // rev11: sent without printing
+    bool waiting = false;       // rev11: file waiting on the printer
     std::string stage;
     std::string error;
 };
@@ -912,6 +1160,9 @@ inline DirectResult parse_direct_result(const std::string& text) {
     out.present = true;
     out.ok = json_bool_field(text, "ok");
     out.fallback_inbox = json_bool_field(text, "fallback_inbox");
+    out.print_started = json_bool_field(text, "print_started");
+    out.send_only = json_bool_field(text, "send_only");
+    out.waiting = json_bool_field(text, "waiting");
     out.stage = json_string_field(text, "stage");
     out.error = json_string_field(text, "error");
     return out;

@@ -143,7 +143,14 @@ inline CompactPlan print_compact_plan(int avail_w, int avail_h, int colors) {
             const int model_h = 26 + t.thumb + 12;
             // Printer card + options card (no note line in rev9:
             // the direct/Preflight wording lives on the buttons).
-            const int right_h = (26 + visual_h + 12) + (26 + 34 + 6);
+            // Rev12: Select Printer also carries the connection
+            // status line and the Reconnecter button beside the U1
+            // image / name, budgeted at 62 DIP (name + status +
+            // padding) so the card never grows past the plan: the
+            // button sits in that same row, no extra height, and
+            // 8/16 colors still fit the laptop without scrolling.
+            const int right_h = (26 + std::max(visual_h, 62) + 12) +
+                                (26 + 34 + 6);
             const int top_row = std::max(model_h, right_h);
             const int cards_h = 26 + rows * card_h +
                                 (rows - 1) * t.gap + 10;
