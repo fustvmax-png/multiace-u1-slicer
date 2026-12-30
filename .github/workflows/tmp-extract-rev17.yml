@@ -20,9 +20,9 @@ jobs:
           echo "c1632bc77d17bd5cf458cb2a89d05a038f2490f6d3a3f56d993b58a34fa17b7f  $ZIP" | sha256sum -c -
           rm -rf /tmp/rev17 && mkdir -p /tmp/rev17
           unzip -q "$ZIP" -d /tmp/rev17
-          find /tmp/rev17 -maxdepth 3 -type f | sort | head -100
-          test -f /tmp/rev17/build-repo/requirements-build.txt
-          grep -ri "rev17" /tmp/rev17/build-repo/README* /tmp/rev17/build-repo/NOTES* 2>/dev/null | head -20 || true
+          find /tmp/rev17 -type f | sort
+          test -d /tmp/rev17/build-repo/multiaceslicer
+          grep -ri "rev17" /tmp/rev17/build-repo 2>/dev/null | head -20 || true
           rm -f "$ZIP" snapmaker-durable-step3-rev12-build-repo.zip snapmaker-durable-step3-rev14-build-repo.zip snapmaker-durable-step3-rev16-build-repo.zip
           cp -a /tmp/rev17/build-repo/. ./
           git checkout -- .github/workflows/build-windows.yml
