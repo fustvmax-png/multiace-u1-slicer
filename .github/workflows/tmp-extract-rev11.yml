@@ -23,21 +23,18 @@ jobs:
         run: |
           set -euo pipefail
           ZIP=snapmaker-durable-step3-rev11-build-repo.zip
-          sha256sum "$ZIP" | tee /tmp/rev11-zip.sha256
+          sha256sum "$ZIP"
           rm -rf /tmp/rev11 && mkdir -p /tmp/rev11
           unzip -q "$ZIP" -d /tmp/rev11
-          find /tmp/rev11 -maxdepth 2 -type f | sort | head -n 100
-          SRC=$(find /tmp/rev11 -maxdepth 2 -type d -name src | head -n 1)
-          test -n "$SRC"
-          ROOT=$(dirname "$SRC")
-          echo "Racine extraite: $ROOT"
-          test -f "$ROOT/src/slic3r/GUI/DeviceInfo.hpp"
-          grep -Rni "rev11" "$ROOT" --exclude-dir=.git | head -n 50 || true
-          rsync -a --delete --exclude='.git/' --exclude="$ZIP" --exclude='.github/workflows/tmp-extract-rev11.yml' "$ROOT"/ ./
+          find /tmp/rev11 -type f | sort
+          test -f /tmp/rev11/build-repo/multiace.patch
+          grep -Rni "rev11" /tmp/rev11/build-repo --exclude=multiace.patch | head -n 50 || true
+          cp -a /tmp/rev11/build-repo/. ./
           rm -f "$ZIP" .github/workflows/tmp-extract-rev11.yml
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
           git status --short
+          git diff --cached --stat
           git commit -m 'Extraction rev11 etape 3 SnapMultiACE (test)'
           git push origin HEAD:test-snapmaker-durable-etape3-20261229
