@@ -603,7 +603,7 @@ index d8d4bd4..18da001 100644
 +            return;
 +        auto font = [&](double virtual_px, bool bold) {
 +            wxFont f = GetFont();
-+            f.SetPixelSize(std::max(int(virtual_px * scale), 8));
++            f.SetPixelSize(wxSize(0, std::max(int(virtual_px * scale), 8)));
 +            if (bold)
 +                f.SetWeight(wxFONTWEIGHT_BOLD);
 +            return f;
