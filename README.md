@@ -23,6 +23,17 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev16 : **séchage Appareil réparé (piste à confirmer en vrai)**
+  + **« Envoyer sans imprimer » dans la file MultiACE** : le
+  fichier préparé (attribution, options, miniature gardées) est
+  déposé une seule fois dans `multiace_queue/` et enregistré par
+  `POST /multiace/api/queue`, visible dans Print Hub / Queue du
+  site MultiACE et sur l'imprimante, lancement plus tard depuis
+  Print Hub avec revérification des bobines. Refus de la file =
+  fichier retiré et erreur claire ; issue inconnue = rien
+  supprimé ni renvoyé. Séchage : un seul dialogue, envoi hors
+  thread UI, timers en pause, commande ACE_DRY inchangée.
+  Détail dans README-MULTIACE.md.
 - Rev15 : **mise à jour automatique sans réinstallation manuelle**
   (fenêtre impression rev14 gardée telle quelle, design plus beau
   reporté). Au démarrage, proposition avec les **nouveautés de la

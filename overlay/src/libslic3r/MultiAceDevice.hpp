@@ -487,6 +487,29 @@ inline std::string dry_stop_command(int unit) {
     return "ACE_STOP_DRYING ACE=" + std::to_string(unit);
 }
 
+// Rev16: dryer dialog choices as pure data (Android temps/durations).
+// The GUI dialog only returns menu indices; mapping and validation
+// live here so an out-of-range index can never become a command.
+inline constexpr int kDryTempsC[3] = {45, 50, 55};
+inline constexpr int kDryDurationsMin[3] = {120, 240, 360};
+
+inline std::optional<int> dry_temp_for_index(int index) {
+    if (index < 0 || index > 2) return std::nullopt;
+    return kDryTempsC[index];
+}
+inline std::optional<int> dry_minutes_for_index(int index) {
+    if (index < 0 || index > 2) return std::nullopt;
+    return kDryDurationsMin[index];
+}
+inline std::optional<std::string> dry_start_command_for_indices(
+    int unit, int temp_index, int duration_index) {
+    const auto temp = dry_temp_for_index(temp_index);
+    const auto minutes = dry_minutes_for_index(duration_index);
+    if (!temp || !minutes || unit < 0 || unit >= kMaxAce)
+        return std::nullopt;
+    return dry_start_command(unit, *temp, *minutes);
+}
+
 inline constexpr const char* kRefreshOverridesCommand =
     "MULTIACE_REFRESH_OVERRIDES";
 inline constexpr const char* kSlotOverridePath = "/multiace/api/slot-override";

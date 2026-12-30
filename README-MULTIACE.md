@@ -669,3 +669,64 @@ fenêtre impression actuelle gardée, design plus beau reporté
   par-dessus, réglages gardés, relance en rev16), refus pendant
   découpage et pendant impression, échec réseau = message clair
   version intacte.
+
+## Rev16 — Séchage Appareil + envoi en file MultiACE (2026-12-30)
+
+Deux bugs réels rev15 rapportés par Fabrice, correctifs isolés,
+rien d'autre touché (Sync, fenêtre impression, lancement direct,
+mise à jour rev15 inchangés ; `kCurrentRev = 16`).
+
+- **Séchage onglet Appareil fermait le slicer.** Piste à confirmer
+  en vrai (flux jamais prouvé avant rev15, code inchangé depuis
+  rev10) : enchaînement de deux dialogues `wxGetSingleChoiceIndex`
+  + confirmation, parentés au panneau et ouverts dans le handler
+  mouse-down pendant l'itération des zones de clic que `paint()`
+  efface/reconstruit, timers 5 s/120 ms et refresh mutant l'état
+  sous les modales, puis POST synchrone `ACE_DRY` sur le thread UI
+  (gel jusqu'à 30 s). Commande elle-même identique à Android
+  (prouvée), inchangée. Rev16 : un seul dialogue `wxDialog`
+  (température + durée, même patron que le dialogue bobine)
+  parenté à la fenêtre principale, clic différé hors handler,
+  timers/refresh en pause pendant dialogue/envoi (`m_dry_busy`),
+  envoi sur thread séparé avec résultat relu sur le thread UI,
+  gardes de bornes dans le dessin séchage. Mapping
+  température/durée en logique pure testée
+  (`dry_start_command_for_indices`, index invalide = aucune
+  commande). Arrêter séchage suit le même chemin.
+- **« Envoyer sans imprimer » visible dans la file MultiACE.**
+  Avant : fichier préparé déposé seulement dans les fichiers
+  Moonraker (`print=false`), invisible dans Print Hub / Queue du
+  site MultiACE. Rev16 : même fichier préparé (attribution,
+  options explicites et miniature gardées, `.ufp` miniature pour
+  les gros fichiers), un seul envoi dans
+  `gcodes/multiace_queue/<hash>_<nom>` puis un seul
+  `POST /multiace/api/queue {filename, path, used_slots, mode,
+  estimate, swaps}` — mécanisme d'origine exact du chemin
+  « mettre en file » prouvé dans MultiACE U1 Pro. Visible dans
+  Print Hub / Queue du site MultiACE et dans les fichiers de
+  l'imprimante ; lancement plus tard depuis Print Hub avec
+  revérification des bobines par l'origine. Aucun réglage
+  touché : pas de POST prefs, pas de dépôt inbox (qui exigerait
+  un nouveau Preflight et perdrait attribution/options).
+  Refus net de la file (réponse HTTP ou corps d'erreur) :
+  fichier de file retiré, erreur claire, réessai possible, rien
+  en attente. Issue inconnue (réseau) : rien supprimé, rien
+  renvoyé, message « vérifie Print Hub avant de renvoyer ».
+  Lancement direct inchangé, jamais enregistré en file.
+  Mode Normal sans ACE : `used_slots=[]`, `mode="slicer"`
+  (vocabulaire d'origine), à confirmer en vrai.
+- Tests simulation verts : suite C++ complète (dont mapping
+  séchage rev16 et `kCurrentRev=16`, rev16 à jour / rev17
+  proposée) + `tests/test_direct_runner.py` (un seul upload
+  `multiace_queue/` + un seul POST `/queue` avec slots, refus =
+  suppression, inconnu = ni suppression ni renvoi, direct sans
+  file, multipart `path=multiace_queue`). Patch vérifié
+  applicable sur Snapmaker Orca 2.4.3 (`git apply --check`),
+  diff rev15→rev16 confiné au panneau Appareil et aux messages
+  d'envoi en attente. Rien compilé, rien publié.
+- À prouver en vrai : Sécher ACE 1 (45 °C, 2 h) sans fermeture,
+  Arrêter, Sécher ACE 2 indépendant ; Envoyer sans imprimer en
+  Multi 8 pendant une impression, entrée visible dans Print Hub
+  / Queue du site MultiACE et sur l'imprimante, miniature et
+  options gardées, lancement depuis Print Hub ; Head et Normal
+  ensuite. Tant que ce test n'est pas fait : piste, pas « réglé ».

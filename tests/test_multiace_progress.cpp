@@ -109,13 +109,14 @@ int main() {
     // cancel rules unchanged, print wording untouched by default.
     auto waiting = print_progress(PrintStage::Waiting, -1, -1, true);
     assert(waiting.percent == 97 && !waiting.cancel_allowed);
-    assert(waiting.label.find("en attente") != std::string::npos);
+    assert(waiting.label.find("file MultiACE (Print Hub)") !=
+           std::string::npos); // rev16 queue registration
     assert(print_stage_from_name("waiting") == PrintStage::Waiting);
     auto done_wait = print_progress(PrintStage::Done, -1, -1, true);
     assert(done_wait.percent == 100);
     assert(done_wait.label.find("Envoyé sans imprimer") !=
            std::string::npos);
-    assert(done_wait.label.find("en attente sur la U1") !=
+    assert(done_wait.label.find("file MultiACE (Print Hub)") !=
            std::string::npos);
     assert(print_progress(PrintStage::Done).label ==
            "Impression lancée.");

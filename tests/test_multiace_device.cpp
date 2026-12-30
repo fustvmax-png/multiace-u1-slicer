@@ -189,6 +189,28 @@ int main() {
     assert(dry_start_command(1, 50, 120) ==
            "ACE_DRY ACE=1 TEMP=50 DURATION=120");
 
-    std::cout << "rev8+rev10 device/compact tests OK\n";
+    // --- Rev16: dryer dialog indices -> exact Android commands ---
+    // Every menu combination maps to the proven ACE_DRY string;
+    // any out-of-range index (cancelled dialog, stale menu) yields
+    // no command at all, never a guessed temperature/duration.
+    assert(dry_temp_for_index(0) == 45 && dry_temp_for_index(1) == 50 &&
+           dry_temp_for_index(2) == 55);
+    assert(dry_minutes_for_index(0) == 120 &&
+           dry_minutes_for_index(1) == 240 &&
+           dry_minutes_for_index(2) == 360);
+    assert(!dry_temp_for_index(-1) && !dry_temp_for_index(3));
+    assert(!dry_minutes_for_index(-1) && !dry_minutes_for_index(3));
+    assert(dry_start_command_for_indices(0, 0, 0) ==
+           "ACE_DRY ACE=0 TEMP=45 DURATION=120");
+    assert(dry_start_command_for_indices(1, 1, 1) ==
+           "ACE_DRY ACE=1 TEMP=50 DURATION=240");
+    assert(dry_start_command_for_indices(1, 2, 2) ==
+           "ACE_DRY ACE=1 TEMP=55 DURATION=360");
+    assert(!dry_start_command_for_indices(0, -1, 0));
+    assert(!dry_start_command_for_indices(0, 0, -1));
+    assert(!dry_start_command_for_indices(4, 0, 0));
+    assert(!dry_start_command_for_indices(-1, 0, 0));
+
+    std::cout << "rev8+rev10+rev16 device/compact tests OK\n";
     return 0;
 }

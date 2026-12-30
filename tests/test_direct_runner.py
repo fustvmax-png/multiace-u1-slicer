@@ -10,7 +10,10 @@ POST), and rev13 same spool for several present colors (Head /
 Multi / Normal, direct and waiting send: duplicate filaments
 collapsed onto their representative before the printer code,
 tool references rewritten in a copy, original untouched,
-unknown tool reference refused before upload).
+unknown tool reference refused before upload), and rev16 waiting
+send registered in the MultiACE Print Hub queue (one upload into
+multiace_queue/, POST /queue with used slots, definite refusal
+deletes the file, unknown outcome deletes/retries nothing).
 Run: python3 test_direct_runner.py
 """
 import importlib.util
@@ -105,6 +108,11 @@ class FakePrinter:
         self.live_changed = False
         self.uploaded = []
         self.prefs_sent = []
+        self.queue_posts = []
+        self.deleted = []
+        self.queue_refused = False
+        self.queue_unknown = False
+        self.queue_error_body = False
         FakePrinter.instances.append(self)
 
     def check_free(self):
@@ -120,18 +128,37 @@ class FakePrinter:
         return {"live_slots": slots, "head_ctx": {"mode": "multi"}}
 
     def post_json(self, path, value, timeout=60):
+        if path == "/queue":
+            self.queue_posts.append(value)
+            if self.queue_refused:
+                raise R.DirectError(
+                    "la U1 a répondu 400 sur http://x/multiace/api/queue",
+                    stage="network")
+            if self.queue_unknown:
+                raise R.DirectError("U1 injoignable (timeout)",
+                                    stage="network")
+            if self.queue_error_body:
+                return {"ok": False, "error": "slots inconnus"}
+            return {"ok": True}
         if self.prefs_refused:
             raise R.DirectError("refusé", stage="network")
         self.prefs_sent.append((path, value))
         return {"ok": True}
 
-    def upload_start(self, path, name, progress=None, start_print=True):
+    def delete_printer_file(self, rel_path):
+        self.deleted.append(rel_path)
+        return True
+
+    def upload_start(self, path, name, progress=None, start_print=True,
+                     folder=None):
         if self.upload_unknown:
             raise R.DirectError("envoi interrompu", fallback=False,
                                 stage="upload_unknown")
         self.uploaded.append((path, name, os.path.getsize(path),
-                              start_print))
-        return {"result": {"print_started": bool(start_print)}}
+                              start_print, folder))
+        item = {"path": (folder + "/" + name) if folder else name}
+        return {"result": {"print_started": bool(start_print),
+                           "item": item}}
 
 
 def job(folder, mode="multi", assignment=None, options=None):
@@ -363,7 +390,7 @@ def main():
                           orig_write(self, stage, sent, total, force))[1]
         orig_up2 = FakePrinter.upload_start
         def upload_with_bytes(self, path, name, progress=None,
-                              start_print=True):
+                              start_print=True, folder=None):
             if progress:
                 progress(250, 1000)
                 progress(1000, 1000)
@@ -431,7 +458,7 @@ def main():
         j = job(folder)
         j["cancel_path"] = os.path.join(folder, "cancel4.flag")
         def upload_sets_cancel(self, path, name, progress=None,
-                               start_print=True):
+                               start_print=True, folder=None):
             with open(j["cancel_path"], "w") as f:
                 f.write("1")
             self.uploaded.append((path, name, os.path.getsize(path),
@@ -480,8 +507,23 @@ def main():
         assert fake_core.seen["remap"] == {"0": 4, "1": 2}
         printer = FakePrinter.instances[-1]
         assert not printer.prefs_sent  # current state untouched
-        assert printer.uploaded[0][1] == "piece.gcode"
+        # Rev16: ONE upload, into the queue dir, hash-prefixed,
+        # then ONE Print Hub registration with the used slots.
+        assert len(printer.uploaded) == 1
+        assert printer.uploaded[0][1].endswith("_piece.gcode")
+        assert len(printer.uploaded[0][1]) == 12 + 1 + len("piece.gcode")
         assert printer.uploaded[0][3] is False  # print=false
+        assert printer.uploaded[0][4] == "multiace_queue"
+        assert out["queued"] and out["queue_path"].startswith(
+            "multiace_queue/")
+        assert len(printer.queue_posts) == 1
+        qbody = printer.queue_posts[0]
+        assert qbody["filename"] == "piece.gcode"
+        assert qbody["path"] == out["queue_path"]
+        assert qbody["used_slots"] == [[1, 0]]  # printer code source
+        assert qbody["mode"] == "slicer"
+        assert qbody["estimate"] is None and qbody["swaps"] is None
+        assert not printer.deleted
         with open(printer.uploaded[0][0], encoding="utf-8") as f:
             sent = f.read()
         assert "; multiACE processed:" in sent
@@ -518,6 +560,7 @@ def main():
         assert fake_core.seen["head_assignment"] == {
             "0": "slot-0-0", "1": "feeder-1"}
         assert FakePrinter.instances[-1].uploaded[0][3] is False
+        assert FakePrinter.instances[-1].queue_posts[0]["mode"] == "head"
         assert not FakePrinter.instances[-1].prefs_sent
 
         # Normal waiting send: options written into a copy, no
@@ -536,6 +579,8 @@ def main():
         printer = FakePrinter.instances[-1]
         assert not printer.prefs_sent
         assert printer.uploaded[0][3] is False
+        assert printer.queue_posts[0]["used_slots"] == []
+        assert printer.queue_posts[0]["mode"] == "slicer"
         assert printer.uploaded[0][0] != j["gcode_path"]
         with open(printer.uploaded[0][0], encoding="utf-8") as f:
             sent = f.read()
@@ -570,6 +615,81 @@ def main():
         except R.DirectError as e:
             assert e.fallback
         assert not FakePrinter.instances[-1].uploaded
+
+        # Rev16 queue refusal (HTTP answer): uploaded queue file
+        # deleted, clear retryable error, exactly one upload and
+        # one registration attempt, nothing left waiting.
+        FakePrinter.instances.clear()
+        orig_init = FakePrinter.__init__
+        def init_refused(self, host):
+            orig_init(self, host)
+            self.queue_refused = True
+        FakePrinter.__init__ = init_refused
+        try:
+            j = job(folder)
+            j["send_only"] = True
+            try:
+                R.run(j)
+                raise AssertionError("queue refusal should raise")
+            except R.DirectError as e:
+                assert e.stage == "queue" and e.fallback
+                assert "Print Hub" in str(e) and "rien en" in str(e)
+        finally:
+            FakePrinter.__init__ = orig_init
+        printer = FakePrinter.instances[-1]
+        assert len(printer.uploaded) == 1
+        assert len(printer.queue_posts) == 1
+        assert printer.deleted == [printer.queue_posts[0]["path"]]
+
+        # Rev16 queue error body: same definite-refusal cleanup.
+        FakePrinter.instances.clear()
+        def init_errbody(self, host):
+            orig_init(self, host)
+            self.queue_error_body = True
+        FakePrinter.__init__ = init_errbody
+        try:
+            j = job(folder)
+            j["send_only"] = True
+            try:
+                R.run(j)
+                raise AssertionError("queue error body should raise")
+            except R.DirectError as e:
+                assert e.stage == "queue" and "slots inconnus" in str(e)
+        finally:
+            FakePrinter.__init__ = orig_init
+        printer = FakePrinter.instances[-1]
+        assert len(printer.uploaded) == 1 and len(printer.deleted) == 1
+
+        # Rev16 queue outcome unknown: nothing deleted, nothing
+        # retried, no blind resend, check Print Hub first.
+        FakePrinter.instances.clear()
+        def init_unknown(self, host):
+            orig_init(self, host)
+            self.queue_unknown = True
+        FakePrinter.__init__ = init_unknown
+        try:
+            j = job(folder)
+            j["send_only"] = True
+            try:
+                R.run(j)
+                raise AssertionError("queue unknown should raise")
+            except R.DirectError as e:
+                assert e.stage == "queue_unknown" and not e.fallback
+                assert "Print Hub" in str(e)
+        finally:
+            FakePrinter.__init__ = orig_init
+        printer = FakePrinter.instances[-1]
+        assert len(printer.uploaded) == 1
+        assert len(printer.queue_posts) == 1
+        assert not printer.deleted
+
+        # Direct launch never touches the queue.
+        FakePrinter.instances.clear()
+        out = R.run(job(folder))
+        assert out["ok"] and out["print_started"]
+        assert not out["queued"] and not out["queue_path"]
+        assert not FakePrinter.instances[-1].queue_posts
+        assert FakePrinter.instances[-1].uploaded[0][4] is None
 
         # verify_upload: waiting must not have started or queued.
         assert R.verify_upload(
@@ -615,6 +735,13 @@ def main():
             assert b'name="root"\r\n\r\ngcodes\r\n' in capture.body
             real._upload_plain(small, "piece.gcode", None, True)
             assert b'name="print"\r\n\r\ntrue\r\n' in capture.body
+            assert b'name="path"' not in capture.body
+            # Rev16 queue upload: print=false + path=multiace_queue.
+            real._upload_plain(small, "abc_piece.gcode", None, False,
+                               folder="multiace_queue")
+            assert b'name="print"\r\n\r\nfalse\r\n' in capture.body
+            assert (b'name="path"\r\n\r\nmultiace_queue\r\n'
+                    in capture.body)
             # Unknown outcome on a waiting send: no blind resend,
             # message says this send does not print.
             class BoomOpener:
@@ -642,7 +769,7 @@ def main():
         real = RealPrinter("192.168.1.50")
         calls = []
         real._upload_plain = lambda path, name, progress=None, \
-            start_print=True: (calls.append((name, start_print)),
+            start_print=True, folder=None: (calls.append((name, start_print)),
                                {"result": {"print_started": False}})[1]
         real.remote_size = lambda rel: os.path.getsize(big)
         resp = real.upload_start(big, "big.gcode", None,

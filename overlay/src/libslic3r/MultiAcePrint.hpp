@@ -981,14 +981,15 @@ inline PrintProgress print_progress(PrintStage stage,
         break;
     case PrintStage::Waiting:
         out.percent = 97;
-        out.label = "Mise en attente sur la U1…";
+        out.label = "Mise en file MultiACE (Print Hub)…"; // rev16
         out.cancel_allowed = false;
         break;
     case PrintStage::Done:
         out.percent = 100;
         out.label = send_only
-            ? "Envoyé sans imprimer : fichier en attente sur la U1, "
-              "lance-le depuis son écran ou Fluidd."
+            ? "Envoyé sans imprimer : en attente dans la file "
+              "MultiACE (Print Hub), lance-le depuis le site "
+              "MultiACE ou l'imprimante."
             : "Impression lancée.";
         out.cancel_allowed = false;
         break;

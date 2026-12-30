@@ -31,7 +31,7 @@ Job: {host, name, gcode_path, mode, assignment:[{kind,unit,slot,head,
 ready}], options:{bed_leveling,dynamic_flow,timelapse}, work_dir,
 send_only}
 Result: {ok, stage, error, fallback_inbox, print_started, send_only,
-waiting, autoload}
+waiting, queued, queue_path, autoload}
 Exit: 0 launched (or sent waiting, send_only), 2 failed before upload
 (fallback possible), 3 failed with unknown/unsafe outcome (do not
 resend blindly).
@@ -70,6 +70,23 @@ printer state; the options live in the file), upload print=false,
 print_started must NOT be true, progress ends waiting -> done.
 Without send_only the behaviour is exactly the validated rev9/rev10
 direct launch.
+
+Rev16 (Fabrice: waiting file must be visible in the MultiACE site
+Print Hub / Queue AND on the printer, not only in Moonraker files):
+send_only now registers the SAME prepared file in the origin
+Print Hub queue, exactly like the proven MultiACE U1 Pro enqueue
+path: upload the prepared file (assignment, explicit options line
+and thumbnail kept, .ufp thumbnail entry for big files) into
+gcodes/multiace_queue/<hash>_<name> with print=false, then
+POST /multiace/api/queue {filename, path, used_slots, mode,
+estimate, swaps}. One upload, one registration, never a second
+send: a definite queue refusal (HTTP answer) deletes the uploaded
+queue file and reports a clear retryable error; an unknown queue
+outcome deletes nothing, retries nothing, and tells the user to
+check Print Hub first. Launching later from Print Hub rechecks
+the spools (origin behaviour). No multiACE/firmware setting is
+touched: no prefs POST, no inbox deposit (that would need a new
+Preflight and lose the chosen assignment/options).
 
 Rev9: the job may carry progress_path + cancel_path. Progress is
 written atomically as {stage, sent, total} (spools, prepare, prefs,
@@ -287,15 +304,31 @@ class Printer:
         except Exception:
             return None
 
-    def upload_start(self, path, name, progress=None, start_print=True):
+    def delete_printer_file(self, rel_path):
+        """Best-effort Moonraker delete of one gcodes file (rev16
+        queue refusal cleanup, same contract as the Pro path)."""
+        url = (self.origin + "/server/files/gcodes/"
+               + urllib.parse.quote(rel_path, safe="/"))
+        try:
+            req = urllib.request.Request(url, method="DELETE")
+            with _OPENER.open(req, timeout=30) as resp:
+                resp.read()
+            return True
+        except Exception:
+            return False
+
+    def upload_start(self, path, name, progress=None, start_print=True,
+                     folder=None):
         """Moonraker upload, .ufp for big files. start_print=True is
         the validated direct launch (print=true); False is rev11
-        send-without-printing (print=false, file waits on the
-        printer, nothing starts). Returns the parsed response;
+        send-without-printing (print=false, file waits, nothing
+        starts). folder (rev16) is the gcodes subfolder, used only
+        for the MultiACE queue dir. Returns the parsed response;
         raises DirectError."""
         size = os.path.getsize(path)
         if size < UFP_MIN:
-            return self._upload_plain(path, name, progress, start_print)
+            return self._upload_plain(path, name, progress, start_print,
+                                      folder)
         stem = re.sub(r"\.(gcode|gco|g)$", "", name, flags=re.IGNORECASE)
         tmp = tempfile.mkdtemp(prefix="multiace_ufp_")
         try:
@@ -304,35 +337,38 @@ class Printer:
                 zsize = make_ufp(path, ufp, progress)
             except Exception:
                 return self._upload_plain(path, name, progress,
-                                          start_print)
+                                          start_print, folder)
             if zsize > size * 0.9:
                 return self._upload_plain(path, name, progress,
-                                          start_print)
+                                          start_print, folder)
             try:
                 resp = self._upload_plain(ufp, stem + ".ufp", progress,
-                                          start_print)
+                                          start_print, folder)
             except DirectError as e:
                 if e.stage != "upload_http":
                     raise  # unreachable/unknown: never a second send
                 return self._upload_plain(path, name, progress,
-                                          start_print)
+                                          start_print, folder)
             r = resp.get("result") if isinstance(resp, dict) else None
             r = r if isinstance(r, dict) else (resp if isinstance(resp, dict) else {})
             if r.get("print_started") is True or r.get("print_queued"):
                 return resp
             rel = str((r.get("item") or {}).get("path") or "")
             if not rel.lower().endswith(".gcode"):
-                rel = re.sub(r"[\x00-\x1f\x7f\"\\/]", "_", stem)[-174:] + ".gcode"
+                rel = ((folder + "/") if folder else "") + re.sub(
+                    r"[\x00-\x1f\x7f\"\\/]", "_", stem)[-174:] + ".gcode"
             if self.remote_size(rel) == size:
                 return resp
             # Not unzipped (or not whole) and not started: plain send,
             # same recovery as the proven Pro path. In send_only the
             # plain send is print=false too: still nothing starts.
-            return self._upload_plain(path, name, progress, start_print)
+            return self._upload_plain(path, name, progress, start_print,
+                                      folder)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def _upload_plain(self, path, name, progress=None, start_print=True):
+    def _upload_plain(self, path, name, progress=None, start_print=True,
+                      folder=None):
         name = os.path.basename(name or path)
         if not re.search(r"\.(gcode|gco|g|ufp)$", name, re.IGNORECASE):
             name += ".gcode"
@@ -344,6 +380,13 @@ class Printer:
                 ).encode("ascii")
         head += ("--%s\r\nContent-Disposition: form-data; name=\"root\"\r\n"
                  "\r\ngcodes\r\n" % boundary).encode("ascii")
+        if folder:
+            if not re.fullmatch(r"[A-Za-z0-9_\-]{1,40}", folder):
+                raise DirectError("dossier d'envoi invalide",
+                                  stage="check")
+            head += ("--%s\r\nContent-Disposition: form-data; "
+                     "name=\"path\"\r\n\r\n%s\r\n"
+                     % (boundary, folder)).encode("ascii")
         head += ("--%s\r\nContent-Disposition: form-data; name=\"file\"; "
                  "filename=\"%s\"\r\nContent-Type: application/octet-stream"
                  "\r\n\r\n" % (boundary, safe)).encode("utf-8")
@@ -428,6 +471,95 @@ def print_started(resp):
             % (" (mis dans sa file d'attente)" if r.get("print_queued") else ""),
             fallback=False, stage="launch")
     return True
+
+
+# --- Rev16: MultiACE Print Hub queue registration ---------------------
+QUEUE_DIR = "multiace_queue"  # origin queue dir (Pro _enqueue contract)
+
+
+def used_slots_for(core, final_path, assignment):
+    """Slots the prepared file really uses, [[ace, slot], ...].
+
+    Printer code first (same source the queue launch rechecks);
+    assignment fallback; Normal / no ACE = []. Never invented."""
+    if core is not None and hasattr(core, "used_ace_slots_file"):
+        try:
+            used = core.used_ace_slots_file(final_path)
+            out = []
+            for pair in used or []:
+                ace, slot = int(pair[0]), int(pair[1])
+                if 0 <= ace < 4 and 0 <= slot < 4 \
+                        and [ace, slot] not in out:
+                    out.append([ace, slot])
+            return out
+        except Exception:
+            pass
+    out = []
+    for lane in assignment or []:
+        if lane.get("kind") == "ace":
+            pair = [int(lane["unit"]), int(lane["slot"])]
+            if pair not in out:
+                out.append(pair)
+    return out
+
+
+def enqueue_waiting(printer, final_path, name, mode, used_slots,
+                    progress=None):
+    """Register the prepared file in the MultiACE Print Hub queue.
+
+    Exact proven Pro enqueue shape: one Moonraker upload into
+    multiace_queue/<hash>_<name> (print=false), then one
+    POST /multiace/api/queue. Returns the queue file path.
+    Definite refusal: uploaded file deleted, clear retryable
+    error, nothing left waiting. Unknown outcome: nothing
+    deleted, nothing retried, check Print Hub first."""
+    target = os.path.basename(name or final_path)
+    if not re.search(r"\.(gcode|gco|g)$", target, re.IGNORECASE):
+        target += ".gcode"
+    upname = uuid.uuid4().hex[:12] + "_" + target
+    resp = printer.upload_start(final_path, upname, progress,
+                                start_print=False, folder=QUEUE_DIR)
+    verify_upload(resp, True)  # must not have started/queued to print
+    r = resp.get("result") if isinstance(resp, dict) else None
+    r = r if isinstance(r, dict) else (resp if isinstance(resp, dict)
+                                       else {})
+    rel = str((r.get("item") or {}).get("path") or "")
+    if not rel.startswith(QUEUE_DIR + "/"):
+        rel = QUEUE_DIR + "/" + re.sub(
+            r"[\x00-\x1f\x7f\"\\/]", "_", upname)[-180:]
+    body = {"filename": target, "path": rel,
+            "used_slots": used_slots,
+            # Origin vocabulary (Pro): head mode, else the slicer
+            # plan; Normal has no ACE plan and registers as slicer
+            # with no used slot.
+            "mode": "head" if mode == "head" else "slicer",
+            "estimate": None, "swaps": None}
+    try:
+        answer = printer.post_json("/queue", body, timeout=30)
+    except DirectError as e:
+        if "a répondu" in str(e):
+            printer.delete_printer_file(rel)
+            raise DirectError(
+                "la file MultiACE (Print Hub) a refusé "
+                "l'enregistrement (%s) : fichier retiré, rien en "
+                "attente, tu peux réessayer" % e,
+                fallback=True, stage="queue") from e
+        raise DirectError(
+            "enregistrement dans la file MultiACE non confirmé "
+            "(%s) : vérifie Print Hub / Queue sur le site "
+            "MultiACE avant de renvoyer, ne renvoie pas à "
+            "l'aveugle ; cet envoi ne lance pas l'impression" % e,
+            fallback=False, stage="queue_unknown") from e
+    if isinstance(answer, dict) and (answer.get("ok") is False
+                                     or answer.get("error")):
+        printer.delete_printer_file(rel)
+        raise DirectError(
+            "la file MultiACE (Print Hub) a refusé "
+            "l'enregistrement (%s) : fichier retiré, rien en "
+            "attente, tu peux réessayer"
+            % str(answer.get("error") or "refus")[:200],
+            fallback=True, stage="queue")
+    return rel
 
 
 # --- .ufp + thumbnail (proven build 35/39 fix) --------------------------
@@ -981,16 +1113,25 @@ def run(job):
         # interrupted, so its outcome can never be made unknown.
         progress.check_cancel()
         progress.write("upload", 0, -1, force=True)
-        resp = printer.upload_start(send_path, job["name"],
-                                    progress.upload_bytes,
-                                    start_print=not send_only)
-        progress.write("waiting" if send_only else "starting",
-                       force=True)
-        verify_upload(resp, send_only)
+        queue_path = ""
+        if send_only:
+            # Rev16: Print Hub queue + printer file, one upload.
+            queue_path = enqueue_waiting(
+                printer, send_path, job["name"], mode,
+                used_slots_for(None, send_path, job["assignment"]),
+                progress.upload_bytes)
+            progress.write("waiting", force=True)
+        else:
+            resp = printer.upload_start(send_path, job["name"],
+                                        progress.upload_bytes,
+                                        start_print=True)
+            progress.write("starting", force=True)
+            verify_upload(resp, False)
         progress.write("done", force=True)
         return {"ok": True, "stage": "done",
                 "print_started": not send_only,
                 "send_only": send_only, "waiting": send_only,
+                "queued": send_only, "queue_path": queue_path,
                 "autoload": []}
     live = printer.livedata()
     validate_assignment(job, live)
@@ -1023,15 +1164,26 @@ def run(job):
     # Last safe cancel point (see Normal mode above).
     progress.check_cancel()
     progress.write("upload", 0, -1, force=True)
-    resp = printer.upload_start(final, job["name"],
-                                progress.upload_bytes,
-                                start_print=not send_only)
-    progress.write("waiting" if send_only else "starting", force=True)
-    verify_upload(resp, send_only)
+    queue_path = ""
+    if send_only:
+        # Rev16: Print Hub queue + printer file, one upload; the
+        # prepared file keeps assignment, options and thumbnail.
+        queue_path = enqueue_waiting(
+            printer, final, job["name"], mode,
+            used_slots_for(core, final, job["assignment"]),
+            progress.upload_bytes)
+        progress.write("waiting", force=True)
+    else:
+        resp = printer.upload_start(final, job["name"],
+                                    progress.upload_bytes,
+                                    start_print=True)
+        progress.write("starting", force=True)
+        verify_upload(resp, False)
     progress.write("done", force=True)
     return {"ok": True, "stage": "done",
             "print_started": not send_only,
             "send_only": send_only, "waiting": send_only,
+            "queued": send_only, "queue_path": queue_path,
             "autoload": autoload_heads(final)}
 
 
@@ -1044,6 +1196,7 @@ def main(argv):
     result = {"ok": False, "stage": "check", "error": "",
               "fallback_inbox": True, "print_started": False,
               "send_only": False, "waiting": False,
+              "queued": False, "queue_path": "",
               "autoload": None}
     code = 2
     try:

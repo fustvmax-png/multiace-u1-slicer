@@ -248,7 +248,7 @@ index 829ef41..d7dd905 100644
  
      //FIXME This is a temporary workaround, the correct solution is to switch to "C" locale during file import / export only.
 diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
-index d8d4bd4..a6cd5a8 100644
+index d8d4bd4..c6c0894 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
 @@ -72,6 +72,28 @@
@@ -280,7 +280,7 @@ index d8d4bd4..a6cd5a8 100644
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +113,1242 @@
+@@ -91,6 +113,1366 @@
  namespace Slic3r {
  namespace GUI {
  
@@ -339,12 +339,14 @@ index d8d4bd4..a6cd5a8 100644
 +        sizer->Add(m_canvas, 1, wxEXPAND);
 +        SetSizer(sizer);
 +        m_refresh_timer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
-+            if (IsShownOnScreen())
++            // Rev16: never refresh under the dryer dialog / send.
++            if (!m_dry_busy && IsShownOnScreen())
 +                refresh_now();
 +        });
 +        m_refresh_timer.Start(5000);
 +        m_anim_timer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
-+            if (m_view.active_lane >= 0 && IsShownOnScreen()) {
++            if (!m_dry_busy && m_view.active_lane >= 0 &&
++                IsShownOnScreen()) {
 +                m_angle = (m_angle + 12) % 360;
 +                m_canvas->Refresh();
 +            }
@@ -497,6 +499,8 @@ index d8d4bd4..a6cd5a8 100644
 +                if (!alive->load())
 +                    return;
 +                m_fetching.store(false);
++                if (m_dry_busy)
++                    return; // rev16: next refresh re-reads state
 +                if (!view) {
 +                    m_status->SetLabel(wxString::FromUTF8(error));
 +                    return;
@@ -983,6 +987,8 @@ index d8d4bd4..a6cd5a8 100644
 +                            "%";
 +            const bool ace_active =
 +                m_view.active_lane >= 0 &&
++                m_view.active_lane <
++                    int(m_view.parsed.lanes.size()) &&
 +                m_view.parsed.lanes[m_view.active_lane].unit == group.unit;
 +            pill(p.x + 200 * p.s, p.y + 18 * p.s,
 +                 std::max(118.0, double(ace_text.size()) * 11) * p.s,
@@ -1006,23 +1012,29 @@ index d8d4bd4..a6cd5a8 100644
 +                group.unit < int(m_view.dryer_active.size()) &&
 +                m_view.dryer_active[group.unit];
 +            std::string dry_text = "♨ Séchage : ";
++            auto dry_val = [this, &group](
++                               const std::vector<double>& v) {
++                return group.unit < int(v.size()) ? v[group.unit]
++                                                  : NAN;
++            };
 +            if (known && drying) {
 +                dry_text += "en cours";
-+                if (!std::isnan(m_view.dryer_temp_c[group.unit])) {
++                if (!std::isnan(dry_val(m_view.dryer_temp_c))) {
 +                    dry_text += " · " +
 +                                std::to_string(int(std::lround(
-+                                    m_view.dryer_temp_c[group.unit]))) +
++                                    dry_val(m_view.dryer_temp_c)))) +
 +                                " °C";
-+                    if (!std::isnan(m_view.dryer_target_c[group.unit]) &&
-+                        m_view.dryer_target_c[group.unit] > 0)
++                    if (!std::isnan(dry_val(m_view.dryer_target_c)) &&
++                        dry_val(m_view.dryer_target_c) > 0)
 +                        dry_text += " / " +
 +                                    std::to_string(int(std::lround(
-+                                        m_view.dryer_target_c[group.unit]))) +
++                                        dry_val(
++                                            m_view.dryer_target_c)))) +
 +                                    " °C";
 +                }
-+                if (m_view.dryer_remaining_s[group.unit] > 0) {
++                if (dry_val(m_view.dryer_remaining_s) > 0) {
 +                    const int mins =
-+                        int(m_view.dryer_remaining_s[group.unit] / 60);
++                        int(dry_val(m_view.dryer_remaining_s) / 60);
 +                    dry_text += " · reste " +
 +                                std::to_string(mins / 60) + " h " +
 +                                std::to_string(mins % 60) + " min";
@@ -1195,35 +1207,69 @@ index d8d4bd4..a6cd5a8 100644
 +
 +    void on_click(const wxPoint& pos)
 +    {
-+        for (const auto& [rect, unit] : m_dry_hit)
++        // Rev16 (real bug rev15: launching drying closed the
++        // slicer): never open a modal dialog inside the mouse-down
++        // handler while iterating the hit vectors -- paint() clears
++        // and rebuilds them, and a modal loop pumps paint/timer
++        // events. Copy the zones, resolve the click, then defer.
++        if (m_dry_busy)
++            return;
++        const auto dry_hit = m_dry_hit;
++        const auto hit = m_hit;
++        for (const auto& [rect, unit] : dry_hit)
 +            if (rect.Contains(pos)) {
-+                dry_dialog(unit);
++                auto alive = m_alive;
++                wxTheApp->CallAfter([this, alive, unit]() {
++                    if (alive->load())
++                        dry_dialog(unit);
++                });
 +                return;
 +            }
-+        for (const auto& [rect, lane_idx] : m_hit)
++        for (const auto& [rect, lane_idx] : hit)
 +            if (rect.Contains(pos)) {
-+                edit_lane(lane_idx);
++                auto alive = m_alive;
++                wxTheApp->CallAfter([this, alive, lane_idx]() {
++                    if (alive->load())
++                        edit_lane(lane_idx);
++                });
 +                return;
 +            }
 +    }
 +
 +    // Separate dryer button per ACE, Android dryerRow flow:
-+    // temperature 45/50/55, duration 2/4/6 h, explicit
-+    // confirmation, stop per ACE. Stock multiACE commands only,
-+    // no decay71 setting touched.
++    // temperature 45/50/55, duration 2/4/6 h, explicit start,
++    // stop per ACE. Stock multiACE commands only, no decay71
++    // setting touched.
++    // Rev16 fix (rev15 real bug: launching drying closed the
++    // slicer; this flow had never passed a real test): the old
++    // chain stacked two wxGetSingleChoiceIndex dialogs plus a
++    // confirmation, all parented to this panel and opened inside
++    // the mouse-down handler, then sent ACE_DRY with a synchronous
++    // POST on the UI thread (up to 30 s freeze) while the 5 s /
++    // 120 ms timers and refresh could mutate m_view and the hit
++    // vectors under the modal dialogs. Now: ONE wxDialog (same
++    // pattern as the spool dialog) parented to the top-level
++    // window, timers/refresh paused via m_dry_busy, command sent
++    // on a worker thread (Android commandInFlight equivalent),
++    // result reported back on the UI thread. Command strings are
++    // unchanged (Android-proven ACE_DRY / ACE_STOP_DRYING).
 +    void dry_dialog(int unit)
 +    {
-+        if (unit < 0 || unit >= multiace::kMaxAce)
++        if (unit < 0 || unit >= multiace::kMaxAce || m_dry_busy)
 +            return;
++        wxWindow* top = wxGetTopLevelParent(this);
++        if (!top)
++            top = this;
 +        if (m_view.swap_in_progress) {
 +            wxMessageBox(wxString::FromUTF8(
 +                             "Échange de bobine en cours : séchage "
 +                             "non envoyé."),
-+                         wxString::FromUTF8("MultiACE"), wxOK, this);
++                         wxString::FromUTF8("MultiACE"), wxOK, top);
 +            return;
 +        }
 +        const bool drying = unit < int(m_view.dryer_active.size()) &&
 +                            m_view.dryer_active[unit];
++        m_dry_busy = true;
 +        try {
 +            if (drying) {
 +                if (!confirm(wxString::FromUTF8("Arrêter le séchage ?"),
@@ -1232,60 +1278,132 @@ index d8d4bd4..a6cd5a8 100644
 +                                     "Le séchage de l'ACE %d sera "
 +                                     "arrêté."),
 +                                 unit + 1),
-+                             this))
++                             top)) {
++                    m_dry_busy = false;
 +                    return;
-+                const bool ok =
-+                    send_script(multiace::dry_stop_command(unit));
-+                report(ok, wxString::FromUTF8("Arrêt séchage"), this);
++                }
++                send_dry_async(multiace::dry_stop_command(unit),
++                               wxString::FromUTF8("Arrêt séchage"));
 +                return;
 +            }
-+            wxArrayString temps;
-+            for (const char* t : {"45 °C", "50 °C", "55 °C"})
-+                temps.Add(wxString::FromUTF8(t));
-+            const int temp_sel = wxGetSingleChoiceIndex(
-+                wxString::FromUTF8("Température"), wxString::Format(
-+                    wxString::FromUTF8("Séchage ACE %d : température"),
-+                    unit + 1),
-+                temps, this);
-+            if (temp_sel < 0)
-+                return;
-+            const int temp_c = 45 + temp_sel * 5;
-+            wxArrayString durations;
-+            for (const char* d : {"2 heures", "4 heures", "6 heures"})
-+                durations.Add(wxString::FromUTF8(d));
-+            const int dur_sel = wxGetSingleChoiceIndex(
-+                wxString::FromUTF8("Durée"),
-+                wxString::Format(
-+                    wxString::FromUTF8("Séchage à %d °C : durée"),
-+                    temp_c),
-+                durations, this);
-+            if (dur_sel < 0)
-+                return;
-+            const int minutes = 120 + dur_sel * 120;
-+            if (!confirm(wxString::FromUTF8("Démarrer le séchage ?"),
++            wxDialog dlg(top, wxID_ANY,
 +                         wxString::Format(
-+                             wxString::FromUTF8(
-+                                 "ACE %d à %d °C pendant %d heures. "
-+                                 "L'ACE va chauffer."),
-+                             unit + 1, temp_c, minutes / 60),
-+                         this))
++                             wxString::FromUTF8("Séchage ACE %d"),
++                             unit + 1),
++                         wxDefaultPosition, wxDefaultSize,
++                         wxDEFAULT_DIALOG_STYLE);
++            dlg.SetBackgroundColour(wxColour(255, 255, 255));
++            auto* sizer = new wxBoxSizer(wxVERTICAL);
++            auto add_row = [&](const wxString& label,
++                               wxWindow* control) {
++                auto* row = new wxBoxSizer(wxHORIZONTAL);
++                auto* text = new wxStaticText(&dlg, wxID_ANY, label);
++                text->SetForegroundColour(wxColour(25, 33, 44));
++                text->SetMinSize(wxSize(FromDIP(130), -1));
++                row->Add(text, 0,
++                         wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(8));
++                row->Add(control, 1, wxEXPAND | wxALL, FromDIP(8));
++                sizer->Add(row, 0, wxEXPAND);
++            };
++            auto* temp_choice = new wxChoice(&dlg, wxID_ANY);
++            for (int t : multiace::kDryTempsC)
++                temp_choice->Append(wxString::Format(
++                    wxString::FromUTF8("%d °C"), t));
++            temp_choice->SetSelection(0);
++            add_row(wxString::FromUTF8("Température"), temp_choice);
++            auto* dur_choice = new wxChoice(&dlg, wxID_ANY);
++            for (int m : multiace::kDryDurationsMin)
++                dur_choice->Append(wxString::Format(
++                    wxString::FromUTF8("%d heures"), m / 60));
++            dur_choice->SetSelection(0);
++            add_row(wxString::FromUTF8("Durée"), dur_choice);
++            wxString note_text = wxString::FromUTF8(
++                "L'ACE va chauffer pendant la durée choisie.");
++            if (m_view.printing)
++                note_text += wxString::FromUTF8(
++                    "\nAttention : une impression est en cours.");
++            auto* note = new wxStaticText(&dlg, wxID_ANY, note_text);
++            note->SetForegroundColour(wxColour(70, 82, 96));
++            note->Wrap(FromDIP(340));
++            sizer->Add(note, 0, wxALL, FromDIP(8));
++            auto* buttons = new wxBoxSizer(wxHORIZONTAL);
++            auto* start_btn = new wxButton(
++                &dlg, wxID_OK,
++                wxString::FromUTF8("Démarrer le séchage"));
++            auto* cancel_btn = new wxButton(
++                &dlg, wxID_CANCEL, wxString::FromUTF8("Annuler"));
++            buttons->Add(start_btn, 1, wxALL, FromDIP(6));
++            buttons->Add(cancel_btn, 1, wxALL, FromDIP(6));
++            sizer->Add(buttons, 0, wxEXPAND);
++            dlg.SetSizer(sizer);
++            dlg.Fit();
++            dlg.CentreOnParent();
++            if (dlg.ShowModal() != wxID_OK) {
++                m_dry_busy = false;
 +                return;
-+            const bool ok = send_script(
-+                multiace::dry_start_command(unit, temp_c, minutes));
-+            report(ok, wxString::FromUTF8("Séchage"), this);
++            }
++            const auto script =
++                multiace::dry_start_command_for_indices(
++                    unit, temp_choice->GetSelection(),
++                    dur_choice->GetSelection());
++            if (!script) {
++                m_dry_busy = false;
++                wxMessageBox(wxString::FromUTF8(
++                                 "Choix de séchage invalide : "
++                                 "rien envoyé."),
++                             wxString::FromUTF8("MultiACE"), wxOK,
++                             top);
++                return;
++            }
++            send_dry_async(*script,
++                           wxString::FromUTF8("Séchage"));
 +        } catch (const std::exception& e) {
++            m_dry_busy = false;
 +            wxMessageBox(wxString::FromUTF8(e.what()),
-+                         wxString::FromUTF8("MultiACE"), wxOK, this);
++                         wxString::FromUTF8("MultiACE"), wxOK, top);
 +        }
++    }
++
++    // Rev16: dryer command on a worker thread, never a synchronous
++    // POST freezing the UI thread. m_dry_busy stays set until the
++    // result is reported on the UI thread; nothing is retried.
++    void send_dry_async(const std::string& script,
++                        const wxString& what)
++    {
++        const std::string host = m_host;
++        if (!multiace::printer_host_allowed(host)) {
++            m_dry_busy = false;
++            report(false, what);
++            return;
++        }
++        m_status->SetLabel(what +
++                           wxString::FromUTF8(" : envoi…"));
++        auto alive = m_alive;
++        std::thread([this, alive, host, script, what]() {
++            const bool ok = post_to(
++                host,
++                std::string(multiace::kGcodeScriptPath) +
++                    "?script=" +
++                    multiace::gcode_script_query(script),
++                "", "application/x-www-form-urlencoded");
++            wxTheApp->CallAfter([this, alive, ok, what]() {
++                if (!alive->load())
++                    return;
++                m_dry_busy = false;
++                report(ok, what);
++            });
++        }).detach();
 +    }
 +
 +    // POST one stock multiACE command / label, then re-read state.
 +    // Returns false (nothing retried blindly) on any refusal.
-+    bool post(const std::string& path, const std::string& body,
-+              const std::string& content_type)
++    static bool post_to(const std::string& host,
++                        const std::string& path,
++                        const std::string& body,
++                        const std::string& content_type)
 +    {
 +        unsigned status = 0;
-+        Http::post("http://" + m_host + path)
++        Http::post("http://" + host + path)
 +            .header("Content-Type", content_type)
 +            .set_post_body(body)
 +            .timeout_connect(multiace::kConnectTimeoutSec)
@@ -1297,6 +1415,11 @@ index d8d4bd4..a6cd5a8 100644
 +            })
 +            .perform_sync();
 +        return status >= 200 && status < 300;
++    }
++    bool post(const std::string& path, const std::string& body,
++              const std::string& content_type)
++    {
++        return post_to(m_host, path, body, content_type);
 +    }
 +    bool send_script(const std::string& script)
 +    {
@@ -1509,6 +1632,7 @@ index d8d4bd4..a6cd5a8 100644
 +    std::atomic<bool> m_fetching{false};
 +    multiace::DeviceView m_view;
 +    bool m_have_view{false};
++    bool m_dry_busy{false}; // rev16: dryer dialog/send in flight
 +    std::string m_host;
 +    int m_angle{0};
 +    std::vector<std::pair<wxRect, int>> m_hit;
@@ -1523,7 +1647,7 @@ index d8d4bd4..a6cd5a8 100644
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -461,8 +1719,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -461,8 +1843,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
  #endif // __WINDOWS__
  
  
@@ -1581,7 +1705,7 @@ index d8d4bd4..a6cd5a8 100644
      // initialize layout from config
      update_layout();
      sizer->SetSizeHints(this);
-@@ -536,6 +1843,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -536,6 +1967,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
              event.Veto();
              return;
          }
@@ -1605,7 +1729,7 @@ index d8d4bd4..a6cd5a8 100644
  
      #if 0 // BBS
          //if (m_plater != nullptr) {
-@@ -1245,6 +2569,12 @@ void MainFrame::init_tabpanel() {
+@@ -1245,6 +2693,12 @@ void MainFrame::init_tabpanel() {
              }
          }
  
@@ -1618,7 +1742,7 @@ index d8d4bd4..a6cd5a8 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1291,14 +2621,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +2745,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -1645,7 +1769,7 @@ index d8d4bd4..a6cd5a8 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +2651,55 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +2775,55 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -1701,7 +1825,7 @@ index d8d4bd4..a6cd5a8 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +2718,79 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +2842,79 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -1784,7 +1908,7 @@ index d8d4bd4..a6cd5a8 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +2827,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +2951,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -1793,7 +1917,7 @@ index d8d4bd4..a6cd5a8 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +2842,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +2966,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -1820,7 +1944,7 @@ index d8d4bd4..a6cd5a8 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +3856,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +3980,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -2265,7 +2389,7 @@ index d8d4bd4..a6cd5a8 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +4328,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +4452,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -2324,7 +2448,7 @@ index b56d19e..44b50ff 100644
      // BBS
      //wxBookCtrlBase*       m_tabpanel { nullptr };
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index e8894df..0e72c17 100644
+index e8894df..97765fa 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
 @@ -10,6 +10,10 @@
@@ -2389,7 +2513,7 @@ index e8894df..0e72c17 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9133,2819 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9133,2820 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -4973,8 +5097,8 @@ index e8894df..0e72c17 100644
 +                progress_label->SetLabel(wxString::Format(
 +                    wxString::FromUTF8(
 +                        "Envoyé sans imprimer : « %s » en attente "
-+                        "sur la U1, lance-le depuis son écran ou "
-+                        "Fluidd.  100 %%"),
++                        "dans la file MultiACE (Print Hub), "
++                        "visible aussi sur l'imprimante.  100 %%"),
 +                    wxString::FromUTF8(upload_name)));
 +                progress_label->Wrap(std::max(FromDIP(320),
 +                    dlg.GetSize().GetWidth() - FromDIP(36)));
@@ -5035,8 +5159,9 @@ index e8894df..0e72c17 100644
 +                ? "Envoi non confirmé."
 +                : "Lancement non confirmé."));
 +            show_inline_error(wxString::FromUTF8(send_only_run
-+                ? "Ne renvoie pas à l'aveugle : vérifie les fichiers "
-+                  "sur l'écran de la U1 (cet envoi ne lance pas "
++                ? "Ne renvoie pas à l'aveugle : vérifie la file "
++                  "MultiACE (Print Hub / Queue) et les fichiers "
++                  "de la U1 (cet envoi ne lance pas "
 +                  "l'impression).\n" + result.error
 +                : "Ne relance pas à l'aveugle : vérifie l'écran de "
 +                  "la U1.\n" + result.error));
@@ -5209,7 +5334,7 @@ index e8894df..0e72c17 100644
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9291,6 +12135,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +12136,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -5234,7 +5359,7 @@ index e8894df..0e72c17 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -15838,6 +18700,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +18701,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -5255,7 +5380,7 @@ index e8894df..0e72c17 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +18839,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +18840,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -5282,7 +5407,7 @@ index e8894df..0e72c17 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +18884,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +18885,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
