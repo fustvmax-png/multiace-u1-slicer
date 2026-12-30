@@ -1,6 +1,8 @@
 name: tmp-installer-rev10
 on:
-  workflow_dispatch:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: [".github/workflows/tmp-installer-rev10.yml"]
 permissions:
   actions: read
   contents: read
