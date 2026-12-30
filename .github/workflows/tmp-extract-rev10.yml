@@ -1,0 +1,30 @@
+name: tmp-extract-rev10
+on:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: [".github/workflows/tmp-extract-rev10.yml"]
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+      - name: Extract rev10
+        run: |
+          set -eux
+          echo "534c52bca9dcbb9b7664be620b4504c180f44d1ca1f7a66832b123c2287dfcca  snapmaker-durable-step3-rev10-build-repo.zip" | sha256sum -c -
+          unzip -l snapmaker-durable-step3-rev10-build-repo.zip
+          rm -rf /tmp/rev10 && mkdir -p /tmp/rev10
+          unzip -o snapmaker-durable-step3-rev10-build-repo.zip -d /tmp/rev10
+          if [ -d /tmp/rev10/build-repo ]; then SRC=/tmp/rev10/build-repo; else SRC=/tmp/rev10; fi
+          cp -a "$SRC"/. ./
+          rm -rf build-repo snapmaker-durable-step3-rev10-build-repo.zip .github/workflows/tmp-extract-rev10.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Extraction rev10 etape3 durable (sources build-repo a la racine)"
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
