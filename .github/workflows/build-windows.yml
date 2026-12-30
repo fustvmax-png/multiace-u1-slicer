@@ -50,7 +50,7 @@ jobs:
           New-Item -ItemType Directory -Force snap-src/resources/multiace/python | Out-Null
           Expand-Archive -Force python-embed.zip snap-src/resources/multiace/python
           if (-not (Test-Path snap-src/resources/multiace/python/python.exe)) { Write-Error 'python.exe missing after extract'; exit 1 }
-          if (-not (Test-Path snap-src/resources/multiace/multiace_direct_prepare.py)) { Write-Error 'direct launch runner missing'; exit 1 }
+          if (-not (Test-Path snap-src/resources/multiace/multiace_direct_prepare.py)) { Write-Error 'direct launch runner missing'; exit 1 }; if (-not (Test-Path snap-src/resources/multiace/ace_photo.jpg)) { Write-Error 'rev10 ace_photo.jpg missing'; exit 1 }; if (-not (Test-Path snap-src/resources/multiace/u1_printer.png)) { Write-Error 'rev10 u1_printer.png missing'; exit 1 }
           & snap-src/resources/multiace/python/python.exe --version
           & snap-src/resources/multiace/python/python.exe -m py_compile snap-src/resources/multiace/multiace_direct_prepare.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
