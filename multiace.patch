@@ -1379,7 +1379,7 @@ index d8d4bd4..18da001 100644
 +            note->Wrap(FromDIP(380));
 +            sizer->Add(note, 0, wxALL, FromDIP(8));
 +        }
-+        auto* close_btn = new wxButton(&dlg, wxID_CANCEL,
++        auto* buttons = new wxBoxSizer(wxHORIZONTAL); auto* save_btn = new wxButton(&dlg, wxID_SAVE); auto* load_btn = new wxButton(&dlg, wxID_OPEN); auto* unload_btn = new wxButton(&dlg, wxID_REMOVE); auto* close_btn = new wxButton(&dlg, wxID_CANCEL, wxString::FromUTF8("Enregistrer")); auto* load_btn = new wxButton(&dlg, wxID_ANY, wxString::FromUTF8("Charger")); auto* unload_btn = new wxButton(&dlg, wxID_ANY, wxString::FromUTF8("Décharger")); auto* close_btn = new wxButton(&dlg, wxID_CANCEL,
 +                                       wxString::FromUTF8("Fermer"));
 +        save_btn->Enable(is_ace);
 +        load_btn->Enable(is_ace && lane.ready && !m_view.swap_in_progress);
@@ -4182,7 +4182,7 @@ index e8894df..2ab9789 100644
 +        else
 +            request_cancel(false);
 +    });
-+    dlg.Bind(wxEVT_CLOSE, [&](wxCloseEvent& event) {
++    dlg.Bind(wxEVT_CLOSE_WINDOW, [&](wxCloseEvent& event) {
 +        if (!running) {
 +            event.Skip();
 +            return;
