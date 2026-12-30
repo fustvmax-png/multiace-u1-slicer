@@ -730,3 +730,101 @@ mise à jour rev15 inchangés ; `kCurrentRev = 16`).
   / Queue du site MultiACE et sur l'imprimante, miniature et
   options gardées, lancement depuis Print Hub ; Head et Normal
   ensuite. Tant que ce test n'est pas fait : piste, pas « réglé ».
+
+## Rev17 — Ouverture 3MF MakerWorld / Bambu convertie pour la U1 (2026-12-30)
+
+Demande Fabrice : ouvrir un fichier 3MF MakerWorld/Bambu d'origine
+sur le plateau, conversion automatique Snapmaker U1 comme les
+convertisseurs existants, sans casser le projet ni le fichier.
+
+- **Parcours vérifiés dans le code 2.4.3** : **glisser le fichier
+  sur le plateau** (plateau vide ou non), bouton Ajouter, Fichier >
+  Ouvrir, projets récents et double-clic convertissent toujours un
+  projet Bambu (lecture seule de `project_settings.config` avant le
+  choix projet/géométrie d'origine, qui présélectionne la géométrie
+  seule sur plateau non vide et aurait sauté la conversion). ZIP
+  contenant un projet : même parcours que le glisser-déposer.
+  Fichier déjà Snapmaker U1 ou autre imprimante non Bambu (même avec
+  un filament « Bambu PLA » ou un preset « @BBL ») : **aucun
+  changement**, parcours d'origine exact. Import géométrie seule
+  (Fichier > Import) : parcours d'origine gardé, sans conversion,
+  c'est la porte de sortie si on veut juste les objets. Plusieurs
+  3MF glissés ensemble : le premier est converti, les suivants
+  entrent en géométrie seule (origine) — glisser les fichiers
+  MakerWorld un par un pour tout convertir.
+- **Conversion en mémoire, avant sélection des presets** (même
+  endroit que l'import d'origine, aucun fichier temporaire) :
+  objets, plateaux, couleurs/peinture (indices filaments inchangés)
+  et réglages du projet compatibles gardés (couches, murs,
+  remplissage, supports, vitesses, températures/débit filaments,
+  Full Spectrum). Chaque plateau est recentré sur le plateau U1
+  (256 ou 180 → 270, H2 plus grand recentré et signalé, pas entre
+  plateaux 1,2 × taille comme l'origine, multi-plateaux compris ;
+  appartenance d'un objet à son plateau déduite géométriquement
+  comme l'origine ; tour de purge recentrée elle aussi, ses
+  coordonnées sont relatives au plateau). Profil
+  imprimante = profil Snapmaker U1 de l'utilisateur s'il est
+  sélectionné (variante buse et réglages personnels gardés), sinon
+  le profil système « Snapmaker U1 (0.4 nozzle) » ; toutes les clés
+  imprimante (G-code machine, plateau, limites, têtes) viennent de
+  ce profil, identifiants d'hôte jamais copiés dans le projet.
+  Preset imprimante Bambu embarqué retiré, presets
+  processus/filament embarqués assainis comme le projet.
+- **Incompatibles retirés et dits dans un résumé** affiché une fois
+  le projet sur le plateau (gardé / à vérifier) : G-code machine et
+  filament Bambu (macros AMS seulement, G-code filament générique
+  gardé), mapping et volumes de purge AMS, volume de purge Bambu
+  (valeur par défaut reprise, à vérifier), listes de compatibilité
+  Bambu, script de post-traitement (jamais exécuté), découpage
+  Bambu contenu dans le fichier et ses statistiques (re-découper),
+  G-code personnalisé Bambu des plateaux (pauses et changements de
+  couleur gardés), plateau Bambu hors U1 adapté par plateau
+  (Cool/Engineering/Supertack → High Temp, Textured Cool →
+  Textured PEI, température à vérifier), buse d'origine différente
+  de la U1, objet plus grand
+  que 270³, plus de 16 couleurs, chambre chauffée et timelapse
+  Bambu signalés. Taille de plateau d'origine inconnue : positions
+  gardées et signalées, jamais devinées. Aucun profil U1 trouvé :
+  fichier ouvert sans conversion, message clair, rien cassé.
+- **Bobines ACE selon l'installation** : le résumé propose
+  **MultiACE Sync** (fenêtre existante, toutes les voies
+  Multi/Head/Normal, attribution par couleur la plus proche) ou
+  **Plus tard** ; annuler la Sync garde les couleurs du projet,
+  peinture intacte. Aucune lecture imprimante sans ce clic.
+- **Fichier d'origine jamais modifié** : lecture seule, conversion
+  en mémoire, projet renommé « nom - U1 » après chargement pour
+  qu'enregistrer écrive un nouveau fichier à côté, jamais par-dessus
+  l'original MakerWorld.
+- Cœur pur `overlay/src/libslic3r/MultiAceConvert3mf.hpp`
+  (détection, translations plateaux, incompatibles, résumé FR),
+  adaptateur dans `Plater::priv::load_files` + lecture préalable
+  dans `open_3mf_file` / `load_project` ; `kCurrentRev = 17`.
+  Sync, fenêtre impression, lancement direct, envoi en file,
+  séchage et mise à jour rev15/rev16 inchangés (diff patch confiné
+  à l'ouverture 3MF + liste d'en-têtes). Principes repris des
+  convertisseurs existants (identité imprimante remplacée par le
+  profil U1 de référence, réglages du créateur gardés, fichier
+  « - U1 », conversion locale sans envoi sur un serveur, vérifier
+  avant d'imprimer), aucun code copié ; ici en plus les bobines ACE
+  de l'installation via MultiACE Sync, pas un remappage 4 slots.
+- Tests simulation verts : `tests/test_multiace_convert3mf.cpp`
+  (X1C 4 couleurs, P1S 4 plateaux + tour de purge, A1 mini 180,
+  H2D plus grand que la U1, modèle inconnu, incompatibles complets,
+  G-code générique gardé, déjà U1 / non Bambu / imprimante tierce
+  avec filament Bambu intacts, plateau même taille) +
+  `tests/test_3mf_fixtures.py` (vrais fichiers .3mf variés
+  construits et relus, original byte-identique) +
+  `tests/test_convert_paths.py` (glisser plateau vide/non vide,
+  ouvrir, récents, import géométrie, multi-fichiers, ZIP, nom
+  « - U1 ») + toute la suite rev16. Patch vérifié applicable sur
+  Snapmaker Orca 2.4.3 (`git apply --check` sur arbre propre).
+  Rien compilé (slicer), rien publié, en attente du test rev16.
+- À prouver en vrai : glisser un 3MF MakerWorld X1/P1 multicolore
+  sur le plateau (objets recentrés, profil U1 affiché, couleurs et
+  peinture gardées, résumé juste), même chose plateau déjà occupé,
+  MultiACE Sync depuis le résumé puis découpage et petite pièce
+  surveillée, fichier multi-plateaux (tour de purge sur chaque
+  plateau), fichier A1 mini, enregistrer = nouveau fichier
+  « - U1 » et original inchangé, rouvrir un projet U1 = aucun
+  résumé ni changement. Tant que ce test n'est pas fait : piste,
+  pas « réglé ».
