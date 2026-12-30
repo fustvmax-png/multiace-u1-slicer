@@ -236,7 +236,7 @@ diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
 index d8d4bd4..18da001 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
-@@ -72,6 +72,21 @@
+@@ -72,6 +72,24 @@
  #include "ConfigWizard.hpp"
  #include "Widgets/WebView.hpp"
  #include "DailyTips.hpp"
@@ -251,6 +251,9 @@ index d8d4bd4..18da001 100644
 +#include <wx/spinctrl.h>
 +#include <wx/stattext.h>
 +#include <wx/textdlg.h>
++#include <wx/image.h>
++#include "libslic3r/Utils.hpp" // MultiACE rev10 resources_dir
++#include <boost/filesystem.hpp>
 +#include <wx/timer.h>
 +#include <atomic>
 +#include <cmath>
@@ -258,13 +261,13 @@ index d8d4bd4..18da001 100644
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +106,674 @@
+@@ -91,6 +109,1235 @@
  namespace Slic3r {
  namespace GUI {
  
 +
 +// ---------------------------------------------------------------------------
-+// MultiACE durable rev8: native ACE panel docked at the right of the
++// MultiACE durable rev8+rev10: native ACE panel docked at the right of the
 +// Device tab. The stock Device page is a compiled Flutter web page
 +// (flutter_web/device_control) filling the whole tab: there is no
 +// native filament widget to swap, and hiding its 4 heads would mean
@@ -284,13 +287,13 @@ index d8d4bd4..18da001 100644
 +    explicit MultiAceDevicePanel(wxWindow* parent)
 +        : wxPanel(parent, wxID_ANY), m_alive(std::make_shared<std::atomic<bool>>(true))
 +    {
-+        SetBackgroundColour(wxColour(243, 245, 247));
-+        SetMinSize(wxSize(FromDIP(360), -1));
++        SetBackgroundColour(wxColour(24, 26, 29)); // Android dark
++        SetMinSize(wxSize(FromDIP(540), -1)); // rev10: ACE 1/2 side by side
 +        auto* sizer = new wxBoxSizer(wxVERTICAL);
 +        auto* header = new wxBoxSizer(wxHORIZONTAL);
 +        m_title = new wxStaticText(this, wxID_ANY,
 +            wxString::FromUTF8("MultiACE — bobines"));
-+        m_title->SetForegroundColour(wxColour(25, 33, 44));
++        m_title->SetForegroundColour(wxColour(255, 255, 255));
 +        wxFont font = m_title->GetFont();
 +        font.SetWeight(wxFONTWEIGHT_BOLD);
 +        font.SetPointSize(font.GetPointSize() + 2);
@@ -303,11 +306,11 @@ index d8d4bd4..18da001 100644
 +        sizer->Add(header, 0, wxEXPAND);
 +        m_status = new wxStaticText(this, wxID_ANY, wxString::FromUTF8(
 +            "Lecture de l'imprimante…"));
-+        m_status->SetForegroundColour(wxColour(70, 82, 96));
++        m_status->SetForegroundColour(wxColour(180, 190, 200));
 +        sizer->Add(m_status, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
 +                   FromDIP(10));
 +        m_canvas = new wxScrolledWindow(this, wxID_ANY);
-+        m_canvas->SetBackgroundColour(wxColour(243, 245, 247));
++        m_canvas->SetBackgroundColour(wxColour(24, 26, 29));
 +        m_canvas->SetBackgroundStyle(wxBG_STYLE_PAINT);
 +        m_canvas->SetScrollRate(0, FromDIP(24));
 +        m_canvas->Bind(wxEVT_PAINT, [this](wxPaintEvent&) { paint(); });
@@ -457,6 +460,13 @@ index d8d4bd4..18da001 100644
 +                        normal.parsed.lanes.push_back(lane);
 +                    }
 +                    normal.dryer_active.assign(multiace::kMaxAce, false);
++                    normal.dryer_known.assign(multiace::kMaxAce, false);
++                    normal.dryer_temp_c.assign(multiace::kMaxAce, NAN);
++                    normal.dryer_target_c.assign(multiace::kMaxAce, NAN);
++                    normal.dryer_remaining_s.assign(multiace::kMaxAce, -1);
++                    normal.humidity_pct.assign(multiace::kMaxAce, NAN);
++                    normal.ace_temp_c.assign(multiace::kMaxAce, NAN);
++                    normal.loaded_head.assign(normal.parsed.lanes.size(), -1);
 +                    view = normal;
 +                } else {
 +                    error = "U1 injoignable ou multiACE absent.";
@@ -486,7 +496,7 @@ index d8d4bd4..18da001 100644
 +                                         "bobine utilisée tourne.")
 +                    : wxString::FromUTF8(
 +                          "Clique une bobine : modifier, charger, "
-+                          "décharger, sécher."));
++                          "décharger. Sécher : bouton sous chaque ACE."));
 +                m_canvas->Refresh();
 +            });
 +        }).detach();
@@ -536,116 +546,718 @@ index d8d4bd4..18da001 100644
 +        return out;
 +    }
 +
++    // Rev10 (Fabrice 2026-12-30, capture U1 Home): exact Android
++    // MultiAceProLiveView composition in its 945-wide virtual
++    // space, scaled to the panel: dark studio background, ACE
++    // photo(s) side by side on top (ace_photo, same image, brand
++    // masked as Android), true-color spools opaque over the bays,
++    // ACE pill with temperature, T/slot + material labels, orange
++    // frame + rotating stripes only on the spool really printing,
++    // filament paths down to the white U1 drawing (u1_photo, same
++    // image) below, T1-T4 badges, status pill, bottom T chips.
++    // No frame/card border around the printer or the ACEs: the
++    // drawings sit directly on the dark background. One separate
++    // dryer row per ACE under its photo (Android dryerRow).
++    wxBitmap scaled_image(const char* name, int width, int height,
++                          wxBitmap& cache, int& cache_width)
++    {
++        if (cache.IsOk() && cache_width == width)
++            return cache;
++        static bool handlers = false;
++        if (!handlers) {
++            wxInitAllImageHandlers();
++            handlers = true;
++        }
++        const boost::filesystem::path path =
++            boost::filesystem::path(Slic3r::resources_dir()) /
++            "multiace" / name;
++        wxImage image;
++        if (image.LoadFile(wxString::FromUTF8(path.string())) &&
++            image.IsOk()) {
++            cache = wxBitmap(image.Scale(std::max(width, 1),
++                                         std::max(height, 1),
++                                         wxIMAGE_QUALITY_HIGH));
++            cache_width = width;
++        }
++        return cache;
++    }
++
 +    void paint()
 +    {
 +        wxAutoBufferedPaintDC dc(m_canvas);
 +        m_canvas->DoPrepareDC(dc);
-+        dc.SetBackground(wxBrush(wxColour(243, 245, 247)));
-+        dc.Clear();
++        const wxSize size = m_canvas->GetClientSize();
++        const double scale = size.x / 945.0;
++        auto X = [&](double v) { return int(v * scale); };
++        // Dark studio background, Android gradient 68 -> 34.
++        for (int y = 0; y < size.y + X(400); y += std::max(X(6), 1)) {
++            const double f = size.y > 0 ? double(y) / (size.y + X(400)) : 0;
++            const int shade = int(68 - 34 * std::min(f, 1.0));
++            dc.SetPen(wxPen(wxColour(shade, shade + 1, shade + 4), 1));
++            dc.SetBrush(wxBrush(wxColour(shade, shade + 1, shade + 4)));
++            dc.DrawRectangle(0, y, size.x, std::max(X(6), 1) + 1);
++        }
 +        m_hit.clear();
++        m_dry_hit.clear();
 +        if (!m_have_view)
 +            return;
-+        const wxSize size = m_canvas->GetClientSize();
-+        const int margin = FromDIP(10);
-+        const int box_w = size.x - 2 * margin;
-+        int y = margin;
-+        wxFont title_font = GetFont();
-+        title_font.SetWeight(wxFONTWEIGHT_BOLD);
-+        title_font.SetPointSize(title_font.GetPointSize() + 1);
-+        wxFont label_font = GetFont();
-+        for (const Group& group : groups()) {
-+            const int cols = 4;
-+            const int rows = (static_cast<int>(group.lanes.size()) + cols - 1) / cols;
-+            const int cell_w = (box_w - FromDIP(16)) / cols;
-+            const int cell_h = FromDIP(96);
-+            const int box_h = FromDIP(38) + rows * cell_h + FromDIP(8);
-+            dc.SetPen(wxPen(wxColour(35, 42, 52), 1));
-+            dc.SetBrush(wxBrush(wxColour(35, 42, 52)));
-+            dc.DrawRoundedRectangle(margin, y, box_w, box_h, FromDIP(12));
-+            dc.SetFont(title_font);
-+            dc.SetTextForeground(wxColour(255, 255, 255));
-+            std::string title = group.title;
-+            if (group.unit >= 0 && group.unit < static_cast<int>(m_view.dryer_active.size()) &&
-+                m_view.dryer_active[group.unit])
-+                title += " · séchage en cours";
-+            dc.DrawText(wxString::FromUTF8(title), margin + FromDIP(12),
-+                        y + FromDIP(9));
-+            for (size_t n = 0; n < group.lanes.size(); ++n) {
-+                const int lane_idx = group.lanes[n];
-+                const multiace::Lane& lane = m_view.parsed.lanes[lane_idx];
-+                const int cx = margin + FromDIP(8) +
-+                               int(n % cols) * cell_w + cell_w / 2;
-+                const int cy = y + FromDIP(38) + int(n / cols) * cell_h +
-+                               FromDIP(34);
-+                const int radius = std::min(cell_w / 2 - FromDIP(8), FromDIP(30));
-+                const bool loaded = std::find(m_view.loaded_lanes.begin(),
-+                                              m_view.loaded_lanes.end(),
-+                                              lane_idx) !=
-+                                    m_view.loaded_lanes.end();
-+                const bool active = lane_idx == m_view.active_lane;
-+                if (loaded || active) {
-+                    dc.SetPen(wxPen(wxColour(35, 200, 110), FromDIP(3)));
-+                    dc.SetBrush(*wxTRANSPARENT_BRUSH);
-+                    dc.DrawCircle(cx, cy, radius + FromDIP(4));
-+                }
-+                // Spool: true color winding, dark hub, rotating
-+                // spokes only for the spool really printing.
-+                dc.SetPen(wxPen(wxColour(230, 234, 238), 1));
-+                dc.SetBrush(wxBrush(lane.ready ? lane_colour(lane)
-+                                               : wxColour(90, 98, 108)));
-+                dc.DrawCircle(cx, cy, radius);
-+                dc.SetPen(wxPen(wxColour(0, 0, 0), 1));
-+                for (int ring = 1; ring <= 2; ++ring) {
-+                    dc.SetBrush(*wxTRANSPARENT_BRUSH);
-+                    dc.DrawCircle(cx, cy, radius * ring / 3);
-+                }
-+                const double base = active ? m_angle * 3.14159265 / 180.0 : 0.6;
-+                dc.SetPen(wxPen(wxColour(25, 30, 38), FromDIP(3)));
-+                for (int spoke = 0; spoke < 3; ++spoke) {
-+                    const double a = base + spoke * 2.094;
-+                    dc.DrawLine(cx, cy,
-+                                cx + int(std::cos(a) * radius * 0.82),
-+                                cy + int(std::sin(a) * radius * 0.82));
-+                }
-+                dc.SetPen(wxPen(wxColour(25, 30, 38), 1));
-+                dc.SetBrush(wxBrush(wxColour(25, 30, 38)));
-+                dc.DrawCircle(cx, cy, std::max(radius / 4, FromDIP(6)));
-+                dc.SetFont(label_font);
-+                dc.SetTextForeground(wxColour(225, 232, 238));
-+                std::string label = lane.ready && lane.material
-+                                        ? *lane.material
-+                                        : lane.ready ? "?" : "vide";
-+                if (lane.weight_g)
-+                    label += " · " +
-+                             std::to_string(int(*lane.weight_g + 0.5)) + " g";
-+                const wxString wx_label = wxString::FromUTF8(label);
-+                dc.DrawText(wx_label,
-+                            cx - dc.GetTextExtent(wx_label).x / 2,
-+                            cy + radius + FromDIP(6));
-+                if (active) {
-+                    const wxString action = wxString::FromUTF8("En action");
-+                    dc.SetTextForeground(wxColour(80, 230, 160));
-+                    dc.DrawText(action,
-+                                cx - dc.GetTextExtent(action).x / 2,
-+                                cy + radius + FromDIP(24));
-+                }
-+                m_hit.push_back({wxRect(cx - cell_w / 2, cy - radius - FromDIP(6),
-+                                        cell_w, cell_h),
-+                                 lane_idx});
-+            }
-+            y += box_h + FromDIP(12);
++        auto font = [&](double virtual_px, bool bold) {
++            wxFont f = GetFont();
++            f.SetPixelSize(std::max(int(virtual_px * scale), 8));
++            if (bold)
++                f.SetWeight(wxFONTWEIGHT_BOLD);
++            return f;
++        };
++        auto text_center = [&](const wxString& text, double cx, double cy,
++                               double virtual_px, bool bold,
++                               const wxColour& colour) {
++            dc.SetFont(font(virtual_px, bold));
++            dc.SetTextForeground(colour);
++            const wxSize ext = dc.GetTextExtent(text);
++            dc.DrawText(text, X(cx) - ext.x / 2, X(cy) - ext.y / 2);
++        };
++        auto pill = [&](double cx, double cy, double w, double h,
++                        const wxColour& fill, bool orange_border) {
++            dc.SetPen(orange_border
++                          ? wxPen(wxColour(245, 165, 60),
++                                  std::max(X(3), 1))
++                          : wxPen(fill, 1));
++            dc.SetBrush(wxBrush(fill));
++            dc.DrawRoundedRectangle(X(cx - w / 2), X(cy - h / 2), X(w),
++                                    X(h), X(h / 2));
++        };
++        auto shade_colour = [](const wxColour& c, double factor) {
++            auto cl = [](double v) {
++                return int(std::max(0.0, std::min(255.0, v)));
++            };
++            return wxColour(cl(c.Red() * factor), cl(c.Green() * factor),
++                            cl(c.Blue() * factor));
++        };
++
++        const std::vector<Group> all_groups = groups();
++        std::vector<Group> ace_groups;
++        Group feeder_group{"", -1, {}};
++        for (const Group& g : all_groups) {
++            if (g.unit >= 0)
++                ace_groups.push_back(g);
++            else
++                feeder_group = g;
 +        }
-+        if (m_canvas->GetVirtualSize().y != y)
-+            m_canvas->SetVirtualSize(size.x, y);
++        const int ace_count = int(ace_groups.size());
++        const bool origin_panel = !feeder_group.lanes.empty() &&
++                                  ace_count > 0 &&
++                                  m_view.parsed.mode == multiace::Mode::Head;
++        const int active_head =
++            m_view.active_lane >= 0 &&
++                    m_view.active_lane <
++                        int(m_view.loaded_head.size())
++                ? m_view.loaded_head[m_view.active_lane]
++                : -1;
++
++        // Status pill (Android drawStatus), top center.
++        std::string status;
++        if (m_view.swap_in_progress)
++            status = active_head >= 0
++                         ? "Changement bobine · T" +
++                               std::to_string(active_head + 1)
++                         : "Changement de bobine…";
++        else if (m_view.printing && active_head >= 0) {
++            status = "Impression · T" + std::to_string(active_head + 1) +
++                     " en action";
++            const auto& lane = m_view.parsed.lanes[m_view.active_lane];
++            if (lane.material && !lane.material->empty())
++                status += " · " + *lane.material;
++        } else if (m_view.printing)
++            status = "Impression en cours";
++        if (!status.empty()) {
++            const wxString wx_status = wxString::FromUTF8(status);
++            dc.SetFont(font(25, true));
++            const double w = std::min(
++                921.0, dc.GetTextExtent(wx_status).x / scale + 42);
++            pill(472.5, 33, w, 42, wxColour(8, 35, 27), false);
++            text_center(wx_status, 472.5, 33, 25, true,
++                        wxColour(255, 255, 255));
++        }
++
++        // Android acePlacement table (945 virtual, 400x258 ACE).
++        auto ace_placement = [&](int order) {
++            struct P { double x, y, s; };
++            if (origin_panel && ace_count == 1) return P{495, 62, 1.02};
++            if (origin_panel && ace_count == 2)
++                return order == 0 ? P{240, 62, 0.82} : P{575, 62, 0.82};
++            if (origin_panel && ace_count == 3) {
++                if (order == 0) return P{240, 54, 0.82};
++                if (order == 1) return P{575, 54, 0.82};
++                return P{407.5, 338, 0.82};
++            }
++            if (ace_count <= 1) return P{182.5, 62, 1.45};
++            if (ace_count == 2)
++                return order == 0 ? P{42, 62, 1.02} : P{495, 62, 1.02};
++            if (order == 0) return P{42, 54, 0.98};
++            if (order == 1) return P{511, 54, 0.98};
++            if (order == 2 && ace_count == 3) return P{276.5, 338, 0.98};
++            if (order == 2) return P{42, 338, 0.98};
++            return P{511, 338, 0.98};
++        };
++        const int ace_rows = ace_count <= 2 ? 1 : 2;
++        // Dryer row under each ACE row shifts the printer down.
++        const double dry_shift = ace_count > 0 ? 54.0 * ace_rows : 0;
++        double printer_y = 352, printer_scale = 1.08;
++        if (origin_panel && ace_count == 2) {
++            printer_y = 462; printer_scale = 0.88;
++        } else if (ace_count == 0) {
++            printer_y = 430; printer_scale = 1.0;
++        } else if (ace_count == 1) {
++            printer_y = 462; printer_scale = 0.96;
++        } else if (ace_count >= 3) {
++            printer_y = 612; printer_scale = 0.88;
++        }
++        printer_y += dry_shift;
++        const double printer_w = 725 * printer_scale;
++        const double printer_h = 594 * printer_scale;
++        const double printer_x = (945 - printer_w) / 2;
++
++        // Filament paths first (under ACE labels and printer top):
++        // loaded spools to their head, active one dotted/animated.
++        auto draw_path = [&](double sx, double sy, double ex, double ey,
++                             const wxColour& colour, bool active) {
++            std::vector<wxPoint> pts;
++            for (int i = 0; i <= 24; ++i) {
++                const double t = i / 24.0;
++                const double mt = 1 - t;
++                const double cx1 = sx, cy1 = sy + 92;
++                const double cx2 = ex, cy2 = ey - 70;
++                const double px = mt * mt * mt * sx +
++                                  3 * mt * mt * t * cx1 +
++                                  3 * mt * t * t * cx2 + t * t * t * ex;
++                const double py = mt * mt * mt * sy +
++                                  3 * mt * mt * t * cy1 +
++                                  3 * mt * t * t * cy2 + t * t * t * ey;
++                pts.push_back(wxPoint(X(px), X(py)));
++            }
++            dc.SetPen(wxPen(wxColour(205, 212, 220),
++                            std::max(X(active ? 7 : 5), 1)));
++            dc.DrawLines(int(pts.size()), pts.data());
++            dc.SetPen(wxPen(colour, std::max(X(active ? 3.4 : 2.2), 1)));
++            dc.DrawLines(int(pts.size()), pts.data());
++            if (active) {
++                for (int k = 0; k < 7; ++k) {
++                    const double t = std::fmod(m_angle / 360.0 + k / 7.0,
++                                               1.0);
++                    const int idx = std::min(int(t * 24), 24);
++                    dc.SetPen(wxPen(colour, 1));
++                    dc.SetBrush(wxBrush(colour));
++                    dc.DrawCircle(pts[idx], std::max(X(4), 2));
++                }
++            }
++        };
++        const double head_centers[4] = {251, 316, 381, 452};
++        for (int order = 0; order < ace_count; ++order) {
++            const auto p = ace_placement(order);
++            for (int lane_idx : ace_groups[order].lanes) {
++                const auto& lane = m_view.parsed.lanes[lane_idx];
++                const int head = lane_idx < int(m_view.loaded_head.size())
++                                     ? m_view.loaded_head[lane_idx]
++                                     : -1;
++                if (head < 0 || lane.slot < 0 || lane.slot > 3)
++                    continue;
++                const double sx =
++                    p.x + multiace::kSpoolCenterX[lane.slot] * 400 * p.s;
++                const double sy = p.y + 260 * p.s;
++                const double ex =
++                    printer_x + head_centers[head] * printer_scale;
++                const double ey = printer_y + 30 * printer_scale;
++                draw_path(sx, sy, ex, ey, lane_colour(lane),
++                          lane_idx == m_view.active_lane);
++            }
++        }
++
++        // ACE photos, no border/card around them.
++        for (int order = 0; order < ace_count; ++order) {
++            const Group& group = ace_groups[order];
++            const auto p = ace_placement(order);
++            const double w = 400 * p.s, h = 258 * p.s;
++            wxBitmap bmp = scaled_image("ace_photo.jpg", X(w), X(h),
++                                        m_ace_bmp, m_ace_bmp_w);
++            if (bmp.IsOk())
++                dc.DrawBitmap(bmp, X(p.x), X(p.y), false);
++            else {
++                dc.SetPen(wxPen(wxColour(28, 31, 38), 1));
++                dc.SetBrush(wxBrush(wxColour(28, 31, 38)));
++                dc.DrawRectangle(X(p.x), X(p.y), X(w), X(h));
++            }
++            // Brand on the photo masked, as Android.
++            dc.SetPen(wxPen(wxColour(45, 49, 56), 1));
++            dc.SetBrush(wxBrush(wxColour(45, 49, 56)));
++            dc.DrawRoundedRectangle(
++                X(p.x + 272 * p.s), X(p.y + 146 * p.s), X(122 * p.s),
++                X(26 * p.s), X(8 * p.s));
++            // Spools opaque over the bays, true colors.
++            for (int slot = 0; slot < 4; ++slot) {
++                int lane_idx = -1;
++                for (int idx : group.lanes)
++                    if (m_view.parsed.lanes[idx].slot == slot)
++                        lane_idx = idx;
++                const double bay_x =
++                    p.x + multiace::kBayLeft[slot] * w;
++                const double bay_w =
++                    (multiace::kBayRight[slot] -
++                     multiace::kBayLeft[slot]) * w;
++                const double bay_y = p.y + multiace::kBayTop * h;
++                const double bay_h =
++                    (multiace::kBayBottom - multiace::kBayTop) * h;
++                dc.SetPen(wxPen(wxColour(13, 17, 23), 1));
++                dc.SetBrush(wxBrush(wxColour(13, 17, 23)));
++                dc.DrawRoundedRectangle(X(bay_x), X(bay_y), X(bay_w),
++                                        X(bay_h), X(8 * p.s));
++                const double spool_x =
++                    p.x + multiace::kSpoolLeft[slot] * w - 7 * p.s;
++                const double spool_w =
++                    (multiace::kSpoolRight[slot] -
++                     multiace::kSpoolLeft[slot]) * w + 14 * p.s;
++                const double spool_y =
++                    p.y + multiace::kSpoolTop * h - 11 * p.s;
++                const double spool_h =
++                    (multiace::kSpoolBottom - multiace::kSpoolTop) * h +
++                    14 * p.s;
++                const bool ready =
++                    lane_idx >= 0 && m_view.parsed.lanes[lane_idx].ready;
++                const int head =
++                    lane_idx >= 0 &&
++                            lane_idx < int(m_view.loaded_head.size())
++                        ? m_view.loaded_head[lane_idx]
++                        : -1;
++                const bool active = lane_idx >= 0 &&
++                                    lane_idx == m_view.active_lane;
++                if (!ready) {
++                    dc.SetPen(wxPen(wxColour(42, 49, 59), 1));
++                    dc.SetBrush(wxBrush(wxColour(42, 49, 59)));
++                    dc.DrawRoundedRectangle(
++                        X(spool_x), X(spool_y + 8 * p.s), X(5 * p.s),
++                        X(spool_h - 8 * p.s), X(3 * p.s));
++                    dc.DrawRoundedRectangle(
++                        X(spool_x + spool_w - 5 * p.s),
++                        X(spool_y + 8 * p.s), X(5 * p.s),
++                        X(spool_h - 8 * p.s), X(3 * p.s));
++                } else {
++                    const wxColour base =
++                        lane_colour(m_view.parsed.lanes[lane_idx]);
++                    // Dark flanges, then filament bands (Android
++                    // cylindrical shading, center = true color).
++                    dc.SetPen(wxPen(wxColour(17, 20, 25), 1));
++                    dc.SetBrush(wxBrush(wxColour(17, 20, 25)));
++                    dc.DrawRoundedRectangle(
++                        X(spool_x), X(spool_y - 4 * p.s), X(9 * p.s),
++                        X(spool_h + 4 * p.s), X(5 * p.s));
++                    dc.DrawRoundedRectangle(
++                        X(spool_x + spool_w - 9 * p.s),
++                        X(spool_y - 4 * p.s), X(9 * p.s),
++                        X(spool_h + 4 * p.s), X(5 * p.s));
++                    const double body_x = spool_x + 7 * p.s;
++                    const double body_w = spool_w - 14 * p.s;
++                    for (int band = 0; band < 30; ++band) {
++                        const double f = band / 29.0;
++                        const double light =
++                            0.58 + 0.58 * std::sin(3.14159265 *
++                                                   std::pow(f, 0.78));
++                        const wxColour c = shade_colour(base, light);
++                        dc.SetPen(wxPen(c, 1));
++                        dc.SetBrush(wxBrush(c));
++                        dc.DrawRectangle(
++                            X(body_x + band * body_w / 30), X(spool_y),
++                            X(body_w / 30) + 1, X(spool_h));
++                    }
++                    // Filament stripes; only the active spool moves.
++                    dc.SetClippingRegion(X(body_x), X(spool_y), X(body_w),
++                                         X(spool_h));
++                    const double offset =
++                        active ? std::fmod(m_angle / 3.0, 13.0) : 0;
++                    dc.SetPen(wxPen(active ? wxColour(255, 255, 255)
++                                           : wxColour(0, 0, 0),
++                                    std::max(X(1.4 * p.s), 1)));
++                    for (double lx = body_x - 13 * p.s + offset * p.s;
++                         lx < body_x + body_w; lx += 3.4 * p.s)
++                        dc.DrawLine(X(lx), X(spool_y), X(lx),
++                                    X(spool_y + spool_h));
++                    dc.DestroyClippingRegion();
++                    if (!m_view.parsed.lanes[lane_idx].color)
++                        text_center(wxString::FromUTF8("?"),
++                                    spool_x + spool_w / 2,
++                                    spool_y + spool_h / 2, 30 * p.s,
++                                    true, wxColour(35, 38, 44));
++                }
++                // Orange tab + loaded LED on the metal strip.
++                const double tab_x =
++                    p.x + multiace::kSpoolCenterX[slot] * w;
++                const double tab_y = p.y + 140 * p.s;
++                dc.SetPen(wxPen(wxColour(245, 140, 40), 1));
++                dc.SetBrush(wxBrush(wxColour(245, 140, 40)));
++                dc.DrawRoundedRectangle(X(tab_x - 10 * p.s),
++                                        X(tab_y - 4 * p.s), X(20 * p.s),
++                                        X(8 * p.s), X(3 * p.s));
++                const wxColour led = head >= 0
++                                         ? wxColour(120, 255, 170)
++                                         : wxColour(80, 200, 208);
++                dc.SetPen(wxPen(led, 1));
++                dc.SetBrush(wxBrush(led));
++                dc.DrawRoundedRectangle(X(tab_x - 9 * p.s),
++                                        X(tab_y + 7 * p.s), X(18 * p.s),
++                                        X(5 * p.s), X(3 * p.s));
++                // Labels on the dark base: T/slot, material.
++                const std::string label =
++                    head >= 0 ? "T" + std::to_string(head + 1)
++                              : std::to_string(slot + 1);
++                text_center(wxString::FromUTF8(label), tab_x,
++                            p.y + 202 * p.s, 18 * p.s, true,
++                            head >= 0 ? wxColour(255, 196, 110)
++                                      : wxColour(255, 255, 255));
++                std::string material = "Vide";
++                if (ready) {
++                    const auto& lane = m_view.parsed.lanes[lane_idx];
++                    material = lane.material && !lane.material->empty()
++                                   ? *lane.material
++                                   : "?";
++                    if (lane.weight_g)
++                        material += " · " +
++                                    std::to_string(int(*lane.weight_g +
++                                                       0.5)) +
++                                    " g";
++                }
++                text_center(wxString::FromUTF8(material), tab_x,
++                            p.y + 223 * p.s, 15 * p.s, false,
++                            wxColour(226, 232, 240));
++                // Active spool: orange frame + "En action" pill.
++                if (active) {
++                    dc.SetPen(wxPen(wxColour(245, 165, 60),
++                                    std::max(X(4 * p.s), 2)));
++                    dc.SetBrush(*wxTRANSPARENT_BRUSH);
++                    dc.DrawRoundedRectangle(
++                        X(spool_x - 4 * p.s), X(spool_y - 7 * p.s),
++                        X(spool_w + 8 * p.s), X(spool_h + 14 * p.s),
++                        X(14 * p.s));
++                    pill(tab_x, bay_y - 16 * p.s, 104 * p.s, 30 * p.s,
++                         wxColour(6, 60, 44), true);
++                    text_center(wxString::FromUTF8("En action"), tab_x,
++                                bay_y - 16 * p.s, 17 * p.s, true,
++                                wxColour(255, 255, 255));
++                }
++                if (lane_idx >= 0)
++                    m_hit.push_back(
++                        {wxRect(X(bay_x), X(p.y + 15 * p.s), X(bay_w),
++                                X(h - 15 * p.s)),
++                         lane_idx});
++            }
++            // ACE pill with temperature/humidity (Android).
++            std::string ace_text =
++                "ACE " + std::to_string(group.unit + 1);
++            if (group.unit < int(m_view.ace_temp_c.size()) &&
++                !std::isnan(m_view.ace_temp_c[group.unit]))
++                ace_text += " · " +
++                            std::to_string(int(std::lround(
++                                m_view.ace_temp_c[group.unit]))) +
++                            "°C";
++            if (group.unit < int(m_view.humidity_pct.size()) &&
++                !std::isnan(m_view.humidity_pct[group.unit]))
++                ace_text += " · " +
++                            std::to_string(int(std::lround(
++                                m_view.humidity_pct[group.unit]))) +
++                            "%";
++            const bool ace_active =
++                m_view.active_lane >= 0 &&
++                m_view.parsed.lanes[m_view.active_lane].unit == group.unit;
++            pill(p.x + 200 * p.s, p.y + 18 * p.s,
++                 std::max(118.0, double(ace_text.size()) * 11) * p.s,
++                 40 * p.s, wxColour(24, 28, 34), ace_active);
++            text_center(wxString::FromUTF8(ace_text), p.x + 200 * p.s,
++                        p.y + 18 * p.s, 18 * p.s, true,
++                        wxColour(255, 255, 255));
++            if (group.unit < int(m_view.dryer_active.size()) &&
++                m_view.dryer_active[group.unit]) {
++                pill(p.x + 360 * p.s, p.y + 22 * p.s, 54 * p.s,
++                     40 * p.s, wxColour(120, 53, 15), true);
++                text_center(wxString::FromUTF8("♨"), p.x + 360 * p.s,
++                            p.y + 22 * p.s, 20 * p.s, true,
++                            wxColour(255, 255, 255));
++            }
++            // Separate dryer row per ACE, no card/border.
++            const double dry_y = p.y + h + 27;
++            const bool known = group.unit < int(m_view.dryer_known.size()) &&
++                               m_view.dryer_known[group.unit];
++            const bool drying =
++                group.unit < int(m_view.dryer_active.size()) &&
++                m_view.dryer_active[group.unit];
++            std::string dry_text = "♨ Séchage : ";
++            if (known && drying) {
++                dry_text += "en cours";
++                if (!std::isnan(m_view.dryer_temp_c[group.unit])) {
++                    dry_text += " · " +
++                                std::to_string(int(std::lround(
++                                    m_view.dryer_temp_c[group.unit]))) +
++                                " °C";
++                    if (!std::isnan(m_view.dryer_target_c[group.unit]) &&
++                        m_view.dryer_target_c[group.unit] > 0)
++                        dry_text += " / " +
++                                    std::to_string(int(std::lround(
++                                        m_view.dryer_target_c[group.unit]))) +
++                                    " °C";
++                }
++                if (m_view.dryer_remaining_s[group.unit] > 0) {
++                    const int mins =
++                        int(m_view.dryer_remaining_s[group.unit] / 60);
++                    dry_text += " · reste " +
++                                std::to_string(mins / 60) + " h " +
++                                std::to_string(mins % 60) + " min";
++                }
++            } else if (known)
++                dry_text += "arrêté";
++            else
++                dry_text += "état inconnu";
++            dc.SetFont(font(19, true));
++            dc.SetTextForeground(drying ? wxColour(110, 231, 183)
++                                        : wxColour(180, 190, 200));
++            dc.DrawText(wxString::FromUTF8(dry_text), X(p.x + 6),
++                        X(dry_y) - dc.GetTextExtent("Ag").y / 2);
++            const double btn_w = 128, btn_h = 42;
++            const double btn_x = p.x + w - btn_w;
++            const bool enabled = !m_view.swap_in_progress;
++            pill(btn_x + btn_w / 2, dry_y, btn_w, btn_h,
++                 !enabled ? wxColour(70, 78, 86)
++                 : drying ? wxColour(120, 53, 15)
++                          : wxColour(8, 80, 56),
++                 drying && enabled);
++            text_center(wxString::FromUTF8(
++                            multiace::dryer_button_label(known, drying)),
++                        btn_x + btn_w / 2, dry_y, 20, true,
++                        wxColour(255, 255, 255));
++            m_dry_hit.push_back(
++                {wxRect(X(btn_x), X(dry_y - btn_h / 2), X(btn_w),
++                        X(btn_h)),
++                 group.unit});
++        }
++
++        // Origin spools (Head feeders / Normal), vertical, no card.
++        if (!feeder_group.lanes.empty()) {
++            const double panel_x = origin_panel ? 42 : 182.5;
++            const double panel_w = origin_panel
++                                       ? (ace_count == 1 ? 408 : 180)
++                                       : 580;
++            const double panel_y = 62;
++            const int n = int(feeder_group.lanes.size());
++            for (int i = 0; i < n; ++i) {
++                const int lane_idx = feeder_group.lanes[i];
++                const auto& lane = m_view.parsed.lanes[lane_idx];
++                const double cell_w = panel_w / std::max(n, 1);
++                const double cx = panel_x + cell_w * (i + 0.5);
++                const double spool_w = std::min(cell_w - 24, 104.0);
++                const double spool_y = panel_y + 80;
++                const double spool_h = 216;
++                const bool active = lane_idx == m_view.active_lane;
++                const wxColour base = lane_colour(lane);
++                dc.SetPen(wxPen(wxColour(17, 20, 25), 1));
++                dc.SetBrush(wxBrush(wxColour(17, 20, 25)));
++                dc.DrawRoundedRectangle(X(cx - spool_w / 2), X(spool_y),
++                                        X(spool_w), X(12), X(6));
++                dc.DrawRoundedRectangle(X(cx - spool_w / 2),
++                                        X(spool_y + spool_h - 12),
++                                        X(spool_w), X(12), X(6));
++                for (int band = 0; band < 24; ++band) {
++                    const double f = band / 23.0;
++                    const wxColour c = shade_colour(
++                        base, 0.58 + 0.58 * std::sin(3.14159265 *
++                                                     std::pow(f, 0.78)));
++                    dc.SetPen(wxPen(c, 1));
++                    dc.SetBrush(wxBrush(c));
++                    dc.DrawRectangle(
++                        X(cx - spool_w / 2 + 6 +
++                          band * (spool_w - 12) / 24),
++                        X(spool_y + 10), X((spool_w - 12) / 24) + 1,
++                        X(spool_h - 20));
++                }
++                if (active) {
++                    dc.SetPen(wxPen(wxColour(245, 165, 60),
++                                    std::max(X(4), 2)));
++                    dc.SetBrush(*wxTRANSPARENT_BRUSH);
++                    dc.DrawRoundedRectangle(
++                        X(cx - spool_w / 2 - 4), X(spool_y - 4),
++                        X(spool_w + 8), X(spool_h + 8), X(14));
++                    pill(cx, spool_y - 24, 104, 30, wxColour(6, 60, 44),
++                         true);
++                    text_center(wxString::FromUTF8("En action"), cx,
++                                spool_y - 24, 17, true,
++                                wxColour(255, 255, 255));
++                }
++                text_center(wxString::Format("T%d", lane.head + 1), cx,
++                            spool_y + spool_h + 24, 18, true,
++                            wxColour(255, 196, 110));
++                text_center(wxString::FromUTF8(
++                                lane.material && !lane.material->empty()
++                                    ? *lane.material
++                                    : std::string("?")),
++                            cx, spool_y + spool_h + 48, 15, false,
++                            wxColour(226, 232, 240));
++                m_hit.push_back(
++                    {wxRect(X(cx - cell_w / 2), X(panel_y), X(cell_w),
++                            X(spool_h + 120)),
++                     lane_idx});
++            }
++        }
++
++        // White U1 drawing below, no frame around it.
++        dc.SetPen(wxPen(wxColour(0, 0, 0), 1));
++        dc.SetBrush(wxBrush(wxColour(0, 0, 0)));
++        dc.DrawEllipse(X(printer_x + 30 * printer_scale),
++                       X(printer_y + printer_h - 20 * printer_scale),
++                       X(printer_w - 60 * printer_scale),
++                       X(36 * printer_scale));
++        wxBitmap u1 = scaled_image("u1_printer.png", X(printer_w),
++                                   X(printer_h), m_u1_bmp, m_u1_bmp_w);
++        if (u1.IsOk())
++            dc.DrawBitmap(u1, X(printer_x), X(printer_y), true);
++        // T1-T4 badges on the printer (Android drawHeadLabels).
++        for (int head = 0; head < 4; ++head) {
++            const double cx = printer_x + head_centers[head] * printer_scale;
++            const double cy = printer_y + 335 * printer_scale;
++            pill(cx, cy, 50, 38, wxColour(8, 35, 27),
++                 head == active_head);
++            text_center(wxString::Format("T%d", head + 1), cx, cy, 18,
++                        true, wxColour(255, 255, 255));
++        }
++        // White head card in action, as the Android capture.
++        if (active_head >= 0) {
++            const auto& lane = m_view.parsed.lanes[m_view.active_lane];
++            const double cx = printer_x + printer_w / 2;
++            const double cy = printer_y + 210 * printer_scale;
++            dc.SetPen(wxPen(wxColour(210, 215, 220), 1));
++            dc.SetBrush(wxBrush(wxColour(250, 250, 250)));
++            dc.DrawRoundedRectangle(X(cx - 52), X(cy - 62), X(104),
++                                    X(124), X(14));
++            text_center(wxString::FromUTF8(
++                            "T" + std::to_string(active_head + 1) +
++                            (lane.material && !lane.material->empty()
++                                 ? " " + *lane.material
++                                 : "")),
++                        cx, cy - 34, 19, true, wxColour(30, 35, 42));
++            dc.SetPen(wxPen(lane_colour(lane), 1));
++            dc.SetBrush(wxBrush(lane_colour(lane)));
++            dc.DrawCircle(X(cx), X(cy + 22), X(26));
++        }
++        // Bottom T chips with true-color dots (Android file spools).
++        const double chip_y = printer_y + printer_h + 42;
++        const double chip_w = 150, chip_gap = 14;
++        const double chips_left = (945 - (4 * chip_w + 3 * chip_gap)) / 2;
++        for (int head = 0; head < 4; ++head) {
++            int lane_idx = -1;
++            for (size_t i = 0; i < m_view.parsed.lanes.size(); ++i)
++                if (i < m_view.loaded_head.size() &&
++                    m_view.loaded_head[i] == head)
++                    lane_idx = int(i);
++            const double x = chips_left + head * (chip_w + chip_gap);
++            pill(x + chip_w / 2, chip_y, chip_w, 40,
++                 wxColour(8, 35, 27), head == active_head);
++            if (lane_idx >= 0) {
++                const wxColour c =
++                    lane_colour(m_view.parsed.lanes[lane_idx]);
++                dc.SetPen(wxPen(c, 1));
++                dc.SetBrush(wxBrush(c));
++                dc.DrawCircle(X(x + 24), X(chip_y), X(11));
++            }
++            std::string chip = "T" + std::to_string(head + 1);
++            if (lane_idx >= 0 &&
++                m_view.parsed.lanes[lane_idx].material &&
++                !m_view.parsed.lanes[lane_idx].material->empty())
++                chip += " " + *m_view.parsed.lanes[lane_idx].material;
++            text_center(wxString::FromUTF8(chip), x + chip_w / 2 + 12,
++                        chip_y, 19, true, wxColour(255, 255, 255));
++        }
++        const int total_h = X(chip_y + 40);
++        if (m_canvas->GetVirtualSize().y != total_h)
++            m_canvas->SetVirtualSize(size.x, total_h);
 +    }
 +
 +    void on_click(const wxPoint& pos)
 +    {
++        for (const auto& [rect, unit] : m_dry_hit)
++            if (rect.Contains(pos)) {
++                dry_dialog(unit);
++                return;
++            }
 +        for (const auto& [rect, lane_idx] : m_hit)
 +            if (rect.Contains(pos)) {
 +                edit_lane(lane_idx);
 +                return;
 +            }
++    }
++
++    // Separate dryer button per ACE, Android dryerRow flow:
++    // temperature 45/50/55, duration 2/4/6 h, explicit
++    // confirmation, stop per ACE. Stock multiACE commands only,
++    // no decay71 setting touched.
++    void dry_dialog(int unit)
++    {
++        if (unit < 0 || unit >= multiace::kMaxAce)
++            return;
++        if (m_view.swap_in_progress) {
++            wxMessageBox(wxString::FromUTF8(
++                             "Échange de bobine en cours : séchage "
++                             "non envoyé."),
++                         wxString::FromUTF8("MultiACE"), wxOK, this);
++            return;
++        }
++        const bool drying = unit < int(m_view.dryer_active.size()) &&
++                            m_view.dryer_active[unit];
++        try {
++            if (drying) {
++                if (!confirm(wxString::FromUTF8("Arrêter le séchage ?"),
++                             wxString::Format(
++                                 wxString::FromUTF8(
++                                     "Le séchage de l'ACE %d sera "
++                                     "arrêté."),
++                                 unit + 1),
++                             this))
++                    return;
++                const bool ok =
++                    send_script(multiace::dry_stop_command(unit));
++                report(ok, wxString::FromUTF8("Arrêt séchage"), this);
++                return;
++            }
++            wxArrayString temps;
++            for (const char* t : {"45 °C", "50 °C", "55 °C"})
++                temps.Add(wxString::FromUTF8(t));
++            const int temp_sel = wxGetSingleChoiceIndex(
++                wxString::FromUTF8("Température"), wxString::Format(
++                    wxString::FromUTF8("Séchage ACE %d : température"),
++                    unit + 1),
++                temps, this);
++            if (temp_sel < 0)
++                return;
++            const int temp_c = 45 + temp_sel * 5;
++            wxArrayString durations;
++            for (const char* d : {"2 heures", "4 heures", "6 heures"})
++                durations.Add(wxString::FromUTF8(d));
++            const int dur_sel = wxGetSingleChoiceIndex(
++                wxString::FromUTF8("Durée"),
++                wxString::Format(
++                    wxString::FromUTF8("Séchage à %d °C : durée"),
++                    temp_c),
++                durations, this);
++            if (dur_sel < 0)
++                return;
++            const int minutes = 120 + dur_sel * 120;
++            if (!confirm(wxString::FromUTF8("Démarrer le séchage ?"),
++                         wxString::Format(
++                             wxString::FromUTF8(
++                                 "ACE %d à %d °C pendant %d heures. "
++                                 "L'ACE va chauffer."),
++                             unit + 1, temp_c, minutes / 60),
++                         this))
++                return;
++            const bool ok = send_script(
++                multiace::dry_start_command(unit, temp_c, minutes));
++            report(ok, wxString::FromUTF8("Séchage"), this);
++        } catch (const std::exception& e) {
++            wxMessageBox(wxString::FromUTF8(e.what()),
++                         wxString::FromUTF8("MultiACE"), wxOK, this);
++        }
 +    }
 +
 +    // POST one stock multiACE command / label, then re-read state.
@@ -767,38 +1379,12 @@ index d8d4bd4..18da001 100644
 +            note->Wrap(FromDIP(380));
 +            sizer->Add(note, 0, wxALL, FromDIP(8));
 +        }
-+        auto* dry_temp = new wxSpinCtrl(&dlg, wxID_ANY);
-+        dry_temp->SetRange(30, 70);
-+        dry_temp->SetValue(45);
-+        auto* dry_minutes = new wxSpinCtrl(&dlg, wxID_ANY);
-+        dry_minutes->SetRange(30, 720);
-+        dry_minutes->SetValue(240);
-+        if (is_ace) {
-+            add_row(wxString::FromUTF8("Séchage °C"), dry_temp);
-+            add_row(wxString::FromUTF8("Séchage minutes"), dry_minutes);
-+        }
-+        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-+        auto* save_btn = new wxButton(&dlg, wxID_ANY,
-+                                      wxString::FromUTF8("Enregistrer"));
-+        auto* load_btn = new wxButton(&dlg, wxID_ANY,
-+                                      wxString::FromUTF8("Charger"));
-+        auto* unload_btn = new wxButton(&dlg, wxID_ANY,
-+                                        wxString::FromUTF8("Décharger"));
-+        auto* dry_btn = new wxButton(
-+            &dlg, wxID_ANY,
-+            wxString::FromUTF8(is_ace && lane.unit >= 0 &&
-+                                       lane.unit < static_cast<int>(
-+                                           m_view.dryer_active.size()) &&
-+                                       m_view.dryer_active[lane.unit]
-+                                   ? "Arrêter séchage"
-+                                   : "Sécher"));
 +        auto* close_btn = new wxButton(&dlg, wxID_CANCEL,
 +                                       wxString::FromUTF8("Fermer"));
 +        save_btn->Enable(is_ace);
 +        load_btn->Enable(is_ace && lane.ready && !m_view.swap_in_progress);
 +        unload_btn->Enable(!m_view.swap_in_progress);
-+        dry_btn->Enable(is_ace);
-+        for (wxButton* btn : {save_btn, load_btn, unload_btn, dry_btn,
++        for (wxButton* btn : {save_btn, load_btn, unload_btn,
 +                              close_btn})
 +            buttons->Add(btn, 1, wxALL, FromDIP(6));
 +        sizer->Add(buttons, 0, wxEXPAND);
@@ -885,33 +1471,6 @@ index d8d4bd4..18da001 100644
 +            dlg.EndModal(wxID_OK);
 +            report(ok, wxString::FromUTF8("Déchargement"), &dlg);
 +        });
-+        dry_btn->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
-+            try {
-+                const bool drying =
-+                    lane.unit >= 0 &&
-+                    lane.unit < static_cast<int>(m_view.dryer_active.size()) &&
-+                    m_view.dryer_active[lane.unit];
-+                if (!confirm(wxString::FromUTF8(drying
-+                                 ? "Arrêter le séchage ?"
-+                                 : "Démarrer le séchage ?"),
-+                             wxString::Format(
-+                                 wxString::FromUTF8("ACE %d, %d °C, "
-+                                                    "%d minutes."),
-+                                 lane.unit + 1, dry_temp->GetValue(),
-+                                 dry_minutes->GetValue())))
-+                    return;
-+                const bool ok = send_script(
-+                    drying ? multiace::dry_stop_command(lane.unit)
-+                           : multiace::dry_start_command(
-+                                 lane.unit, dry_temp->GetValue(),
-+                                 dry_minutes->GetValue()));
-+                dlg.EndModal(wxID_OK);
-+                report(ok, wxString::FromUTF8("Séchage"), &dlg);
-+            } catch (const std::exception& e) {
-+                wxMessageBox(wxString::FromUTF8(e.what()),
-+                             wxString::FromUTF8("MultiACE"), wxOK, &dlg);
-+            }
-+        });
 +        dlg.ShowModal();
 +    }
 +
@@ -927,13 +1486,18 @@ index d8d4bd4..18da001 100644
 +    std::string m_host;
 +    int m_angle{0};
 +    std::vector<std::pair<wxRect, int>> m_hit;
++    std::vector<std::pair<wxRect, int>> m_dry_hit;
++    wxBitmap m_ace_bmp;
++    wxBitmap m_u1_bmp;
++    int m_ace_bmp_w{0};
++    int m_u1_bmp_w{0};
 +};
 +
 +
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -1245,6 +1928,12 @@ void MainFrame::init_tabpanel() {
+@@ -1245,6 +2492,12 @@ void MainFrame::init_tabpanel() {
              }
          }
  
@@ -946,7 +1510,7 @@ index d8d4bd4..18da001 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1291,14 +1980,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +2544,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -973,7 +1537,7 @@ index d8d4bd4..18da001 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +2010,55 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +2574,55 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -1029,7 +1593,7 @@ index d8d4bd4..18da001 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +2077,79 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +2641,79 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -1112,7 +1676,7 @@ index d8d4bd4..18da001 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +2186,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +2750,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -1121,7 +1685,7 @@ index d8d4bd4..18da001 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +2201,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +2765,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -3618,7 +4182,7 @@ index e8894df..2ab9789 100644
 +        else
 +            request_cancel(false);
 +    });
-+    dlg.Bind(wxEVT_CLOSE_WINDOW, [&](wxCloseEvent& event) {
++    dlg.Bind(wxEVT_CLOSE, [&](wxCloseEvent& event) {
 +        if (!running) {
 +            event.Skip();
 +            return;

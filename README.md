@@ -23,6 +23,13 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev10 : onglet Appareil comme l'application Android (capture
+  Fabrice) : ACE en photo côte à côte en haut, imprimante U1 en
+  dessin centrée dessous entre les deux ACE, sans cadres, fond
+  sombre, vraies couleurs, « En action », chemins filaments,
+  badges/pastilles T, bouton Sécher séparé par ACE (arrêt par ACE,
+  confirmation). Caméra/contrôles d'origine gardés à gauche.
+  Détail dans README-MULTIACE.md.
 - Rev9 : au lancement, plus de message bloquant « ne ferme pas le
   slicer » : la page impression reste ouverte avec barre de
   progression et étape en cours (lecture bobines, préparation,

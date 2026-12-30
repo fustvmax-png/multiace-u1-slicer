@@ -307,3 +307,53 @@ fini.
   portable, synchro directe projet 11 couleurs → exactement 8
   après confirmation, objet utilisant une couleur supprimée
   remappé sans corruption, annulation sans changement.
+
+
+## Rev10 — Appareil comme l'application Android (2026-12-30)
+
+Demande Fabrice (capture U1 Home) : « Comme application », les deux
+ACE en dessin et l'imprimante en dessin, sans cadres autour,
+imprimante bien au milieu entre les deux ACE, bouton Sécher séparé
+pour chaque ACE, caméra/contrôles d'origine gardés à côté.
+
+- **Présentation Android exacte portée** (MultiAceProLiveView /
+  AcePhotoView, composition virtuelle 945 px mise à l'échelle du
+  panneau élargi à 540 DIP) : fond sombre studio, ACE 1/2 côte à
+  côte en haut en photo (`ace_photo.jpg`, même image que
+  l'application, marque de la photo masquée comme Android),
+  bobines opaques aux vraies couleurs sur les compartiments
+  (mêmes fractions AcePhotoLogic), pilule ACE avec température
+  (et humidité si connue), étiquettes T1-T4 / 1-4 + matière
+  (+ grammes si connus), languette orange + LED verte si chargée,
+  cadre orange + pilule « En action » + raies qui défilent
+  **seulement** sur la bobine qui imprime vraiment, chemins
+  filaments des bobines chargées vers leurs têtes (points animés
+  sur l'active), imprimante U1 blanche en dessin centrée dessous
+  entre les deux ACE (`u1_printer.png`, conversion sans perte de
+  `u1_photo.webp` Android, même image), badges T1-T4, carte tête
+  blanche « T·matière » en action, pilule « Impression · T en
+  action · matière », pastilles T·matière en bas aux vraies
+  couleurs. **Aucun cadre ni carte bordée autour de l'imprimante
+  ni des ACE** : dessins directs sur le fond sombre.
+- **Suivant l'installation** : Multi 1 ACE centré, 2 côte à côte,
+  3/4 en deux rangées (placements Android) ; Head = bobines
+  d'origine verticales à gauche, ACE à droite ; Normal = 4
+  bobines d'origine verticales + imprimante. Clic bobine =
+  modifier/charger/décharger comme rev8/rev9.
+- **Sécher séparé par ACE** : rangée sous chaque ACE (état
+  « ♨ Séchage : en cours · °C/cible · reste », arrêté ou inconnu,
+  rien inventé) + bouton **Sécher/Arrêter** propre à cet ACE,
+  parcours Android (température 45/50/55 °C, durée 2/4/6 h,
+  confirmation explicite, arrêt par ACE), commandes d'origine
+  `ACE_DRY` / `ACE_STOP_DRYING` seulement, aucun réglage decay71
+  touché. Le bouton Sécher disparaît du dialogue bobine.
+- Inchangés : page Appareil d'origine à gauche (caméra, contrôles,
+  tâche, juste plus étroite ; ses 4 têtes restent visibles, limite
+  rev8 dite), Sync, fenêtres rev9, impression directe, onglet
+  MultiACE. Images : `overlay/resources/multiace/ace_photo.jpg`
+  (copie identique de l'asset Android) et `u1_printer.png`
+  (depuis `u1_photo.webp` Android) ; aucune image Mehran.
+- À prouver en vrai : ACE 1/2 côte à côte + U1 centrée dessous
+  sans cadres à côté de la caméra, températures, bobine active
+  encadrée qui tourne seule, chemins filaments, Sécher ACE 1 puis
+  Arrêter, Sécher ACE 2 indépendant, clic bobine, Head/Normal.

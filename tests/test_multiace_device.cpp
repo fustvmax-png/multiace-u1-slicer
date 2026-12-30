@@ -2,6 +2,7 @@
 #include "../overlay/src/libslic3r/MultiAceDevice.hpp"
 
 #include <cassert>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 
@@ -140,6 +141,54 @@ int main() {
     assert(gcode_script_query("ACE_LOAD_HEAD HEAD=1") ==
            "ACE_LOAD_HEAD%20HEAD%3D1");
 
-    std::cout << "rev8 device/compact tests OK\n";
+    
+    // --- Rev10: exact Android geometry + dryer per ACE ---
+    assert(ace_slot_at(0.211, 0.30) == 0);
+    assert(ace_slot_at(0.405, 0.30) == 1);
+    assert(ace_slot_at(0.621, 0.55) == 2);
+    assert(ace_slot_at(0.799, 0.30) == 3);
+    assert(ace_slot_at(0.01, 0.30) == -1);
+    assert(ace_slot_at(0.50, 0.90) == -1);
+    assert(spool_in_action(1, true, 1));
+    assert(!spool_in_action(0, true, 1));
+    assert(!spool_in_action(1, false, 1));
+    assert(std::string(dryer_button_label(true, true)) == "Arrêter");
+    assert(std::string(dryer_button_label(true, false)) == "Sécher");
+    assert(std::string(dryer_button_label(false, false)) == "Sécher");
+    // Loaded head per lane for T badges (Multi fixture above).
+    assert(view.loaded_head.size() == 8);
+    assert(view.loaded_head[0] == 0 && view.loaded_head[1] == 1);
+    assert(view.loaded_head[2] == -1);
+    // Dryer detail + ACE temperature, Android field contract.
+    Json dry = multi_state();
+    dry["aces"][0]["temp"] = 22;
+    dry["aces"][0]["humidity"] = 31;
+    dry["aces"][0]["dryer"] = {{"active", true},
+                               {"temperature", 44},
+                               {"target", 45},
+                               {"remaining_seconds", 5400}};
+    dry["aces"][1]["temp"] = 21;
+    dry["aces"][1]["dryer"] = {{"active", false}};
+    DeviceView dry_view = parse_device_view(dry);
+    assert(dry_view.dryer_known[0] && dry_view.dryer_active[0]);
+    assert(dry_view.dryer_temp_c[0] == 44);
+    assert(dry_view.dryer_target_c[0] == 45);
+    assert(dry_view.dryer_remaining_s[0] == 5400);
+    assert(dry_view.ace_temp_c[0] == 22 && dry_view.ace_temp_c[1] == 21);
+    assert(dry_view.humidity_pct[0] == 31);
+    assert(dry_view.dryer_known[1] && !dry_view.dryer_active[1]);
+    // Unknown dryer stays unknown, nothing invented.
+    Json nodry = multi_state();
+    nodry["aces"][0].erase("dryer");
+    nodry["aces"][1].erase("dryer");
+    DeviceView nodry_view = parse_device_view(nodry);
+    assert(!nodry_view.dryer_known[0] && !nodry_view.dryer_active[0]);
+    assert(std::isnan(nodry_view.ace_temp_c[0]));
+    // Separate stop/start per ACE, exact commands.
+    assert(dry_stop_command(0) == "ACE_STOP_DRYING ACE=0");
+    assert(dry_start_command(1, 50, 120) ==
+           "ACE_DRY ACE=1 TEMP=50 DURATION=120");
+
+    std::cout << "rev8+rev10 device/compact tests OK\n";
     return 0;
 }
