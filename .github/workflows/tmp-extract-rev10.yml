@@ -22,6 +22,10 @@ jobs:
           if [ -d /tmp/rev10/build-repo ]; then SRC=/tmp/rev10/build-repo; else SRC=/tmp/rev10; fi
           cp -a "$SRC"/. ./
           rm -rf build-repo snapmaker-durable-step3-rev10-build-repo.zip .github/workflows/tmp-extract-rev10.yml
+          echo "=== DIFF build-windows rev10 ==="
+          git --no-pager diff -- .github/workflows/build-windows.yml || true
+          echo "=== FIN DIFF ==="
+          git checkout -- .github/workflows/build-windows.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
