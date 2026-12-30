@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: MultiACE-U1-Slicer-Windows-installer-and-portable
+          name: MultiACE-Snapmaker-Durable-Etape3-Test-Windows-x64
           path: artifact
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: 52756342956
